@@ -11,7 +11,7 @@ describe("SideBySideHow", () => {
     expect(steps).toHaveLength(3);
 
     expect(steps[0].querySelector("h3")?.textContent).toContain("Create your student organization’s profile");
-    expect(steps[1].querySelector("h3")?.textContent).toContain("Discover new brand campaigns as they drop");
+    expect(steps[1].querySelector("h3")?.textContent).toContain("Find new campaigns from brands");
     expect(steps[2].querySelector("h3")?.textContent).toContain("Apply to collaborate with your favorite brands");
 
     const videos = container.querySelectorAll("video");

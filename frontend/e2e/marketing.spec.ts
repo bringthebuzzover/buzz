@@ -299,7 +299,7 @@ test("home how-to cards open role tours", async ({ page }) => {
   await page.getByRole("link", { name: /see how organizations join/i }).click();
   await expect(page).toHaveURL(/\/for-orgs$/);
   await expect(
-    page.getByRole("heading", { name: /brand drops/i }),
+    page.getByRole("heading", { name: /brand campaigns/i }),
   ).toBeVisible();
   await page.getByText("Who can apply?").hover();
   await expect(page.getByText(/business or creator/i).first()).toBeVisible();

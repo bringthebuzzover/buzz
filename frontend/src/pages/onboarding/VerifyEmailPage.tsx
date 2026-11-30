@@ -296,7 +296,7 @@ function VerifyWithToken({ token }: { token: string }) {
       ? "Your school email is updated. You can continue using the organization portal."
       : state.user?.status === "pending_approval"
         ? "Your school email is confirmed. Your account is awaiting admin approval."
-        : "Thanks! Your account is now pending admin approval. We'll let you in as soon as a Buzz admin reviews it.";
+        : "Thanks! Your account is now pending admin approval. We'll let you in as soon as a BUZZ admin reviews it.";
   const continueTo = state.user ? pathForUser(state.user, params.get("next")) : "/login";
 
   return (

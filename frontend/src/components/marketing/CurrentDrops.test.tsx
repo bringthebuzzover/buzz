@@ -258,7 +258,7 @@ describe("CurrentDrops", () => {
 
     mockCatalog.mockReturnValue({ ...catalog, items: [] });
     view.rerender(<CurrentDrops />);
-    expect(view.container.textContent).toContain("No current drops right now");
+    expect(view.container.textContent).toContain("No campaigns are open right now");
     mockCatalog.mockReturnValue(catalog);
     view.rerender(<CurrentDrops />);
     expect(view.container.textContent).toContain("Campus sampler ·");
@@ -278,7 +278,7 @@ describe("CurrentDrops", () => {
       fetchNextPage: jest.fn(), refetch: jest.fn(),
     });
     view.rerender(<CurrentDrops />);
-    expect(view.container.textContent).toContain("No current drops right now");
+    expect(view.container.textContent).toContain("No campaigns are open right now");
 
     mockCatalog.mockReturnValue({
       items: [], isLoading: false, error: new Error("offline"), hasNextPage: false,
