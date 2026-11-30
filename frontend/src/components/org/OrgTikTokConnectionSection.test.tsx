@@ -2,9 +2,11 @@ import { act } from "react";
 import { ApiError } from "../../api/errors";
 import { flushPromises, renderWithProviders } from "../../testUtils";
 import OrgTikTokConnectionSection from "./OrgTikTokConnectionSection";
+import type { components } from "../../api/generated/schema";
 
 const mockBind = { mutateAsync: jest.fn(), isPending: false };
 const mockDisconnect = { mutateAsync: jest.fn(), isPending: false };
+const mockRefresh = { mutateAsync: jest.fn(), isPending: false };
 
 jest.mock("../../contexts/AuthContext", () => ({
   useAuth: () => ({ user: { id: "org-1" } }),
@@ -13,7 +15,22 @@ jest.mock("../../contexts/AuthContext", () => ({
 jest.mock("../../api/hooks/useTikTokHooks", () => ({
   useTikTokBindStart: () => mockBind,
   useTikTokDisconnect: () => mockDisconnect,
+  useTikTokRefreshProfile: () => mockRefresh,
 }));
+
+const linkedProfile: components["schemas"]["OrgTiktokProfileResponse"] = {
+  displayName: "Campus Club",
+  handle: "provider",
+  avatarUrl: "https://p16-sign.tiktokcdn-us.com/avatar.jpeg",
+  bioDescription: "We bring the buzz.",
+  profileUrl: "https://www.tiktok.com/@provider",
+  isVerified: true,
+  followerCount: 4200,
+  followingCount: 120,
+  likesCount: 12800,
+  videoCount: 37,
+  syncedAt: Date.now(),
+};
 
 describe("OrgTikTokConnectionSection", () => {
   const originalLocation = window.location;
@@ -36,6 +53,10 @@ describe("OrgTikTokConnectionSection", () => {
     window.location.href = "";
     mockBind.mutateAsync.mockReset();
     mockDisconnect.mutateAsync.mockReset();
+    mockRefresh.mutateAsync.mockReset();
+    mockBind.isPending = false;
+    mockDisconnect.isPending = false;
+    mockRefresh.isPending = false;
   });
 
   it("starts OAuth bind from unlinked", async () => {
@@ -44,6 +65,7 @@ describe("OrgTikTokConnectionSection", () => {
       <OrgTikTokConnectionSection
         status="unlinked"
         effectiveHandle="club"
+        tiktokProfile={null}
         draftHandle="club"
         onDraftHandleChange={() => {}}
       />,
@@ -63,6 +85,7 @@ describe("OrgTikTokConnectionSection", () => {
       <OrgTikTokConnectionSection
         status="connected"
         effectiveHandle="provider"
+        tiktokProfile={linkedProfile}
         draftHandle=""
         onDraftHandleChange={() => {}}
       />,
@@ -84,6 +107,7 @@ describe("OrgTikTokConnectionSection", () => {
       <OrgTikTokConnectionSection
         status="reconnect_required"
         effectiveHandle="provider"
+        tiktokProfile={linkedProfile}
         draftHandle=""
         onDraftHandleChange={() => {}}
       />,
@@ -104,6 +128,7 @@ describe("OrgTikTokConnectionSection", () => {
       <OrgTikTokConnectionSection
         status="connected"
         effectiveHandle="provider"
+        tiktokProfile={linkedProfile}
         draftHandle=""
         onDraftHandleChange={() => {}}
       />,
@@ -116,11 +141,93 @@ describe("OrgTikTokConnectionSection", () => {
     expect(link.textContent).toBe("@provider");
   });
 
+  it("shows verified badge, bio, and compact stats when linked", () => {
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="connected"
+        effectiveHandle="provider"
+        tiktokProfile={linkedProfile}
+        draftHandle=""
+        onDraftHandleChange={() => {}}
+      />,
+    );
+    expect(container.querySelector('[data-testid="org-tiktok-verified"]')).toBeTruthy();
+    expect(container.textContent).toContain("We bring the buzz.");
+    expect(container.textContent).toContain("4.2K");
+    expect(container.textContent).toContain("12.8K");
+  });
+
+  it("falls back to initials when avatar URL is unsafe", () => {
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="connected"
+        effectiveHandle="provider"
+        tiktokProfile={{
+          ...linkedProfile,
+          avatarUrl: "javascript:alert(1)",
+        }}
+        draftHandle=""
+        onDraftHandleChange={() => {}}
+      />,
+    );
+    const avatar = container.querySelector('[data-testid="org-tiktok-avatar"]');
+    expect(avatar?.querySelector("img")).toBeNull();
+    expect(avatar?.textContent?.length).toBeGreaterThan(0);
+  });
+
+  it("shows reconnect notice while still rendering linked snapshot", () => {
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="reconnect_required"
+        effectiveHandle="provider"
+        tiktokProfile={linkedProfile}
+        draftHandle=""
+        onDraftHandleChange={() => {}}
+      />,
+    );
+    expect(container.querySelector('[data-testid="org-tiktok-reconnect-notice"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="org-tiktok-linked-profile"]')).toBeTruthy();
+  });
+
+  it("omits verified badge when not verified", () => {
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="connected"
+        effectiveHandle="provider"
+        tiktokProfile={{ ...linkedProfile, isVerified: false }}
+        draftHandle=""
+        onDraftHandleChange={() => {}}
+      />,
+    );
+    expect(container.querySelector('[data-testid="org-tiktok-verified"]')).toBeNull();
+  });
+
+  it("fires profile refresh", async () => {
+    mockRefresh.mutateAsync.mockResolvedValue(linkedProfile);
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="connected"
+        effectiveHandle="provider"
+        tiktokProfile={linkedProfile}
+        draftHandle=""
+        onDraftHandleChange={() => {}}
+      />,
+    );
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="org-tiktok-refresh"]') as HTMLButtonElement
+      ).click();
+    });
+    await flushPromises();
+    expect(mockRefresh.mutateAsync).toHaveBeenCalled();
+  });
+
   it("associates optional handle input with an external profile form", () => {
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
         status="unlinked"
         effectiveHandle={null}
+        tiktokProfile={null}
         draftHandle=""
         onDraftHandleChange={() => {}}
         profileFormId="org-profile-form"
@@ -138,6 +245,7 @@ describe("OrgTikTokConnectionSection", () => {
       <OrgTikTokConnectionSection
         status="reconnect_required"
         effectiveHandle="provider"
+        tiktokProfile={linkedProfile}
         draftHandle=""
         onDraftHandleChange={() => {}}
       />,
@@ -149,5 +257,26 @@ describe("OrgTikTokConnectionSection", () => {
       await Promise.resolve();
     });
     expect(container.textContent).toContain("Slow down.");
+  });
+
+  it("blocks image load failure to initials", () => {
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="connected"
+        effectiveHandle="provider"
+        tiktokProfile={linkedProfile}
+        draftHandle=""
+        onDraftHandleChange={() => {}}
+      />,
+    );
+    const img = container.querySelector("[data-testid='org-tiktok-avatar'] img");
+    if (img) {
+      act(() => {
+        img.dispatchEvent(new Event("error", { bubbles: true }));
+      });
+    }
+    expect(
+      container.querySelector("[data-testid='org-tiktok-avatar'] img"),
+    ).toBeNull();
   });
 });

@@ -20,6 +20,26 @@ from app.models.enums import OrgCategory, TiktokConnectionStatus
 from app.schemas.common import CamelModel, to_epoch_ms
 
 
+class OrgTiktokProfileResponse(CamelModel):
+    """Read-only TikTok account snapshot from the org's OAuth connection."""
+
+    display_name: str | None = None
+    handle: str | None = None
+    avatar_url: str | None = None
+    bio_description: str | None = None
+    profile_url: str | None = None
+    is_verified: bool | None = None
+    follower_count: int | None = None
+    following_count: int | None = None
+    likes_count: int | None = None
+    video_count: int | None = None
+    synced_at: datetime | None = None
+
+    @field_serializer("synced_at")
+    def _epoch(self, value: datetime | None) -> int | None:
+        return to_epoch_ms(value)
+
+
 class OrgProfileResponse(CamelModel):
     """Org profile wire shape. ``edu_email`` / ``instagram_handle`` come from ``users``."""
 
@@ -31,6 +51,7 @@ class OrgProfileResponse(CamelModel):
     instagram_handle: str
     tiktok_handle: str | None
     tiktok_connection_status: TiktokConnectionStatus
+    tiktok_profile: OrgTiktokProfileResponse | None = None
     follower_count: int | None
     member_count: int | None
     category: str | None

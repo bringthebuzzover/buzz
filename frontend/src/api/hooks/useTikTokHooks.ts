@@ -44,3 +44,18 @@ export function useTikTokDisconnect() {
     },
   });
 }
+
+export function useTikTokRefreshProfile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data } = await apiFetch<
+        components["schemas"]["OrgTiktokProfileResponse"]
+      >("/api/orgs/me/tiktok/refresh-profile", { method: "POST" });
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["org-profile"] });
+    },
+  });
+}

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,19 +16,23 @@ from app.models.enums import OrgUserStatus
 from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.models.user import User
+from app.schemas.orgs import OrgTiktokProfileResponse
 from app.security.session import lock_user
 from app.security.token_crypto import TokenDecryptionError, decrypt_token, encrypt_token
 from app.services.instagram import canonical_instagram_handle
 from app.services.tiktok import (
     TikTokClient,
+    TiktokProfile,
     TiktokTokenBundle,
     expiry_from_now,
     tiktok_configured,
 )
 from app.services.tiktok_link import (
     access_token_still_valid,
+    connection_needs_reconnect,
     get_connection_for_org,
     org_has_active_tiktok_link,
+    project_tiktok_profile,
     refresh_token_still_valid,
 )
 
@@ -37,6 +42,7 @@ __all__ = [
     "tiktok_callback",
     "tiktok_disconnect",
     "tiktok_oauth_state_digest",
+    "tiktok_refresh_profile",
     "verify_tiktok_oauth_pending",
 ]
 
@@ -127,6 +133,66 @@ def _decrypt_access_quiet(row: OrgTiktokConnection) -> str | None:
         return decrypt_token(row.access_token)
     except TokenDecryptionError:
         return None
+
+
+def _apply_token_bundle(row: OrgTiktokConnection, bundle: TiktokTokenBundle) -> None:
+    row.granted_scopes = _store_scopes(bundle.scope)
+    row.access_token = encrypt_token(bundle.access_token)
+    if bundle.refresh_token:
+        row.refresh_token = encrypt_token(bundle.refresh_token)
+    row.access_token_expires_at = expiry_from_now(bundle.expires_in)
+    row.refresh_token_expires_at = (
+        expiry_from_now(bundle.refresh_expires_in) if bundle.refresh_expires_in else None
+    )
+    row.reconnect_required = False
+
+
+def _apply_profile_snapshot(row: OrgTiktokConnection, profile: TiktokProfile) -> None:
+    if profile.username:
+        row.provider_username = canonical_instagram_handle(profile.username) or profile.username
+    row.avatar_url = profile.avatar_url
+    row.display_name = profile.display_name
+    row.bio_description = profile.bio_description
+    row.profile_deep_link = profile.profile_deep_link
+    row.is_verified = profile.is_verified
+    row.follower_count = profile.follower_count
+    row.following_count = profile.following_count
+    row.likes_count = profile.likes_count
+    row.video_count = profile.video_count
+    row.profile_synced_at = datetime.now(timezone.utc)
+
+
+async def _obtain_access_token(
+    row: OrgTiktokConnection,
+    tt: TikTokClient,
+) -> str:
+    access = _decrypt_access_quiet(row)
+    if access and access_token_still_valid(row):
+        return access
+    refresh_plain: str | None = None
+    if row.refresh_token:
+        try:
+            refresh_plain = decrypt_token(row.refresh_token)
+        except TokenDecryptionError:
+            refresh_plain = None
+    if not refresh_plain or not refresh_token_still_valid(row):
+        row.reconnect_required = True
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok authorization expired; reconnect TikTok.",
+            status_code=401,
+        )
+    bundle = await tt.refresh_access_token(refresh_plain)
+    if bundle.open_id != row.open_id:
+        row.reconnect_required = True
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok authorization expired; reconnect TikTok.",
+            status_code=401,
+        )
+    _apply_token_bundle(row, bundle)
+    access = bundle.access_token
+    return access
 
 
 async def tiktok_bind_start(db: AsyncSession, user: User) -> str:
@@ -245,6 +311,7 @@ async def tiktok_callback(
             _apply_initial_tokens(
                 existing, bundle, username=profile.username or "", open_id=bundle.open_id
             )
+            _apply_profile_snapshot(existing, profile)
             await db.flush()
     except IntegrityError as exc:
         if "uq_org_tiktok_connections_open_id" in str(exc):
@@ -275,6 +342,51 @@ async def _token_for_disconnect_revoke(row: OrgTiktokConnection, tt: TikTokClien
             return access
         return bundle.access_token
     return access
+
+
+async def tiktok_refresh_profile(
+    db: AsyncSession,
+    user: User,
+    tt: TikTokClient,
+) -> OrgTiktokProfileResponse:
+    """Pull a fresh profile from TikTok and store it on the connection row."""
+
+    _reject_view_as(user)
+    _user, org = await _lock_active_org_row(db, user.id)
+
+    locked = await db.scalar(
+        select(func.pg_try_advisory_xact_lock(func.hashtext(f"tiktok-profile:{org.id}")))
+    )
+    if not locked:
+        raise BuzzAPIException(
+            errors.RATE_LIMITED,
+            "TikTok profile refresh is already in progress. Try again shortly.",
+            status_code=429,
+        )
+
+    row = await db.scalar(
+        select(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id).with_for_update()
+    )
+    if row is None:
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "Connect TikTok before refreshing profile.",
+            status_code=400,
+        )
+    if connection_needs_reconnect(row):
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok authorization expired; reconnect TikTok.",
+            status_code=401,
+        )
+
+    access = await _obtain_access_token(row, tt)
+    profile = await tt.fetch_profile(access, row.open_id)
+    _apply_profile_snapshot(row, profile)
+    await db.flush()
+    wire = project_tiktok_profile(row)
+    assert wire is not None
+    return wire
 
 
 async def tiktok_disconnect(

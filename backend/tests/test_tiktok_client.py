@@ -14,7 +14,7 @@ _TOKEN_OK = {
         "access_token": "tt-access",
         "refresh_token": "tt-refresh",
         "open_id": "oid-1",
-        "scope": "user.info.basic,user.info.profile",
+        "scope": "user.info.basic,user.info.profile,user.info.stats",
         "expires_in": 3600,
         "refresh_expires_in": 86400,
     }
@@ -101,6 +101,27 @@ async def test_fetch_profile_success_v2_user_info_ok_envelope() -> None:
 
 
 @pytest.mark.usefixtures("tiktok_settings")
+async def test_fetch_profile_tolerates_missing_stats() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "user": {
+                        "open_id": "oid-1",
+                        "username": "campus_creator",
+                        "display_name": "Campus Creator",
+                    }
+                }
+            },
+        )
+
+    profile = await _client(handler).fetch_profile("tok", "oid-1")
+    assert profile.follower_count is None
+    assert profile.likes_count is None
+
+
+@pytest.mark.usefixtures("tiktok_settings")
 async def test_fetch_profile_requires_nonempty_username() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -134,7 +155,7 @@ async def test_refresh_requires_open_id() -> None:
             "data": {
                 "access_token": "new-access",
                 "expires_in": 3600,
-                "scope": "user.info.basic,user.info.profile",
+                "scope": "user.info.basic,user.info.profile,user.info.stats",
             }
         }
         return httpx.Response(200, json=payload)

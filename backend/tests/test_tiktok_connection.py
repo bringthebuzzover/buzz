@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app import errors
 from app.config import settings
 from app.exceptions import BuzzAPIException
-from app.models.enums import TiktokConnectionStatus
+from app.models.enums import PortalRole, TiktokConnectionStatus
 from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.models.user import User
@@ -373,3 +373,111 @@ async def test_stale_bind_attempt_does_not_clear_newer_digest(
     assert stale.status_code == 401
     await db_session.refresh(org_db)
     assert org_db.tiktok_oauth_pending_digest == tiktok_oauth_state_digest(payload_new.jti)
+
+
+@pytest.mark.asyncio
+async def test_connect_syncs_profile_fields(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    assert (
+        await app_client.post(
+            "/api/auth/tiktok/callback",
+            headers=headers,
+            json={"code": "auth-code", "state": state},
+        )
+    ).status_code == 200
+
+    me = await app_client.get("/api/orgs/me", headers=headers)
+    profile = me.json()["data"]["tiktokProfile"]
+    assert profile is not None
+    assert profile["displayName"] == "Club"
+    assert profile["handle"] == "campusclub"
+    assert profile["followerCount"] == 4200
+    assert profile["likesCount"] == 12800
+    assert profile["videoCount"] == 37
+
+    row = await db_session.scalar(
+        select(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id)
+    )
+    assert row is not None
+    assert row.profile_synced_at is not None
+    assert row.follower_count == 4200
+
+
+@pytest.mark.asyncio
+async def test_connect_tolerates_missing_stats(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    fake_tiktok.include_stats = False
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    cb = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert cb.status_code == 200
+
+    me = await app_client.get("/api/orgs/me", headers=headers)
+    profile = me.json()["data"]["tiktokProfile"]
+    assert profile is not None
+    assert profile["followerCount"] is None
+    assert profile["likesCount"] is None
+
+
+@pytest.mark.asyncio
+async def test_refresh_profile_updates_wire_shape(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+
+    fake_tiktok.follower_count = 9000
+    refresh = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert refresh.status_code == 200
+    body = refresh.json()["data"]
+    assert body["followerCount"] == 9000
+    assert fake_tiktok.profile_fetch_calls == 2
+
+
+@pytest.mark.asyncio
+async def test_refresh_profile_rejects_view_as(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+
+    admin = await persist(db_session, make_user(role=PortalRole.ADMIN))
+    view_as = jwt.create_access_token(
+        user.id,
+        user.portal_role,
+        user.status,
+        token_version=user.token_version or 0,
+        impersonated_by=admin.id,
+        impersonator_token_version=admin.token_version or 0,
+    )
+    resp = await app_client.post(
+        "/api/orgs/me/tiktok/refresh-profile",
+        headers={"Authorization": f"Bearer {view_as}"},
+    )
+    assert resp.status_code == 403

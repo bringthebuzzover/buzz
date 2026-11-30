@@ -40,6 +40,18 @@ class OrgTiktokConnection(Base):
     reconnect_required: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, server_default=sa.text("false")
     )
+    avatar_url: Mapped[str | None] = mapped_column(sa.String(2048), nullable=True)
+    display_name: Mapped[str | None] = mapped_column(sa.String(255), nullable=True)
+    bio_description: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    profile_deep_link: Mapped[str | None] = mapped_column(sa.String(2048), nullable=True)
+    is_verified: Mapped[bool | None] = mapped_column(sa.Boolean, nullable=True)
+    follower_count: Mapped[int | None] = mapped_column(sa.BigInteger, nullable=True)
+    following_count: Mapped[int | None] = mapped_column(sa.BigInteger, nullable=True)
+    likes_count: Mapped[int | None] = mapped_column(sa.BigInteger, nullable=True)
+    video_count: Mapped[int | None] = mapped_column(sa.BigInteger, nullable=True)
+    profile_synced_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
     )
