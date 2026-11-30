@@ -1,17 +1,22 @@
 import { act } from "react";
+import type { components } from "../../api/generated/schema";
 import { renderWithProviders } from "../../testUtils";
 import type { TiktokConnectionStatus } from "../../types/orgTikTok";
 import OrgPortalProfilePage from "./OrgPortalProfilePage";
 
-const mockProfile = {
+type MockOrgProfile = components["schemas"]["OrgProfileResponse"];
+
+const mockProfile: MockOrgProfile = {
   orgName: "Test Org",
   university: "Test U",
   tiktokHandle: "typed_handle",
   tiktokConnectionStatus: "disabled" as TiktokConnectionStatus,
+  tiktokProfile: null,
   memberCount: 10,
   category: "social",
   contactName: "Officer",
   eduEmail: "org@test.edu",
+  pendingEduEmail: null,
   instagramHandle: "igorg",
   followerCount: 100,
   shippingLine1: "1 Main",
@@ -24,6 +29,7 @@ const mockProfile = {
   id: "org-1",
   shippingAddressVersion: 1,
   city: null,
+  state: null,
 };
 
 const mockUpdate = { mutateAsync: jest.fn(), isPending: false };
@@ -70,6 +76,7 @@ jest.mock("../../components/org/OrgShippingAddressPanel", () => ({
 jest.mock("../../api/hooks/useTikTokHooks", () => ({
   useTikTokBindStart: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useTikTokDisconnect: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useTikTokRefreshProfile: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
 
 function setInputValue(input: HTMLInputElement, value: string) {
@@ -118,15 +125,28 @@ describe("OrgPortalProfilePage TikTok", () => {
   it("omits tiktokHandle from PATCH when linked even if the draft field is stale", async () => {
     mockProfile.tiktokConnectionStatus = "connected";
     mockProfile.tiktokHandle = "provider_user";
+    mockProfile.tiktokProfile = {
+      handle: "provider_user",
+      displayName: "Provider",
+      avatarUrl: null,
+      bioDescription: null,
+      profileUrl: null,
+      isVerified: false,
+      followerCount: null,
+      followingCount: null,
+      likesCount: null,
+      videoCount: null,
+      syncedAt: Date.now(),
+    };
     const { container } = renderWithProviders(<OrgPortalProfilePage />, {
       route: "/org/profile",
       path: "/org/profile",
     });
-    const handle = container.querySelector('[data-testid="org-tiktok-linked-handle"]');
+    const handle = container.querySelector(
+      '[data-testid="org-tiktok-linked-handle"]',
+    ) as HTMLAnchorElement;
     expect(handle?.textContent).toBe("@provider_user");
-    expect(handle?.getAttribute("href")).toBe(
-      "https://www.tiktok.com/@provider_user",
-    );
+    expect(handle.href).toBe("https://www.tiktok.com/@provider_user");
     const nameInput = container.querySelector(
       "#org-profile-org-name",
     ) as HTMLInputElement;
@@ -176,6 +196,19 @@ describe("OrgPortalProfilePage TikTok", () => {
       ...mockProfile,
       tiktokConnectionStatus: "connected" as TiktokConnectionStatus,
       tiktokHandle: "provider_user",
+      tiktokProfile: {
+        handle: "provider_user",
+        displayName: "Provider",
+        avatarUrl: null,
+        bioDescription: null,
+        profileUrl: null,
+        isVerified: false,
+        followerCount: null,
+        followingCount: null,
+        likesCount: null,
+        videoCount: null,
+        syncedAt: Date.now(),
+      },
     };
     mockUseOrgProfile.mockReturnValue({
       data: unlinkedProfile,

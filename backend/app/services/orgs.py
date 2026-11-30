@@ -24,6 +24,7 @@ from app.services.tiktok_link import (
     assert_manual_tiktok_editable,
     effective_tiktok_handle,
     get_connection_for_org,
+    project_tiktok_profile,
     tiktok_connection_status,
 )
 
@@ -65,6 +66,7 @@ def build_org_profile(
         instagram_handle=canonical_instagram_handle(user.instagram_username),
         tiktok_handle=effective_tiktok_handle(org, connection),
         tiktok_connection_status=tiktok_connection_status(connection),
+        tiktok_profile=project_tiktok_profile(connection),
         follower_count=org.follower_count,
         member_count=org.member_count,
         category=org.category,

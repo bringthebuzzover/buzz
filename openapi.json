@@ -2621,6 +2621,16 @@
             ],
             "title": "Tiktokhandle"
           },
+          "tiktokProfile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrgTiktokProfileResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "university": {
             "anyOf": [
               {
@@ -7495,6 +7505,44 @@
         "title": "DataResponse[OrgShippingChangeRequestState]",
         "type": "object"
       },
+      "DataResponse_OrgTiktokProfileResponse_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrgTiktokProfileResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "DataResponse[OrgTiktokProfileResponse]",
+        "type": "object"
+      },
       "DataResponse_PostResponse_": {
         "properties": {
           "data": {
@@ -10165,6 +10213,16 @@
             ],
             "title": "Tiktokhandle"
           },
+          "tiktokProfile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrgTiktokProfileResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "university": {
             "title": "University",
             "type": "string"
@@ -10535,6 +10593,134 @@
           }
         },
         "title": "OrgShippingChangeRequestState",
+        "type": "object"
+      },
+      "OrgTiktokProfileResponse": {
+        "description": "Read-only TikTok account snapshot from the org's OAuth connection.",
+        "properties": {
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
+          },
+          "bioDescription": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Biodescription"
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
+          },
+          "followerCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Followercount"
+          },
+          "followingCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Followingcount"
+          },
+          "handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handle"
+          },
+          "isVerified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isverified"
+          },
+          "likesCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likescount"
+          },
+          "profileUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profileurl"
+          },
+          "syncedAt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syncedat"
+          },
+          "videoCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Videocount"
+          }
+        },
+        "title": "OrgTiktokProfileResponse",
         "type": "object"
       },
       "PostResponse": {
@@ -19545,6 +19731,56 @@
           }
         },
         "summary": "Disconnect My Tiktok",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/api/orgs/me/tiktok/refresh-profile": {
+      "post": {
+        "description": "Fetch the latest TikTok profile snapshot for the linked account.",
+        "operationId": "refresh_my_tiktok_profile_api_orgs_me_tiktok_refresh_profile_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_OrgTiktokProfileResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Refresh My Tiktok Profile",
         "tags": [
           "orgs"
         ]

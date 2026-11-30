@@ -37,6 +37,7 @@ from app.schemas.orgs import (
     OrgShippingChangeRequestCreate,
     OrgShippingChangeRequestResponse,
     OrgShippingChangeRequestState,
+    OrgTiktokProfileResponse,
 )
 from app.schemas.posts import PostResponse
 from app.security.rate_limit import rate_limited
@@ -55,7 +56,7 @@ from app.services.posts import list_org_posts
 from app.services.shipping_change_requests import get_my_state as get_shipping_request_state
 from app.services.shipping_change_requests import submit_request as submit_shipping_request
 from app.services.tiktok import TikTokClient, get_tiktok_client
-from app.services.tiktok_connection import tiktok_disconnect
+from app.services.tiktok_connection import tiktok_disconnect, tiktok_refresh_profile
 from app.services.tiktok_link import get_connection_for_org
 
 router = APIRouter(prefix="/orgs", tags=["orgs"])
@@ -208,6 +209,21 @@ async def disconnect_my_tiktok(
 
     revoked = await tiktok_disconnect(db, user, tt)
     return api_response(data=TiktokDisconnectResponse(revoked=revoked))
+
+
+@router.post(
+    "/me/tiktok/refresh-profile",
+    response_model=DataResponse[OrgTiktokProfileResponse],
+)
+async def refresh_my_tiktok_profile(
+    user: CurrentOrg,
+    db: AsyncSession = Depends(get_db),
+    tt: TikTokClient = Depends(get_tiktok_client),
+) -> APIResponse:
+    """Fetch the latest TikTok profile snapshot for the linked account."""
+
+    profile = await tiktok_refresh_profile(db, user, tt)
+    return api_response(data=profile)
 
 
 @router.get(

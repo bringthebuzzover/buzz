@@ -12,6 +12,7 @@ from app.exceptions import BuzzAPIException
 from app.models.enums import TiktokConnectionStatus
 from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
+from app.schemas.orgs import OrgTiktokProfileResponse
 from app.services.instagram import canonical_instagram_handle
 from app.services.tiktok import tiktok_configured
 
@@ -87,3 +88,28 @@ def assert_manual_tiktok_editable(connection: OrgTiktokConnection | None) -> Non
 
 async def get_connection_for_org(db: AsyncSession, org_id: uuid.UUID) -> OrgTiktokConnection | None:
     return await db.get(OrgTiktokConnection, org_id)
+
+
+def project_tiktok_profile(
+    connection: OrgTiktokConnection | None,
+) -> OrgTiktokProfileResponse | None:
+    if connection is None:
+        return None
+    handle = None
+    if connection.provider_username:
+        handle = (
+            canonical_instagram_handle(connection.provider_username) or connection.provider_username
+        )
+    return OrgTiktokProfileResponse(
+        display_name=connection.display_name,
+        handle=handle,
+        avatar_url=connection.avatar_url,
+        bio_description=connection.bio_description,
+        profile_url=connection.profile_deep_link,
+        is_verified=connection.is_verified,
+        follower_count=connection.follower_count,
+        following_count=connection.following_count,
+        likes_count=connection.likes_count,
+        video_count=connection.video_count,
+        synced_at=connection.profile_synced_at,
+    )

@@ -300,14 +300,31 @@ class FakeTikTokClient:
         *,
         open_id: str = "tt_open_1",
         username: str = "campusclub",
+        display_name: str = "Club",
+        avatar_url: str = "https://p16-sign.tiktokcdn-us.com/avatar.jpeg",
+        bio_description: str = "Campus life",
+        is_verified: bool = False,
+        follower_count: int = 4200,
+        likes_count: int = 12800,
+        video_count: int = 37,
+        include_stats: bool = True,
     ) -> None:
         self.open_id = open_id
         self.username = username
+        self.display_name = display_name
+        self.avatar_url = avatar_url
+        self.bio_description = bio_description
+        self.is_verified = is_verified
+        self.follower_count = follower_count
+        self.likes_count = likes_count
+        self.video_count = video_count
+        self.include_stats = include_stats
         self.seen_code: str | None = None
         self.revoke_calls: list[str] = []
         self.revoke_ok = True
         self.revoke_error: BaseException | None = None
         self.exchange_error: BuzzAPIException | None = None
+        self.profile_fetch_calls = 0
 
     def build_authorize_url(self, state: str) -> str:
         return f"https://www.tiktok.com/v2/auth/authorize/?state={state}"
@@ -320,20 +337,41 @@ class FakeTikTokClient:
             access_token="fake-tt-access",
             refresh_token="fake-tt-refresh",
             open_id=self.open_id,
-            scope=("user.info.basic", "user.info.profile"),
+            scope=(
+                "user.info.basic",
+                "user.info.profile",
+                "user.info.stats",
+            ),
             expires_in=3600,
             refresh_expires_in=86400,
         )
 
     async def fetch_profile(self, access_token: str, open_id: str) -> TiktokProfile:
-        return TiktokProfile(open_id=open_id, username=self.username, display_name="Club")
+        self.profile_fetch_calls += 1
+        return TiktokProfile(
+            open_id=open_id,
+            username=self.username,
+            display_name=self.display_name,
+            avatar_url=self.avatar_url,
+            bio_description=self.bio_description,
+            profile_deep_link=f"https://www.tiktok.com/@{self.username}",
+            is_verified=self.is_verified,
+            follower_count=self.follower_count if self.include_stats else None,
+            following_count=120 if self.include_stats else None,
+            likes_count=self.likes_count if self.include_stats else None,
+            video_count=self.video_count if self.include_stats else None,
+        )
 
     async def refresh_access_token(self, refresh_token: str) -> TiktokTokenBundle:
         return TiktokTokenBundle(
             access_token="fake-tt-access-refreshed",
             refresh_token=refresh_token,
             open_id=self.open_id,
-            scope=("user.info.basic", "user.info.profile"),
+            scope=(
+                "user.info.basic",
+                "user.info.profile",
+                "user.info.stats",
+            ),
             expires_in=3600,
             refresh_expires_in=86400,
         )

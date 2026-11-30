@@ -223,6 +223,7 @@ export default function OrgPortalProfilePage() {
           <OrgTikTokConnectionSection
             status={data.tiktokConnectionStatus}
             effectiveHandle={data.tiktokHandle}
+            tiktokProfile={data.tiktokProfile}
             draftHandle={tiktokHandle}
             onDraftHandleChange={setTiktokHandle}
             profileFormId="org-profile-form"

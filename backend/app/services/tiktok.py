@@ -17,7 +17,12 @@ from app.exceptions import BuzzAPIException
 
 logger = logging.getLogger(__name__)
 
-EXPECTED_TIKTOK_SCOPES = frozenset({"user.info.basic", "user.info.profile"})
+EXPECTED_TIKTOK_SCOPES = frozenset({"user.info.basic", "user.info.profile", "user.info.stats"})
+
+_PROFILE_FIELDS = (
+    "open_id,username,display_name,avatar_url,bio_description,profile_deep_link,"
+    "is_verified,follower_count,following_count,likes_count,video_count"
+)
 _FORM_HEADERS = {"Content-Type": "application/x-www-form-urlencoded"}
 
 
@@ -36,6 +41,35 @@ class TiktokProfile:
     open_id: str
     username: str | None
     display_name: str | None
+    avatar_url: str | None = None
+    bio_description: str | None = None
+    profile_deep_link: str | None = None
+    is_verified: bool | None = None
+    follower_count: int | None = None
+    following_count: int | None = None
+    likes_count: int | None = None
+    video_count: int | None = None
+
+
+def _optional_str(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _optional_bool(value: object) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    return None
+
+
+def _optional_nonneg_int(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) and value >= 0:
+        return value
+    return None
 
 
 def tiktok_configured() -> bool:
@@ -218,7 +252,7 @@ class HttpTikTokClient:
             client.get(
                 settings.TIKTOK_USER_INFO_URL,
                 headers={"Authorization": f"Bearer {access_token}"},
-                params={"fields": "open_id,username,display_name"},
+                params={"fields": _PROFILE_FIELDS},
             ),
             op="profile_fetch",
             error_code=errors.HTTP_ERROR,
@@ -260,12 +294,19 @@ class HttpTikTokClient:
                 "TikTok profile did not match the authorized account.",
                 status_code=502,
             )
+        display_name = _optional_str(user.get("display_name"))
         return TiktokProfile(
             open_id=profile_open_id,
             username=username.strip(),
-            display_name=(
-                str(user["display_name"]) if user.get("display_name") is not None else None
-            ),
+            display_name=display_name,
+            avatar_url=_optional_str(user.get("avatar_url")),
+            bio_description=_optional_str(user.get("bio_description")),
+            profile_deep_link=_optional_str(user.get("profile_deep_link")),
+            is_verified=_optional_bool(user.get("is_verified")),
+            follower_count=_optional_nonneg_int(user.get("follower_count")),
+            following_count=_optional_nonneg_int(user.get("following_count")),
+            likes_count=_optional_nonneg_int(user.get("likes_count")),
+            video_count=_optional_nonneg_int(user.get("video_count")),
         )
 
     async def refresh_access_token(self, refresh_token: str) -> TiktokTokenBundle:
