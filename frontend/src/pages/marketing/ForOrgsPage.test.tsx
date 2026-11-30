@@ -36,7 +36,7 @@ describe("ForOrgsPage", () => {
     expect(steps).toHaveLength(3);
     expect(Array.from(steps, (step) => step.querySelector("h3")?.textContent)).toEqual([
       "1 Create your student organization’s profile",
-      "2 Discover new brand campaigns as they drop",
+      "2 Find new campaigns from brands",
       "3 Apply to collaborate with your favorite brands",
     ]);
     expect(Array.from(steps, (step) => step.querySelector("h3 + p")?.textContent)).toEqual([

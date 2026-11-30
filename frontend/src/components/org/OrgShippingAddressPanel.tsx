@@ -108,7 +108,7 @@ export default function OrgShippingAddressPanel({
         <Modal
           onClose={() => !waiting && setOpen(false)}
           title="Request shipping address change"
-          description="A Buzz admin reviews address changes. Existing shipment destinations stay in their shipment history."
+          description="A BUZZ admin reviews address changes. Existing shipment destinations stay in their shipment history."
         >
           {error ? <ErrorBanner>{error}</ErrorBanner> : null}
           <ShippingAddressFields

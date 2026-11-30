@@ -20,11 +20,11 @@ const BRAND_FAQ = [
   },
   {
     q: "Do we build the campaign ourselves?",
-    a: "No. You do not create a live campaign from the portal. You send a request. A representative will contact you. BUZZ writes the drop and hits Publish.",
+    a: "No. You do not create a live campaign from the portal. You send a request. A representative will contact you. BUZZ plans and publishes the campaign.",
   },
   {
     q: "Who handles logistics?",
-    a: "The sales call and logistics happen with BUZZ. You don’t build or edit the campaign yourself.",
+    a: "A BUZZ representative coordinates the kickoff and logistics. You don’t build or edit the campaign yourself.",
   },
   {
     q: "Who posts about our brand?",
@@ -32,7 +32,7 @@ const BRAND_FAQ = [
   },
   {
     q: "Do we choose the organizations?",
-    a: "Yes. After the apply window you accept or deny each applicant up to capacity, then send your decisions. You can add more later.",
+    a: "Yes. After the application window you accept or deny each applicant up to capacity, then send your decisions. You can add more later.",
   },
   {
     q: "What can we see after the drop is published?",

@@ -51,7 +51,7 @@ test("org can apply to an open drop", async ({ page }) => {
     return;
   }
   await detailApply.click();
-  const applyForm = page.getByRole("heading", { name: /apply to drop/i });
+  const applyForm = page.getByRole("heading", { name: /apply to this campaign/i });
   await expect(applyForm).toBeVisible();
   await expect(page.getByLabel("Pitch (optional)")).toBeVisible();
   await page.getByLabel("Pitch (optional)").fill("E2E pitch");

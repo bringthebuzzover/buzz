@@ -84,7 +84,13 @@ export default function OrgDropFeedPage() {
             ) : null}
           </>
         ) : items.length === 0 ? (
-          <EmptyState title="No current drops" />
+          <EmptyState
+            title={
+              filter === "upcoming"
+                ? "No upcoming campaigns right now"
+                : "No campaigns are open right now"
+            }
+          />
         ) : (
           <div className="grid grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-2 xl:grid-cols-3">
             {items.map((drop) => (
