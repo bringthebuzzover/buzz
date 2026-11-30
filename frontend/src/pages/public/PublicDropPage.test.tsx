@@ -130,7 +130,7 @@ describe("PublicDropPage", () => {
       route: `/d/${DROP_ID}`, path: "/d/:dropId",
     }).container;
     expect(container.textContent).toContain("Already applied");
-    expect(container.querySelector('a[href="/org/campaigns"]')?.textContent).toContain("My Campaigns");
+    expect(container.querySelector('a[href="/org/campaigns"]')?.textContent).toContain("My campaigns");
   });
 
   it("labels the optional pitch and confirms application with a My Campaigns link", async () => {
@@ -161,6 +161,6 @@ describe("PublicDropPage", () => {
       await Promise.resolve();
     });
     expect(container.textContent).toContain("Application submitted");
-    expect(container.querySelector('a[href="/org/campaigns"]')?.textContent).toContain("My Campaigns");
+    expect(container.querySelector('a[href="/org/campaigns"]')?.textContent).toContain("My campaigns");
   });
 });

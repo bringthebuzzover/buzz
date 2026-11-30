@@ -240,7 +240,7 @@ export default function OrgProfilePage() {
             onChange={(e) => setCategory(e.target.value as OrgCategory | "")}
             required
           >
-            <option value="">Select a type…</option>
+            <option value="">Select a type</option>
             {ORG_CATEGORY_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}

@@ -65,7 +65,7 @@ describe("IgChangeRequestPanel", () => {
     render();
     expect(container.textContent).toContain("Instagram identity");
     expect(container.textContent).toContain("@bringthebuzzover");
-    expect(container.textContent).toContain("Request a change");
+    expect(container.textContent).toContain("Request change");
     expect(container.textContent).not.toContain("read-only");
     expect(container.querySelector('[data-testid="ig-change-requested"]')).toBeNull();
     expect(document.querySelector('[data-testid="ig-change-requested"]')).toBeNull();

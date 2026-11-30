@@ -324,9 +324,9 @@ function ActiveOrgActions({
   if (submitted) {
     return (
       <div className={cn(STACK.default, "w-full")}>
-        <SuccessBanner>Application submitted. You can follow it in My Campaigns.</SuccessBanner>
+        <SuccessBanner>Application submitted. You can follow it in My campaigns.</SuccessBanner>
         <LinkButton to="/org/campaigns" fullWidth>
-          My Campaigns
+          My campaigns
         </LinkButton>
       </div>
     );
@@ -339,7 +339,7 @@ function ActiveOrgActions({
           Already applied
         </Button>
         <LinkButton to="/org/campaigns" fullWidth>
-          My Campaigns
+          My campaigns
         </LinkButton>
       </div>
     );

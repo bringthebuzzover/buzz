@@ -60,7 +60,7 @@ test("org can apply to an open drop", async ({ page }) => {
   // Success has explicit feedback and a link to the updated campaign list.
   await expect(applyForm).toHaveCount(0);
   await expect(page.getByText(/application submitted/i)).toBeVisible();
-  await expect(page.getByRole("link", { name: "My Campaigns", exact: true })).toHaveAttribute("href", "/org/campaigns");
+  await expect(page.getByRole("main").getByRole("link", { name: "My campaigns", exact: true })).toHaveAttribute("href", "/org/campaigns");
 });
 
 function visibleHeaderLogo(page: Page) {
