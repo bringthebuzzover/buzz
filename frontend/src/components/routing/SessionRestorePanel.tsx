@@ -19,7 +19,7 @@ export default function SessionRestorePanel({
 
   const body = (
     <div data-testid="session-restore-panel">
-      <h1 className={cn(TEXT.h1, "mb-2 text-primary")}>
+      <h1 className={cn(TEXT.h1, "mb-2 text-balance text-primary")}>
         Couldn&apos;t restore your session
       </h1>
       <p className="mb-8 text-sm text-muted">
@@ -54,7 +54,7 @@ export default function SessionRestorePanel({
   return (
     <AuthShell
       align="center"
-      className={cn("items-center text-center", className)}
+      className={cn("max-w-2xl items-center text-center", className)}
     >
       {body}
     </AuthShell>
