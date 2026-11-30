@@ -7797,6 +7797,82 @@
         "title": "DataResponse[ShipmentItem]",
         "type": "object"
       },
+      "DataResponse_TiktokBindStartResponse_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TiktokBindStartResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "DataResponse[TiktokBindStartResponse]",
+        "type": "object"
+      },
+      "DataResponse_TiktokDisconnectResponse_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TiktokDisconnectResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "DataResponse[TiktokDisconnectResponse]",
+        "type": "object"
+      },
       "DataResponse_TokenResponse_": {
         "properties": {
           "data": {
@@ -10158,6 +10234,9 @@
             ],
             "title": "State"
           },
+          "tiktokConnectionStatus": {
+            "$ref": "#/components/schemas/TiktokConnectionStatus"
+          },
           "tiktokHandle": {
             "anyOf": [
               {
@@ -10181,6 +10260,7 @@
           "eduEmail",
           "instagramHandle",
           "tiktokHandle",
+          "tiktokConnectionStatus",
           "followerCount",
           "memberCount",
           "category",
@@ -11202,6 +11282,62 @@
           "matchEvidence"
         ],
         "title": "SuggestionResponse",
+        "type": "object"
+      },
+      "TiktokBindStartResponse": {
+        "properties": {
+          "authorizeUrl": {
+            "title": "Authorizeurl",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorizeUrl"
+        ],
+        "title": "TiktokBindStartResponse",
+        "type": "object"
+      },
+      "TiktokCallbackRequest": {
+        "description": "Body for ``POST /api/auth/tiktok/callback``.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "title": "TiktokCallbackRequest",
+        "type": "object"
+      },
+      "TiktokConnectionStatus": {
+        "description": "Org profile TikTok OAuth surface (wire-only; not a PG enum).",
+        "enum": [
+          "disabled",
+          "unlinked",
+          "connected",
+          "reconnect_required"
+        ],
+        "title": "TiktokConnectionStatus",
+        "type": "string"
+      },
+      "TiktokDisconnectResponse": {
+        "properties": {
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked"
+        ],
+        "title": "TiktokDisconnectResponse",
         "type": "object"
       },
       "TokenResponse": {
@@ -16066,6 +16202,116 @@
         ]
       }
     },
+    "/api/auth/tiktok/bind-start": {
+      "post": {
+        "description": "Mint TikTok OAuth state for the signed-in active org (profile link only).",
+        "operationId": "tiktok_bind_start_route_api_auth_tiktok_bind_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_TiktokBindStartResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Tiktok Bind Start Route",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/tiktok/callback": {
+      "post": {
+        "description": "Complete TikTok profile bind for the authenticated org (no session mint).",
+        "operationId": "tiktok_callback_route_api_auth_tiktok_callback_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TiktokCallbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_OkResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Tiktok Callback Route",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/verify-email": {
       "post": {
         "description": "Consume a one-time .edu verification token (rate-limited: token guessing).\n\nOnboarding success mints a session (apply-first has no prior IG cookie).\nRotate success keeps the existing session and returns status only.",
@@ -19382,6 +19628,56 @@
           }
         },
         "summary": "Create My Shipping Change Request",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/api/orgs/me/tiktok/disconnect": {
+      "post": {
+        "description": "Revoke TikTok when possible; always clear the local connection row.",
+        "operationId": "disconnect_my_tiktok_api_orgs_me_tiktok_disconnect_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_TiktokDisconnectResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Disconnect My Tiktok",
         "tags": [
           "orgs"
         ]

@@ -16,7 +16,7 @@ from pydantic import ConfigDict, Field, field_serializer, field_validator, model
 from pydantic.alias_generators import to_camel
 
 from app.constants import ADDRESS_CHANGE_REASON_MAX_LENGTH, ADDRESS_CHANGE_REASON_MIN_LENGTH
-from app.models.enums import OrgCategory
+from app.models.enums import OrgCategory, TiktokConnectionStatus
 from app.schemas.common import CamelModel, to_epoch_ms
 
 
@@ -30,6 +30,7 @@ class OrgProfileResponse(CamelModel):
     pending_edu_email: str | None = None
     instagram_handle: str
     tiktok_handle: str | None
+    tiktok_connection_status: TiktokConnectionStatus
     follower_count: int | None
     member_count: int | None
     category: str | None

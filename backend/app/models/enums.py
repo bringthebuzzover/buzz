@@ -34,6 +34,15 @@ class PortalRole(StrEnum):
     ADMIN = "admin"
 
 
+class TiktokConnectionStatus(StrEnum):
+    """Org profile TikTok OAuth surface (wire-only; not a PG enum)."""
+
+    DISABLED = "disabled"
+    UNLINKED = "unlinked"
+    CONNECTED = "connected"
+    RECONNECT_REQUIRED = "reconnect_required"
+
+
 class OrgUserStatus(StrEnum):
     """Lifecycle for org users (``users.status`` when ``portal_role='org'``).
 

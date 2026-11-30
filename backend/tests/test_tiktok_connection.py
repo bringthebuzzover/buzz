@@ -1,0 +1,375 @@
+"""Invariant tests for optional org TikTok profile OAuth."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+
+from app import errors
+from app.config import settings
+from app.exceptions import BuzzAPIException
+from app.models.enums import TiktokConnectionStatus
+from app.models.org_tiktok_connection import OrgTiktokConnection
+from app.models.organization import Organization
+from app.models.user import User
+from app.security import jwt
+from app.security.token_crypto import encrypt_token
+from app.services.tiktok_connection import tiktok_oauth_state_digest
+from app.timeutils import utcnow
+from tests.conftest import (
+    FakeTikTokClient,
+    make_org,
+    make_user,
+    mint_access_token,
+    persist,
+    set_request_cookies,
+)
+
+
+async def _active_org(db_session) -> tuple[dict[str, str], Organization, User]:
+    user = await persist(db_session, make_user())
+    user.edu_email = "tiktok@test.edu"
+    org = await make_org(db_session, user, org_name="TikTok Test Org")
+    org.tiktok_handle = "manual_handle"
+    await db_session.flush()
+    return {"Authorization": f"Bearer {mint_access_token(user)}"}, org, user
+
+
+async def _bind_state(
+    app_client: AsyncClient, headers: dict[str, str], org: Organization, user: User
+) -> str:
+    start = await app_client.post("/api/auth/tiktok/bind-start", headers=headers)
+    assert start.status_code == 200
+    state = start.cookies.get(settings.TIKTOK_OAUTH_STATE_COOKIE_NAME)
+    assert state
+    set_request_cookies(app_client, {settings.TIKTOK_OAUTH_STATE_COOKIE_NAME: state})
+    return state
+
+
+@pytest.mark.asyncio
+async def test_bind_start_requires_tiktok_config(app_client: AsyncClient, db_session) -> None:
+    headers, _org, _user = await _active_org(db_session)
+    resp = await app_client.post("/api/auth/tiktok/bind-start", headers=headers)
+    assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_profile_status_disabled_without_config(app_client: AsyncClient, db_session) -> None:
+    headers, _org, _user = await _active_org(db_session)
+    resp = await app_client.get("/api/orgs/me", headers=headers)
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["tiktokConnectionStatus"] == TiktokConnectionStatus.DISABLED.value
+    assert data["tiktokHandle"] == "manual_handle"
+
+
+@pytest.mark.asyncio
+async def test_bind_callback_disconnect_round_trip(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    cb = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert cb.status_code == 200
+    assert cb.json()["data"]["ok"] is True
+    assert fake_tiktok.seen_code == "auth-code"
+
+    me = await app_client.get("/api/orgs/me", headers=headers)
+    data = me.json()["data"]
+    assert data["tiktokConnectionStatus"] == TiktokConnectionStatus.CONNECTED.value
+    assert data["tiktokHandle"] == "campusclub"
+
+    row = await db_session.scalar(
+        select(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id)
+    )
+    assert row is not None
+    assert row.open_id == "tt_open_1"
+    org_db = await db_session.get(Organization, org.id)
+    assert org_db is not None
+    assert org_db.tiktok_handle == "manual_handle"
+    assert org_db.tiktok_oauth_pending_digest is None
+
+    disc = await app_client.post("/api/orgs/me/tiktok/disconnect", headers=headers)
+    assert disc.status_code == 200
+    assert disc.json()["data"]["revoked"] is True
+    assert fake_tiktok.revoke_calls
+
+    me2 = await app_client.get("/api/orgs/me", headers=headers)
+    assert me2.json()["data"]["tiktokConnectionStatus"] == TiktokConnectionStatus.UNLINKED.value
+    assert me2.json()["data"]["tiktokHandle"] == "manual_handle"
+
+
+@pytest.mark.asyncio
+async def test_disconnect_clears_local_row_when_revoke_throws(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    assert (
+        await app_client.post(
+            "/api/auth/tiktok/callback",
+            headers=headers,
+            json={"code": "auth-code", "state": state},
+        )
+    ).status_code == 200
+
+    fake_tiktok.revoke_error = RuntimeError("TikTok revoke blew up")
+    disc = await app_client.post("/api/orgs/me/tiktok/disconnect", headers=headers)
+    assert disc.status_code == 200
+    assert disc.json()["data"]["revoked"] is False
+    assert fake_tiktok.revoke_calls
+
+    row = await db_session.scalar(
+        select(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id)
+    )
+    assert row is None
+    org_db = await db_session.get(Organization, org.id)
+    assert org_db is not None
+    assert org_db.tiktok_oauth_pending_digest is None
+
+    me = await app_client.get("/api/orgs/me", headers=headers)
+    data = me.json()["data"]
+    assert data["tiktokConnectionStatus"] == TiktokConnectionStatus.UNLINKED.value
+    assert data["tiktokHandle"] == "manual_handle"
+
+
+@pytest.mark.asyncio
+async def test_manual_handle_locked_while_connected(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "c1", "state": state},
+    )
+    patch = await app_client.patch(
+        "/api/orgs/me",
+        headers=headers,
+        json={"tiktokHandle": "other"},
+    )
+    assert patch.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_manual_handle_locked_while_reconnect_required(
+    app_client: AsyncClient, db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    now = utcnow()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="tt_open_1",
+            provider_username="campusclub",
+            access_token=encrypt_token("x"),
+            refresh_token=None,
+            access_token_expires_at=now - timedelta(hours=1),
+            refresh_token_expires_at=now - timedelta(hours=1),
+            reconnect_required=True,
+        )
+    )
+    await db_session.flush()
+    patch = await app_client.patch(
+        "/api/orgs/me",
+        headers=headers,
+        json={"tiktokHandle": "other"},
+    )
+    assert patch.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_callback_rejects_state_cookie_mismatch(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    set_request_cookies(app_client, {settings.TIKTOK_OAUTH_STATE_COOKIE_NAME: "wrong"})
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "c1", "state": state},
+    )
+    assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_callback_rejects_replay_after_success(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    first = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "c1", "state": state},
+    )
+    assert first.status_code == 200
+    set_request_cookies(app_client, {settings.TIKTOK_OAUTH_STATE_COOKIE_NAME: state})
+    replay = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "c1", "state": state},
+    )
+    assert replay.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_open_id_unique_across_orgs(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers_a, org_a, user_a = await _active_org(db_session)
+    state_a = await _bind_state(app_client, headers_a, org_a, user_a)
+    assert (
+        await app_client.post(
+            "/api/auth/tiktok/callback",
+            headers=headers_a,
+            json={"code": "first", "state": state_a},
+        )
+    ).status_code == 200
+
+    user_b = await persist(db_session, make_user())
+    user_b.edu_email = "b@test.edu"
+    org_b = await make_org(db_session, user_b, org_name="Org B")
+    headers_b = {"Authorization": f"Bearer {mint_access_token(user_b)}"}
+    state_b = await _bind_state(app_client, headers_b, org_b, user_b)
+    conflict = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers_b,
+        json={"code": "second", "state": state_b},
+    )
+    assert conflict.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_callback_failure_consumes_matching_pending_digest(
+    app_client: AsyncClient, db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    headers_a, org_a, user_a = await _active_org(db_session)
+    state_a = await _bind_state(app_client, headers_a, org_a, user_a)
+    assert (
+        await app_client.post(
+            "/api/auth/tiktok/callback",
+            headers=headers_a,
+            json={"code": "first", "state": state_a},
+        )
+    ).status_code == 200
+
+    user_b = await persist(db_session, make_user())
+    user_b.edu_email = "b@test.edu"
+    org_b = await make_org(db_session, user_b, org_name="Org B")
+    headers_b = {"Authorization": f"Bearer {mint_access_token(user_b)}"}
+    state_b = await _bind_state(app_client, headers_b, org_b, user_b)
+    conflict = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers_b,
+        json={"code": "second", "state": state_b},
+    )
+    assert conflict.status_code == 409
+    org_b_db = await db_session.get(Organization, org_b.id)
+    assert org_b_db is not None
+    assert org_b_db.tiktok_oauth_pending_digest is None
+
+
+@pytest.mark.asyncio
+async def test_connected_while_unconfigured_shows_linked_handle(
+    app_client: AsyncClient,
+    db_session,
+) -> None:
+    headers, org, _user = await _active_org(db_session)
+    now = utcnow()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="tt_open_cached",
+            provider_username="cachedcreator",
+            access_token=encrypt_token("x"),
+            refresh_token=None,
+            access_token_expires_at=now + timedelta(hours=1),
+            refresh_token_expires_at=None,
+            reconnect_required=False,
+        )
+    )
+    await db_session.flush()
+    me = await app_client.get("/api/orgs/me", headers=headers)
+    data = me.json()["data"]
+    assert data["tiktokHandle"] == "cachedcreator"
+    assert data["tiktokConnectionStatus"] == TiktokConnectionStatus.CONNECTED.value
+
+    disc = await app_client.post("/api/orgs/me/tiktok/disconnect", headers=headers)
+    assert disc.status_code == 200
+    assert disc.json()["data"]["revoked"] is False
+    me2 = await app_client.get("/api/orgs/me", headers=headers)
+    assert me2.json()["data"]["tiktokConnectionStatus"] == TiktokConnectionStatus.DISABLED.value
+
+
+@pytest.mark.asyncio
+async def test_callback_provider_failure_consumes_digest_without_500(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    fake_tiktok.exchange_error = BuzzAPIException(
+        errors.OAUTH_STATE_INVALID,
+        "TikTok rejected the authorization code.",
+        status_code=400,
+    )
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "bad", "state": state},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == errors.OAUTH_STATE_INVALID
+    org_db = await db_session.get(Organization, org.id)
+    assert org_db is not None
+    assert org_db.tiktok_oauth_pending_digest is None
+    row = await db_session.scalar(
+        select(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id)
+    )
+    assert row is None
+
+
+@pytest.mark.asyncio
+async def test_stale_bind_attempt_does_not_clear_newer_digest(
+    app_client: AsyncClient, db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state_old = await _bind_state(app_client, headers, org, user)
+    state_new = jwt.create_tiktok_oauth_state_token(bind_user_id=user.id, bind_org_id=org.id)
+    payload_new = jwt.decode_token(state_new, expected_type=jwt.TIKTOK_OAUTH_STATE_TOKEN_TYPE)
+    org_db = await db_session.get(Organization, org.id)
+    assert org_db is not None
+    org_db.tiktok_oauth_pending_digest = tiktok_oauth_state_digest(payload_new.jti)
+    await db_session.flush()
+    set_request_cookies(app_client, {settings.TIKTOK_OAUTH_STATE_COOKIE_NAME: state_old})
+    stale = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "c1", "state": state_old},
+    )
+    assert stale.status_code == 401
+    await db_session.refresh(org_db)
+    assert org_db.tiktok_oauth_pending_digest == tiktok_oauth_state_digest(payload_new.jti)

@@ -44,6 +44,8 @@ import {
   requireNonBlank,
   unwrapParsed,
 } from "../../utils/formValidation";
+import OrgTikTokConnectionSection from "../../components/org/OrgTikTokConnectionSection";
+import { isTikTokLinkedStatus } from "../../types/orgTikTok";
 
 export default function OrgPortalProfilePage() {
   const { data, isLoading, error: loadError } = useOrgProfile();
@@ -68,7 +70,9 @@ export default function OrgPortalProfilePage() {
     if (!data) return;
     setOrgName(data.orgName);
     setUniversity(data.university);
-    setTiktokHandle(data.tiktokHandle ?? "");
+    if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
+      setTiktokHandle(data.tiktokHandle ?? "");
+    }
     setMemberCount(data.memberCount != null ? String(data.memberCount) : "");
     setCategory((data.category as OrgCategory | null) ?? "");
     setContactName(data.contactName ?? "");
@@ -125,9 +129,11 @@ export default function OrgPortalProfilePage() {
     if (parsedName !== data.orgName) payload.orgName = parsedName;
     if (parsedUni !== data.university) payload.university = parsedUni;
 
-    const nextTiktok = tiktokHandle.trim() || null;
-    if (nextTiktok !== (data.tiktokHandle ?? null)) {
-      payload.tiktokHandle = nextTiktok;
+    if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
+      const nextTiktok = tiktokHandle.trim() || null;
+      if (nextTiktok !== (data.tiktokHandle ?? null)) {
+        payload.tiktokHandle = nextTiktok;
+      }
     }
 
     if (parsedMembers !== (data.memberCount ?? null)) {
@@ -209,20 +215,33 @@ export default function OrgPortalProfilePage() {
       {header}
 
       <div className="flex flex-col gap-6">
-        <div className="grid items-start gap-6 md:grid-cols-2">
+        <div className="grid items-start gap-6 md:grid-cols-2 lg:grid-cols-3">
           <IgChangeRequestPanel
             currentHandle={igHandle.replace(/^@/, "")}
             connectEmail={data.eduEmail}
           />
-          <EduEmailRotatePanel
-            liveEmail={data.eduEmail}
-            pendingEmail={data.pendingEduEmail}
-            onChanged={() => queryClient.invalidateQueries({ queryKey: ["org-profile"] })}
+          <OrgTikTokConnectionSection
+            status={data.tiktokConnectionStatus}
+            effectiveHandle={data.tiktokHandle}
+            draftHandle={tiktokHandle}
+            onDraftHandleChange={setTiktokHandle}
+            profileFormId="org-profile-form"
           />
+          <div className="md:col-span-2 lg:col-span-1">
+            <EduEmailRotatePanel
+              liveEmail={data.eduEmail}
+              pendingEmail={data.pendingEduEmail}
+              onChanged={() => queryClient.invalidateQueries({ queryKey: ["org-profile"] })}
+            />
+          </div>
         </div>
         <IgPreviousAccountBanner />
 
-        <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-6">
+        <form
+          id="org-profile-form"
+          onSubmit={(e) => void onSubmit(e)}
+          className="flex flex-col gap-6"
+        >
           {error ? <ErrorBanner>{error}</ErrorBanner> : null}
 
           <Card kind="panel" pad="card">
@@ -246,19 +265,6 @@ export default function OrgPortalProfilePage() {
                 placeholder="Your University"
                 required
                 error={fieldErrors.university}
-              />
-
-              <TextField
-                id="org-profile-tiktok"
-                label={
-                  <>
-                    TikTok handle{" "}
-                    <span className="font-normal text-quiet">(optional)</span>
-                  </>
-                }
-                value={tiktokHandle}
-                onChange={(e) => setTiktokHandle(e.target.value)}
-                placeholder="@yourorg"
               />
 
               <div>
@@ -298,17 +304,15 @@ export default function OrgPortalProfilePage() {
                 ))}
               </Select>
 
-              <div className="md:col-span-2">
-                <TextField
-                  id="org-profile-contact-name"
-                  label="Contact name"
-                  value={contactName}
-                  onChange={(e) => setContactName(e.target.value)}
-                  placeholder="First Last"
-                  required
-                  error={fieldErrors.contactName}
-                />
-              </div>
+              <TextField
+                id="org-profile-contact-name"
+                label="Contact name"
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                placeholder="First Last"
+                required
+                error={fieldErrors.contactName}
+              />
             </div>
           </Card>
 
