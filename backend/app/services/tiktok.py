@@ -1,0 +1,404 @@
+"""TikTok OAuth client — testable external I/O seam for org profile linking."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Protocol, runtime_checkable
+from urllib.parse import urlencode, urlparse
+
+import httpx
+
+from app import errors
+from app.config import settings
+from app.exceptions import BuzzAPIException
+
+logger = logging.getLogger(__name__)
+
+EXPECTED_TIKTOK_SCOPES = frozenset({"user.info.basic", "user.info.profile"})
+_FORM_HEADERS = {"Content-Type": "application/x-www-form-urlencoded"}
+
+
+@dataclass(frozen=True)
+class TiktokTokenBundle:
+    access_token: str
+    refresh_token: str | None
+    open_id: str
+    scope: tuple[str, ...]
+    expires_in: int
+    refresh_expires_in: int | None
+
+
+@dataclass(frozen=True)
+class TiktokProfile:
+    open_id: str
+    username: str | None
+    display_name: str | None
+
+
+def tiktok_configured() -> bool:
+    if not (settings.TIKTOK_CLIENT_KEY and settings.TIKTOK_CLIENT_SECRET):
+        return False
+    redirect = settings.TIKTOK_REDIRECT_URI.strip()
+    if not redirect:
+        return False
+    try:
+        parsed = urlparse(redirect)
+    except (TypeError, ValueError):
+        return False
+    if not parsed.hostname:
+        return False
+    return parsed.scheme == "https" and not parsed.query and not parsed.fragment
+
+
+def _scope_tuple(raw: str | None) -> tuple[str, ...]:
+    if not raw:
+        return ()
+    seen: list[str] = []
+    for part in raw.replace(",", " ").split():
+        name = part.strip()
+        if name and name not in seen:
+            seen.append(name)
+    return tuple(seen)
+
+
+def _require_scopes(scope: tuple[str, ...]) -> None:
+    granted = set(scope)
+    if not EXPECTED_TIKTOK_SCOPES.issubset(granted):
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok did not return the required permissions.",
+            status_code=400,
+        )
+
+
+def _oauth_form(**fields: str) -> dict[str, str]:
+    return {
+        "client_key": settings.TIKTOK_CLIENT_KEY,
+        "client_secret": settings.TIKTOK_CLIENT_SECRET,
+        **fields,
+    }
+
+
+def _provider_error_code_ok(code: object) -> bool:
+    return isinstance(code, str) and code.strip().lower() == "ok"
+
+
+def _body_has_provider_error(body: dict[str, object]) -> bool:
+    err = body.get("error")
+    if err is None:
+        return False
+    if isinstance(err, str):
+        stripped = err.strip()
+        return bool(stripped) and stripped.lower() != "ok"
+    if isinstance(err, dict):
+        code = err.get("code") if err.get("code") is not None else err.get("error_code")
+        if _provider_error_code_ok(code):
+            return False
+        msg = err.get("message") or err.get("description") or err.get("error_description")
+        if isinstance(code, str) and code.strip():
+            return True
+        if isinstance(msg, str) and msg.strip():
+            return True
+        return False
+    return True
+
+
+async def _tiktok_json(
+    resp_coro: Awaitable[httpx.Response],
+    *,
+    op: str,
+    error_code: str,
+    message: str,
+    status_code: int,
+) -> dict[str, object]:
+    try:
+        resp = await resp_coro
+        resp.raise_for_status()
+        body = resp.json()
+    except httpx.HTTPError as exc:
+        if isinstance(exc, httpx.HTTPStatusError):
+            logger.warning("tiktok %s failed status=%s", op, exc.response.status_code)
+        else:
+            logger.warning("tiktok %s transport error type=%s", op, type(exc).__name__)
+        raise BuzzAPIException(error_code, message, status_code=status_code) from exc
+    except ValueError as exc:
+        logger.warning("tiktok %s response was not valid JSON", op)
+        raise BuzzAPIException(error_code, message, status_code=status_code) from exc
+    if not isinstance(body, dict):
+        raise BuzzAPIException(error_code, message, status_code=status_code)
+    if _body_has_provider_error(body):
+        logger.warning("tiktok %s provider error", op)
+        raise BuzzAPIException(error_code, message, status_code=status_code)
+    return body
+
+
+def _revoke_body_confirms_success(body: object) -> bool:
+    if body is None:
+        return True
+    if not isinstance(body, dict):
+        return False
+    if not body:
+        return True
+    return not _body_has_provider_error(body)
+
+
+@runtime_checkable
+class TikTokClient(Protocol):
+    def build_authorize_url(self, state: str) -> str: ...
+
+    async def exchange_code(self, code: str) -> TiktokTokenBundle: ...
+
+    async def fetch_profile(self, access_token: str, open_id: str) -> TiktokProfile: ...
+
+    async def refresh_access_token(self, refresh_token: str) -> TiktokTokenBundle: ...
+
+    async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool: ...
+
+
+class HttpTikTokClient:
+    def __init__(self, http: httpx.AsyncClient | None = None) -> None:
+        self._http = http
+        self._owns_client = http is None
+        self._lazy: httpx.AsyncClient | None = None
+
+    async def _client(self) -> httpx.AsyncClient:
+        if self._http is not None:
+            return self._http
+        if self._lazy is None:
+            self._lazy = httpx.AsyncClient(timeout=30.0)
+        return self._lazy
+
+    async def aclose(self) -> None:
+        if self._owns_client and self._lazy is not None:
+            await self._lazy.aclose()
+            self._lazy = None
+
+    def build_authorize_url(self, state: str) -> str:
+        if not tiktok_configured():
+            raise BuzzAPIException(
+                errors.INVALID_ONBOARDING_STATE,
+                "TikTok connection is not available.",
+                status_code=400,
+            )
+        params = {
+            "client_key": settings.TIKTOK_CLIENT_KEY,
+            "response_type": "code",
+            "scope": settings.TIKTOK_SCOPES,
+            "redirect_uri": settings.TIKTOK_REDIRECT_URI,
+            "state": state,
+        }
+        base = settings.TIKTOK_AUTHORIZE_URL.rstrip("/")
+        return f"{base}/?{urlencode(params)}"
+
+    async def exchange_code(self, code: str) -> TiktokTokenBundle:
+        client = await self._client()
+        body = await _tiktok_json(
+            client.post(
+                settings.TIKTOK_TOKEN_URL,
+                headers=_FORM_HEADERS,
+                data=_oauth_form(
+                    code=code,
+                    grant_type="authorization_code",
+                    redirect_uri=settings.TIKTOK_REDIRECT_URI,
+                ),
+            ),
+            op="code_exchange",
+            error_code=errors.OAUTH_STATE_INVALID,
+            message="TikTok authorization failed.",
+            status_code=400,
+        )
+        return _parse_token_response(body, initial_grant=True, error_status=400)
+
+    async def fetch_profile(self, access_token: str, open_id: str) -> TiktokProfile:
+        client = await self._client()
+        body = await _tiktok_json(
+            client.get(
+                settings.TIKTOK_USER_INFO_URL,
+                headers={"Authorization": f"Bearer {access_token}"},
+                params={"fields": "open_id,username,display_name"},
+            ),
+            op="profile_fetch",
+            error_code=errors.HTTP_ERROR,
+            message="TikTok profile fetch failed.",
+            status_code=502,
+        )
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise BuzzAPIException(
+                errors.HTTP_ERROR,
+                "TikTok profile response was invalid.",
+                status_code=502,
+            )
+        user = data.get("user")
+        if not isinstance(user, dict):
+            raise BuzzAPIException(
+                errors.HTTP_ERROR,
+                "TikTok profile response was incomplete.",
+                status_code=502,
+            )
+        profile_open_id = user.get("open_id")
+        username = user.get("username")
+        if not isinstance(profile_open_id, str) or not profile_open_id.strip():
+            raise BuzzAPIException(
+                errors.HTTP_ERROR,
+                "TikTok profile response was incomplete.",
+                status_code=502,
+            )
+        if not isinstance(username, str) or not username.strip():
+            raise BuzzAPIException(
+                errors.HTTP_ERROR,
+                "TikTok profile response was incomplete.",
+                status_code=502,
+            )
+        profile_open_id = profile_open_id.strip()
+        if profile_open_id != open_id:
+            raise BuzzAPIException(
+                errors.HTTP_ERROR,
+                "TikTok profile did not match the authorized account.",
+                status_code=502,
+            )
+        return TiktokProfile(
+            open_id=profile_open_id,
+            username=username.strip(),
+            display_name=(
+                str(user["display_name"]) if user.get("display_name") is not None else None
+            ),
+        )
+
+    async def refresh_access_token(self, refresh_token: str) -> TiktokTokenBundle:
+        client = await self._client()
+        body = await _tiktok_json(
+            client.post(
+                settings.TIKTOK_TOKEN_URL,
+                headers=_FORM_HEADERS,
+                data=_oauth_form(
+                    grant_type="refresh_token",
+                    refresh_token=refresh_token,
+                ),
+            ),
+            op="token_refresh",
+            error_code=errors.OAUTH_STATE_INVALID,
+            message="TikTok authorization expired; reconnect TikTok.",
+            status_code=401,
+        )
+        return _parse_token_response(body, initial_grant=False, error_status=401)
+
+    async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:
+        del token_type_hint  # Protocol compatibility; TikTok revoke body omits the hint.
+        client = await self._client()
+        try:
+            resp = await client.post(
+                settings.TIKTOK_REVOKE_URL,
+                headers=_FORM_HEADERS,
+                data=_oauth_form(token=token),
+            )
+        except httpx.HTTPError:
+            return False
+        if resp.status_code < 200 or resp.status_code >= 300:
+            return False
+        text = (resp.text or "").strip()
+        if not text:
+            return True
+        try:
+            body = resp.json()
+        except ValueError:
+            return False
+        return _revoke_body_confirms_success(body)
+
+
+def _parse_token_response(
+    body: dict[str, object], *, initial_grant: bool, error_status: int
+) -> TiktokTokenBundle:
+    data = body.get("data") if isinstance(body.get("data"), dict) else body
+    if not isinstance(data, dict):
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok token response was invalid.",
+            status_code=error_status,
+        )
+    access = data.get("access_token")
+    if not isinstance(access, str) or not access.strip():
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok token response was incomplete.",
+            status_code=error_status,
+        )
+    open_id = data.get("open_id")
+    if not isinstance(open_id, str) or not open_id.strip():
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok token response was incomplete.",
+            status_code=error_status,
+        )
+    open_id = open_id.strip()
+
+    expires_raw = data.get("expires_in")
+    if not isinstance(expires_raw, int) or expires_raw <= 0:
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok token response was incomplete.",
+            status_code=error_status,
+        )
+
+    refresh = data.get("refresh_token")
+    refresh_token = str(refresh).strip() if isinstance(refresh, str) and refresh.strip() else None
+    if initial_grant and not refresh_token:
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok token response was incomplete.",
+            status_code=error_status,
+        )
+
+    refresh_expires = data.get("refresh_expires_in")
+    refresh_expires_in: int | None = None
+    if refresh_expires is not None:
+        if not isinstance(refresh_expires, int) or refresh_expires <= 0:
+            raise BuzzAPIException(
+                errors.OAUTH_STATE_INVALID,
+                "TikTok token response was incomplete.",
+                status_code=error_status,
+            )
+        refresh_expires_in = refresh_expires
+    elif initial_grant:
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok token response was incomplete.",
+            status_code=error_status,
+        )
+
+    scope = _scope_tuple(str(data.get("scope") or "")) if data.get("scope") else ()
+    if scope:
+        _require_scopes(scope)
+    elif initial_grant:
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok did not return the required permissions.",
+            status_code=error_status,
+        )
+
+    return TiktokTokenBundle(
+        access_token=access,
+        refresh_token=refresh_token,
+        open_id=open_id,
+        scope=scope,
+        expires_in=expires_raw,
+        refresh_expires_in=refresh_expires_in,
+    )
+
+
+def expiry_from_now(seconds: int) -> datetime:
+    return datetime.now(timezone.utc) + timedelta(seconds=max(seconds, 0))
+
+
+_default_client = HttpTikTokClient()
+
+
+def get_tiktok_client() -> TikTokClient:
+    return _default_client
+
+
+async def close_tiktok_client() -> None:
+    await _default_client.aclose()

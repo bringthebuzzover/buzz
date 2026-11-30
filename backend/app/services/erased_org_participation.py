@@ -29,6 +29,7 @@ from app.models.notify_me import NotifyMe
 from app.models.org_apply_prefill import OrgApplyPrefill
 from app.models.org_connect_token import OrgConnectToken
 from app.models.org_ig_change_request import OrgIgChangeRequest
+from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.models.password_reset_token import PasswordResetToken
 from app.models.post_suggestion import PostCampaignSuggestion
@@ -268,6 +269,9 @@ async def purge_erased_identity_rows(
         change_filters.append(OrgIgChangeRequest.org_id == org.id)
     await db.execute(delete(OrgConnectToken).where(or_(*connect_filters)))
     await db.execute(delete(OrgIgChangeRequest).where(or_(*change_filters)))
+    if org is not None:
+        org.tiktok_oauth_pending_digest = None
+        await db.execute(delete(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id))
 
     # Claimed-by-this-user, plus unclaimed drafts whose email or handle is
     # this account's. ``IN`` does not match NULL, and an empty key list is

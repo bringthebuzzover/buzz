@@ -17,7 +17,7 @@ from app.exceptions import BuzzAPIException
 from app.models.organization import Organization
 from app.models.user import User
 from app.response import APIResponse, DataResponse, api_response
-from app.schemas.acks import OrgOnboardingResponse
+from app.schemas.acks import OrgOnboardingResponse, TiktokDisconnectResponse
 from app.schemas.address import (
     AddressPreviewResponse,
     AddressSuggestionItem,
@@ -54,6 +54,9 @@ from app.services.orgs import (
 from app.services.posts import list_org_posts
 from app.services.shipping_change_requests import get_my_state as get_shipping_request_state
 from app.services.shipping_change_requests import submit_request as submit_shipping_request
+from app.services.tiktok import TikTokClient, get_tiktok_client
+from app.services.tiktok_connection import tiktok_disconnect
+from app.services.tiktok_link import get_connection_for_org
 
 router = APIRouter(prefix="/orgs", tags=["orgs"])
 
@@ -171,7 +174,9 @@ async def get_my_org(
     """Return the caller org's profile (JWT + ``org`` role + ``active``)."""
 
     org = await _require_org_profile(db, user)
-    return api_response(data=await enrich_org_profile(db, org, build_org_profile(org, user)))
+    connection = await get_connection_for_org(db, org.id)
+    profile = build_org_profile(org, user, connection=connection)
+    return api_response(data=await enrich_org_profile(db, org, profile))
 
 
 @router.patch("/me", response_model=DataResponse[OrgProfileResponse])
@@ -185,7 +190,24 @@ async def update_my_org(
 
     org = await _require_org_profile(db, user)
     org = await update_org_profile(db, org, payload, addresses)
-    return api_response(data=await enrich_org_profile(db, org, build_org_profile(org, user)))
+    connection = await get_connection_for_org(db, org.id)
+    profile = build_org_profile(org, user, connection=connection)
+    return api_response(data=await enrich_org_profile(db, org, profile))
+
+
+@router.post(
+    "/me/tiktok/disconnect",
+    response_model=DataResponse[TiktokDisconnectResponse],
+)
+async def disconnect_my_tiktok(
+    user: CurrentOrg,
+    db: AsyncSession = Depends(get_db),
+    tt: TikTokClient = Depends(get_tiktok_client),
+) -> APIResponse:
+    """Revoke TikTok when possible; always clear the local connection row."""
+
+    revoked = await tiktok_disconnect(db, user, tt)
+    return api_response(data=TiktokDisconnectResponse(revoked=revoked))
 
 
 @router.get(

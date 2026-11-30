@@ -28,6 +28,7 @@ async def test_get_me_returns_profile(app_client: AsyncClient, db_session) -> No
     assert data["eduEmail"] == "org@test.edu"
     # camelCase + nullable fields present
     assert "followerCount" in data and "tiktokHandle" in data
+    assert "tiktokConnectionStatus" in data
 
 
 async def test_get_me_404_when_no_profile(app_client: AsyncClient, db_session) -> None:

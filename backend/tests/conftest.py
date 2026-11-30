@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session, SessionTransaction
 
 from app.config import settings
 from app.deps.db import get_db
+from app.exceptions import BuzzAPIException
 from app.main import app
 from app.models import Base, User
 from app.models.application import DropApplication
@@ -74,6 +75,11 @@ from app.services.instagram import (
     ShortLivedToken,
     canonical_instagram_handle,
     get_instagram_client,
+)
+from app.services.tiktok import (
+    TiktokProfile,
+    TiktokTokenBundle,
+    get_tiktok_client,
 )
 
 _SCHEMA_READY = False
@@ -284,6 +290,76 @@ async def app_client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_address_client, None)
+
+
+class FakeTikTokClient:
+    """In-memory TikTok client for OAuth bind tests."""
+
+    def __init__(
+        self,
+        *,
+        open_id: str = "tt_open_1",
+        username: str = "campusclub",
+    ) -> None:
+        self.open_id = open_id
+        self.username = username
+        self.seen_code: str | None = None
+        self.revoke_calls: list[str] = []
+        self.revoke_ok = True
+        self.revoke_error: BaseException | None = None
+        self.exchange_error: BuzzAPIException | None = None
+
+    def build_authorize_url(self, state: str) -> str:
+        return f"https://www.tiktok.com/v2/auth/authorize/?state={state}"
+
+    async def exchange_code(self, code: str) -> TiktokTokenBundle:
+        if self.exchange_error is not None:
+            raise self.exchange_error
+        self.seen_code = code
+        return TiktokTokenBundle(
+            access_token="fake-tt-access",
+            refresh_token="fake-tt-refresh",
+            open_id=self.open_id,
+            scope=("user.info.basic", "user.info.profile"),
+            expires_in=3600,
+            refresh_expires_in=86400,
+        )
+
+    async def fetch_profile(self, access_token: str, open_id: str) -> TiktokProfile:
+        return TiktokProfile(open_id=open_id, username=self.username, display_name="Club")
+
+    async def refresh_access_token(self, refresh_token: str) -> TiktokTokenBundle:
+        return TiktokTokenBundle(
+            access_token="fake-tt-access-refreshed",
+            refresh_token=refresh_token,
+            open_id=self.open_id,
+            scope=("user.info.basic", "user.info.profile"),
+            expires_in=3600,
+            refresh_expires_in=86400,
+        )
+
+    async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:
+        self.revoke_calls.append(token)
+        if self.revoke_error is not None:
+            raise self.revoke_error
+        return self.revoke_ok
+
+
+@pytest.fixture
+def tiktok_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "TIKTOK_CLIENT_KEY", "test-key")
+    monkeypatch.setattr(settings, "TIKTOK_CLIENT_SECRET", "test-secret")
+    monkeypatch.setattr(settings, "TIKTOK_REDIRECT_URI", "https://test/api/auth/tiktok/callback")
+
+
+@pytest_asyncio.fixture
+def fake_tiktok(tiktok_settings) -> AsyncIterator[FakeTikTokClient]:
+    fake = FakeTikTokClient()
+    app.dependency_overrides[get_tiktok_client] = lambda: fake
+    try:
+        yield fake
+    finally:
+        app.dependency_overrides.pop(get_tiktok_client, None)
 
 
 @pytest_asyncio.fixture

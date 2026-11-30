@@ -1,0 +1,310 @@
+"""Org TikTok profile OAuth — bind, callback, disconnect, profile projection."""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import errors
+from app.exceptions import BuzzAPIException
+from app.models.enums import OrgUserStatus
+from app.models.org_tiktok_connection import OrgTiktokConnection
+from app.models.organization import Organization
+from app.models.user import User
+from app.security.session import lock_user
+from app.security.token_crypto import TokenDecryptionError, decrypt_token, encrypt_token
+from app.services.instagram import canonical_instagram_handle
+from app.services.tiktok import (
+    TikTokClient,
+    TiktokTokenBundle,
+    expiry_from_now,
+    tiktok_configured,
+)
+from app.services.tiktok_link import (
+    access_token_still_valid,
+    get_connection_for_org,
+    org_has_active_tiktok_link,
+    refresh_token_still_valid,
+)
+
+__all__ = [
+    "clear_tiktok_oauth_pending",
+    "tiktok_bind_start",
+    "tiktok_callback",
+    "tiktok_disconnect",
+    "tiktok_oauth_state_digest",
+    "verify_tiktok_oauth_pending",
+]
+
+
+def tiktok_oauth_state_digest(jti: str) -> str:
+    return hashlib.sha256(jti.encode()).hexdigest()
+
+
+def clear_tiktok_oauth_pending(org: Organization) -> None:
+    org.tiktok_oauth_pending_digest = None
+
+
+def verify_tiktok_oauth_pending(org: Organization, *, jti: str) -> None:
+    expected = org.tiktok_oauth_pending_digest
+    digest = tiktok_oauth_state_digest(jti)
+    if not expected or expected != digest:
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "Invalid or expired OAuth state.",
+            status_code=401,
+        )
+
+
+def _reject_view_as(user: User) -> None:
+    from app.deps.auth import impersonated_by
+
+    if impersonated_by(user):
+        raise BuzzAPIException(
+            errors.FORBIDDEN,
+            "Exit View as before changing TikTok connection.",
+            status_code=403,
+        )
+
+
+async def _lock_active_org_row(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    org_id: uuid.UUID | None = None,
+) -> tuple[User, Organization]:
+    locked_user = await lock_user(db, user_id)
+    if locked_user is None:
+        raise BuzzAPIException(errors.NOT_FOUND, "Organization profile not found.", status_code=404)
+    if locked_user.status != OrgUserStatus.ACTIVE.value:
+        raise BuzzAPIException(
+            errors.INVALID_ONBOARDING_STATE,
+            "Only active organizations can manage TikTok.",
+            status_code=400,
+        )
+    stmt = select(Organization).with_for_update().execution_options(populate_existing=True)
+    if org_id is not None:
+        stmt = stmt.where(Organization.id == org_id, Organization.user_id == locked_user.id)
+    else:
+        stmt = stmt.where(Organization.user_id == locked_user.id)
+    org = await db.scalar(stmt)
+    if org is None:
+        raise BuzzAPIException(errors.NOT_FOUND, "Organization profile not found.", status_code=404)
+    return locked_user, org
+
+
+def _store_scopes(scopes: tuple[str, ...]) -> str | None:
+    if not scopes:
+        return None
+    return ",".join(scopes)
+
+
+def _apply_initial_tokens(
+    row: OrgTiktokConnection,
+    bundle: TiktokTokenBundle,
+    *,
+    username: str,
+    open_id: str,
+) -> None:
+    row.open_id = open_id
+    row.provider_username = canonical_instagram_handle(username) or username
+    row.granted_scopes = _store_scopes(bundle.scope)
+    row.access_token = encrypt_token(bundle.access_token)
+    row.refresh_token = encrypt_token(bundle.refresh_token) if bundle.refresh_token else None
+    row.access_token_expires_at = expiry_from_now(bundle.expires_in)
+    row.refresh_token_expires_at = (
+        expiry_from_now(bundle.refresh_expires_in) if bundle.refresh_expires_in else None
+    )
+    row.reconnect_required = False
+
+
+def _decrypt_access_quiet(row: OrgTiktokConnection) -> str | None:
+    try:
+        return decrypt_token(row.access_token)
+    except TokenDecryptionError:
+        return None
+
+
+async def tiktok_bind_start(db: AsyncSession, user: User) -> str:
+    _reject_view_as(user)
+    if not tiktok_configured():
+        raise BuzzAPIException(
+            errors.INVALID_ONBOARDING_STATE,
+            "TikTok connection is not available.",
+            status_code=400,
+        )
+    locked_user, org = await _lock_active_org_row(db, user.id)
+    connection = await get_connection_for_org(db, org.id)
+    if org_has_active_tiktok_link(connection):
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "Disconnect TikTok before connecting a different account.",
+            status_code=409,
+        )
+    from app.security import jwt
+
+    state = jwt.create_tiktok_oauth_state_token(bind_user_id=locked_user.id, bind_org_id=org.id)
+    payload = jwt.decode_token(state, expected_type=jwt.TIKTOK_OAUTH_STATE_TOKEN_TYPE)
+    org.tiktok_oauth_pending_digest = tiktok_oauth_state_digest(payload.jti)
+    await db.flush()
+    return state
+
+
+async def tiktok_callback(
+    db: AsyncSession,
+    user: User,
+    tt: TikTokClient,
+    *,
+    code: str,
+    bind_user_id: uuid.UUID,
+    bind_org_id: uuid.UUID,
+    state_jti: str,
+) -> None:
+    _reject_view_as(user)
+    if user.id != bind_user_id:
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "OAuth bind does not match the signed-in account.",
+            status_code=401,
+        )
+
+    locked_user = await lock_user(db, bind_user_id)
+    if locked_user is None:
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "OAuth bind does not match the signed-in account.",
+            status_code=401,
+        )
+    if locked_user.status != OrgUserStatus.ACTIVE.value:
+        raise BuzzAPIException(
+            errors.INVALID_ONBOARDING_STATE,
+            "Only active organizations can connect TikTok.",
+            status_code=400,
+        )
+
+    org = await db.scalar(
+        select(Organization)
+        .where(Organization.id == bind_org_id, Organization.user_id == locked_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if org is None:
+        raise BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "OAuth bind does not match the active organization.",
+            status_code=401,
+        )
+    verify_tiktok_oauth_pending(org, jti=state_jti)
+    clear_tiktok_oauth_pending(org)
+    await db.flush()
+
+    existing = await db.scalar(
+        select(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id).with_for_update()
+    )
+    if org_has_active_tiktok_link(existing):
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "Disconnect TikTok before connecting a different account.",
+            status_code=409,
+        )
+
+    bundle = await tt.exchange_code(code)
+    if existing is not None and existing.open_id != bundle.open_id:
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "Reconnect TikTok with the same account that was linked before.",
+            status_code=409,
+        )
+
+    taken = await db.scalar(
+        select(OrgTiktokConnection.org_id).where(
+            OrgTiktokConnection.open_id == bundle.open_id,
+            OrgTiktokConnection.org_id != org.id,
+        )
+    )
+    if taken is not None:
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "That TikTok account is already linked to another organization.",
+            status_code=409,
+        )
+
+    profile = await tt.fetch_profile(bundle.access_token, bundle.open_id)
+
+    try:
+        async with db.begin_nested():
+            if existing is None:
+                existing = OrgTiktokConnection(
+                    org_id=org.id, open_id=bundle.open_id, access_token=""
+                )
+                db.add(existing)
+            _apply_initial_tokens(
+                existing, bundle, username=profile.username or "", open_id=bundle.open_id
+            )
+            await db.flush()
+    except IntegrityError as exc:
+        if "uq_org_tiktok_connections_open_id" in str(exc):
+            raise BuzzAPIException(
+                errors.VALIDATION_ERROR,
+                "That TikTok account is already linked to another organization.",
+                status_code=409,
+            ) from exc
+        raise
+
+
+async def _token_for_disconnect_revoke(row: OrgTiktokConnection, tt: TikTokClient) -> str | None:
+    access = _decrypt_access_quiet(row)
+    if access and access_token_still_valid(row):
+        return access
+    refresh_plain: str | None = None
+    if row.refresh_token:
+        try:
+            refresh_plain = decrypt_token(row.refresh_token)
+        except TokenDecryptionError:
+            pass
+    if refresh_plain and refresh_token_still_valid(row):
+        try:
+            bundle = await tt.refresh_access_token(refresh_plain)
+        except BuzzAPIException:
+            return access
+        if bundle.open_id and bundle.open_id != row.open_id:
+            return access
+        return bundle.access_token
+    return access
+
+
+async def tiktok_disconnect(
+    db: AsyncSession,
+    user: User,
+    tt: TikTokClient,
+) -> bool:
+    """Drop the local row; attempt provider revoke without touching other orgs."""
+
+    _reject_view_as(user)
+    _user, org = await _lock_active_org_row(db, user.id)
+
+    row = await db.scalar(
+        select(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id).with_for_update()
+    )
+    if row is None:
+        clear_tiktok_oauth_pending(org)
+        await db.flush()
+        return True
+
+    revoked = False
+    if tiktok_configured():
+        try:
+            token_for_revoke = await _token_for_disconnect_revoke(row, tt)
+            if token_for_revoke:
+                revoked = await tt.revoke(token_for_revoke)
+        except Exception:  # noqa: BLE001 — provider best-effort; always clear local row
+            revoked = False
+
+    await db.execute(delete(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id))
+    clear_tiktok_oauth_pending(org)
+    await db.flush()
+    return revoked

@@ -5,8 +5,25 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../client";
 import { useAuth } from "../../contexts/AuthContext";
 import type { components } from "../generated/schema";
+import {
+  normalizeTiktokConnectionStatus,
+  type TiktokConnectionStatus,
+} from "../../types/orgTikTok";
 
-export type OrgProfile = components["schemas"]["OrgProfileResponse"];
+type OrgProfileWire = Omit<
+  components["schemas"]["OrgProfileResponse"],
+  "tiktokConnectionStatus"
+> & {
+  /** Loose until every deploy emits the OpenAPI enum. */
+  tiktokConnectionStatus?:
+    | components["schemas"]["TiktokConnectionStatus"]
+    | string
+    | null;
+};
+
+export type OrgProfile = Omit<OrgProfileWire, "tiktokConnectionStatus"> & {
+  tiktokConnectionStatus: TiktokConnectionStatus;
+};
 export type OrgIgChangeRequest =
   components["schemas"]["OrgIgChangeRequestResponse"];
 export type OrgIgChangeRequestState =
@@ -30,8 +47,13 @@ export function useOrgProfile() {
   return useQuery({
     queryKey: ["org-profile"],
     queryFn: async () => {
-      const { data } = await apiFetch<OrgProfile>("/api/orgs/me");
-      return data;
+      const { data } = await apiFetch<OrgProfileWire>("/api/orgs/me");
+      return {
+        ...data,
+        tiktokConnectionStatus: normalizeTiktokConnectionStatus(
+          data.tiktokConnectionStatus,
+        ),
+      };
     },
     enabled: status === "authenticated",
   });
