@@ -425,11 +425,15 @@ async def compute_engagement_series(
     bucket_count: int = 12,
     window_days: int = 14,
 ) -> list[dict[str, int]]:
-    """Cumulative likes+comments over time, bucketed by ``posted_at``.
+    """Cumulative likes+comments and reach over time, bucketed by ``posted_at``.
 
     Uses post time (not ``metrics_updated_at``) so a metric sync does not cliff
     all engagement into the last bucket. Includes linked posts that have
     likes/comments even when insights are partial.
+
+    Both series are cumulative, so the last bucket matches the aggregate
+    ``total_engagement`` / ``total_reach``. ``reach`` counts posts whose insights
+    have not landed yet as 0 rather than dropping the point.
     """
 
     window_ms = window_days * 24 * 60 * 60 * 1000
@@ -467,6 +471,7 @@ async def compute_engagement_series(
     series: list[dict[str, int]] = []
     cursor = 0
     cumulative = 0
+    cumulative_reach = 0
 
     for i in range(bucket_count):
         bucket_end = start + timedelta(milliseconds=(i + 1) * step)
@@ -476,11 +481,13 @@ async def compute_engagement_series(
             if ts > bucket_end:
                 break
             cumulative += (p.likes or 0) + (p.comments or 0)
+            cumulative_reach += p.reach or 0
             cursor += 1
         series.append(
             {
                 "timestamp": int(bucket_end.timestamp() * 1000),
                 "engagement": cumulative,
+                "reach": cumulative_reach,
             }
         )
 

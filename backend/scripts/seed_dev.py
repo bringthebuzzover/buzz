@@ -573,6 +573,51 @@ def _build_seed_rows() -> dict[str, list[Base]]:
         follows=2,
         metrics_updated_at=now,
     )
+    # Two more linked posts further back, so the Week / Month / Year chart range
+    # genuinely changes shape instead of showing the same two points.
+    post_reels_month = SocialPost(
+        id=_uuid(53),
+        org_id=org_active.id,
+        platform=Platform.INSTAGRAM.value,
+        external_id="ig_seed_reels_2",
+        url="https://instagram.com/reel/seed2",
+        caption="Finals week fuel: @acmecoffee nitro cold brew all week long #AcmeFallBrew",
+        media_type=SocialMediaType.VIDEO.value,
+        media_product_type=SocialMediaProductType.REELS.value,
+        posted_at=now - timedelta(days=22),
+        likes=520,
+        comments=31,
+        reach=2600,
+        views=8100,
+        saved=24,
+        shares=9,
+        total_interactions=64,
+        ig_reels_avg_watch_time=1050,
+        ig_reels_video_view_total_time=88200,
+        reels_skip_rate=21,
+        metrics_updated_at=now,
+    )
+    post_feed_quarter = SocialPost(
+        id=_uuid(54),
+        org_id=org_active.id,
+        platform=Platform.INSTAGRAM.value,
+        external_id="ig_seed_feed_3",
+        url="https://instagram.com/p/seed4",
+        caption="Study session sorted — iced americano and a stack of notes @acmecoffee",
+        media_type=SocialMediaType.IMAGE.value,
+        media_product_type=SocialMediaProductType.FEED.value,
+        posted_at=now - timedelta(days=64),
+        likes=300,
+        comments=18,
+        reach=1500,
+        views=3900,
+        saved=11,
+        shares=3,
+        total_interactions=32,
+        profile_visits=6,
+        follows=3,
+        metrics_updated_at=now,
+    )
     post_unlinked = SocialPost(
         id=_uuid(52),
         org_id=org_active.id,
@@ -601,6 +646,20 @@ def _build_seed_rows() -> dict[str, list[Base]]:
         application_id=app_accepted.id,
         source=PostLinkSource.ORG_MANUAL.value,
         linked_at=now - timedelta(days=2),
+    )
+    link_reels_month = PostCampaignLink(
+        id=_uuid(62),
+        post_id=post_reels_month.id,
+        application_id=app_accepted.id,
+        source=PostLinkSource.ORG_MANUAL.value,
+        linked_at=now - timedelta(days=20),
+    )
+    link_feed_quarter = PostCampaignLink(
+        id=_uuid(63),
+        post_id=post_feed_quarter.id,
+        application_id=app_accepted.id,
+        source=PostLinkSource.ORG_MANUAL.value,
+        linked_at=now - timedelta(days=62),
     )
     suggestion = PostCampaignSuggestion(
         id=_uuid(70),
@@ -671,8 +730,19 @@ def _build_seed_rows() -> dict[str, list[Base]]:
                 carrier="fedex",
             ),
         ],
-        "social_posts": [post_reels, post_feed, post_unlinked],
-        "post_campaign_links": [link, link_feed],
+        "social_posts": [
+            post_reels,
+            post_feed,
+            post_reels_month,
+            post_feed_quarter,
+            post_unlinked,
+        ],
+        "post_campaign_links": [
+            link,
+            link_feed,
+            link_reels_month,
+            link_feed_quarter,
+        ],
         "post_campaign_suggestions": [suggestion],
         "drop_tracker_events": [tracker_brief],
         "notify_me": [notify],

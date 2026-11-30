@@ -5348,11 +5348,16 @@ export interface components {
         };
         /**
          * EngagementSeriesPoint
-         * @description One bucket in the engagement time series (§8.1).
+         * @description One bucket in the engagement/reach time series (§8.1).
+         *
+         *     Both values are cumulative totals up to the bucket's end, so the last point
+         *     equals the aggregate's ``total_engagement`` / ``total_reach``.
          */
         EngagementSeriesPoint: {
             /** Engagement */
             engagement: number;
+            /** Reach */
+            reach: number;
             /** Timestamp */
             timestamp: number;
         };

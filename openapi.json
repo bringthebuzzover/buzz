@@ -8920,10 +8920,14 @@
         "type": "object"
       },
       "EngagementSeriesPoint": {
-        "description": "One bucket in the engagement time series (\u00a78.1).",
+        "description": "One bucket in the engagement/reach time series (\u00a78.1).\n\nBoth values are cumulative totals up to the bucket's end, so the last point\nequals the aggregate's ``total_engagement`` / ``total_reach``.",
         "properties": {
           "engagement": {
             "title": "Engagement",
+            "type": "integer"
+          },
+          "reach": {
+            "title": "Reach",
             "type": "integer"
           },
           "timestamp": {
@@ -8933,7 +8937,8 @@
         },
         "required": [
           "timestamp",
-          "engagement"
+          "engagement",
+          "reach"
         ],
         "title": "EngagementSeriesPoint",
         "type": "object"

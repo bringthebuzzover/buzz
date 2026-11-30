@@ -5,10 +5,16 @@
  * /api/brands/me/drops, /api/brands/me/drop-requests,
  * /api/brands/me/engagement-series).
  */
+import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import AggregateTotalsCards from "../../components/brand/AggregateTotalsCards";
 import ApiCompareDropsTable from "../../components/brand/ApiCompareDropsTable";
 import EngagementOverTimeChart from "../../components/brand/EngagementOverTimeChart";
+import {
+  DEFAULT_ENGAGEMENT_RANGE,
+  ENGAGEMENT_RANGES,
+  type EngagementRange,
+} from "../../components/brand/engagementRanges";
 import {
   useBrandAggregate,
   useBrandDropRequests,
@@ -193,6 +199,7 @@ function mapEngagementSeries(points: EngagementPoint[]) {
   return points.map((p) => ({
     timestamp: p.timestamp,
     engagement: p.engagement,
+    reach: p.reach,
   }));
 }
 
@@ -212,11 +219,14 @@ function ApiDashboard() {
     isLoading: requestsLoading,
     isError: requestsError,
   } = useBrandDropRequests();
+  const [range, setRange] = useState<EngagementRange>(DEFAULT_ENGAGEMENT_RANGE);
+  const seriesPreset = ENGAGEMENT_RANGES[range];
   const {
     data: series,
     isLoading: seriesLoading,
+    isFetching: seriesFetching,
     isError: seriesError,
-  } = useEngagementSeries();
+  } = useEngagementSeries(seriesPreset.bucketCount, seriesPreset.days);
 
   // Engagement series is chart-only — don't fail the whole dashboard if it errors.
   const isLoading = aggLoading || dropsLoading || requestsLoading;
@@ -270,7 +280,12 @@ function ApiDashboard() {
           ) : seriesLoading ? (
             <StatePanel>Loading engagement chart…</StatePanel>
           ) : (
-            <EngagementOverTimeChart points={mapEngagementSeries(series ?? [])} />
+            <EngagementOverTimeChart
+              points={mapEngagementSeries(series ?? [])}
+              range={range}
+              onRangeChange={setRange}
+              isFetching={seriesFetching}
+            />
           )}
           <ApiCompareDropsTable drops={items} />
         </>

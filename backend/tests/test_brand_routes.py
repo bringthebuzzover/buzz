@@ -700,6 +700,57 @@ class TestEngagementSeries:
         for point in data:
             assert "timestamp" in point
             assert "engagement" in point
+            assert "reach" in point
+
+    async def test_returns_requested_bucket_and_window(self, app_client: AsyncClient, db_session):
+        """The range toggle drives these two params, so they must shape the series."""
+        _, brand, headers = await _brand_ctx(db_session)
+        drop = await make_drop(db_session, brand)
+        org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, org_user)
+        app = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
+        from tests.conftest import make_post_link, make_social_post
+
+        post = await make_social_post(db_session, org, likes=10, comments=2)
+        await make_post_link(db_session, post, app)
+
+        res = await app_client.get(
+            "/api/brands/me/engagement-series?bucket_count=7&window_days=7", headers=headers
+        )
+        assert res.status_code == 200
+        data = res.json()["data"]
+        assert len(data) == 7
+        assert data[-1]["engagement"] == 12
+
+    async def test_rejects_out_of_range_window(self, app_client: AsyncClient, db_session):
+        _, _, headers = await _brand_ctx(db_session)
+        res = await app_client.get(
+            "/api/brands/me/engagement-series?window_days=366", headers=headers
+        )
+        assert res.status_code == 422
+
+    async def test_reach_is_cumulative_and_ignores_null(self, app_client: AsyncClient, db_session):
+        """Reach sums per post, is non-decreasing, and counts a NULL reach as 0."""
+        _, brand, headers = await _brand_ctx(db_session)
+        drop = await make_drop(db_session, brand)
+        org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, org_user)
+        app = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
+        from tests.conftest import make_post_link, make_social_post
+
+        with_reach = await make_social_post(db_session, org, likes=10, comments=2, reach=300)
+        without_reach = await make_social_post(db_session, org, likes=4, comments=2, reach=None)
+        await make_post_link(db_session, with_reach, app)
+        await make_post_link(db_session, without_reach, app)
+
+        res = await app_client.get("/api/brands/me/engagement-series", headers=headers)
+        assert res.status_code == 200
+        data = res.json()["data"]
+        reach = [p["reach"] for p in data]
+        assert reach == sorted(reach)
+        assert reach[-1] == 300
+        # Reach is independent of engagement, which still counts the NULL post.
+        assert data[-1]["engagement"] == 18
 
     async def test_buckets_by_posted_at_not_sync_stamp(self, app_client: AsyncClient, db_session):
         """Two posts with distinct posted_at and identical metrics_updated_at.

@@ -1,7 +1,7 @@
 /**
  * TanStack Query hooks for brand-side API endpoints.
  */
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../client";
 import { useAuth } from "../../contexts/AuthContext";
 import { mergeShipment, omitShipment } from "../../utils/shipments";
@@ -168,6 +168,9 @@ export function useEngagementSeries(bucketCount = 12, windowDays = 14) {
       );
       return data;
     },
+    // A range change keeps the previous curve on screen while the new one
+    // loads, so the panel does not collapse into a loading state on every click.
+    placeholderData: keepPreviousData,
     enabled: status === "authenticated",
   });
 }
