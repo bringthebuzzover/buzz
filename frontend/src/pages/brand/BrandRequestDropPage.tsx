@@ -333,7 +333,7 @@ function ApiRequestDrop() {
     <PageShell width="wide">
       <PageHeader
         kicker="Brand Portal"
-        title="Request a drop"
+        title="Request a campaign"
         description="Tell us what you want to run. BUZZ handles the setup with you."
         className="mb-10"
       />

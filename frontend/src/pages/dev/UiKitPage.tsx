@@ -284,7 +284,7 @@ export default function UiKitPage() {
           <StatePanel>Loading drops…</StatePanel>
           <StatePanel title="No drops yet">Check back when a brand posts one.</StatePanel>
           <StatePanel tone="danger" title="Could not load">
-            Something went wrong. Try again.
+            Something went wrong. Please try again.
           </StatePanel>
         </div>
       </Section>

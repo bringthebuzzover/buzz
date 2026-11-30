@@ -82,7 +82,7 @@ describe("ContactModal", () => {
 
     expect(field("contact-name")).not.toBeNull();
     expect(document.body.querySelector("#contact-type")).not.toBeNull();
-    expect(document.body.textContent).toContain("Select type");
+    expect(document.body.textContent).toContain("Select a type");
     expect(field("contact-email")).not.toBeNull();
     expect(field("contact-message")).not.toBeNull();
     expect((field("contact-name") as HTMLInputElement).placeholder).toBe("First Last");

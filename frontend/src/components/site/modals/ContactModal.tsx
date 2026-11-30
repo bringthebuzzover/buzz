@@ -309,7 +309,7 @@ export default function ContactModal({ onClose }: ContactModalProps) {
               error={fieldErrors.type}
             >
               <option value="" disabled>
-                Select type
+                Select a type
               </option>
               <option value="organization">Organization</option>
               <option value="brand">Brand</option>
