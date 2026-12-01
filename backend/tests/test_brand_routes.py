@@ -988,3 +988,94 @@ class TestTopRegions:
         other = await app_client.get("/api/brands/me/top-regions", headers=other_headers)
         far_west = next(row for row in other.json()["data"] if row["region"] == "Far West")
         assert far_west["reach"] == 800
+
+    async def test_shipping_state_wins_and_falls_back_to_state(
+        self, app_client: AsyncClient, db_session
+    ):
+        """Region comes from ship-to when present, else the campus state."""
+        _, brand, headers = await _brand_ctx(db_session)
+        drop = await make_drop(db_session, brand)
+
+        # Ship-to present: it wins over a contradicting campus state.
+        win_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        win_org = await make_org(db_session, win_user)
+        win_org.shipping_state = "NY"
+        win_org.state = "CA"
+        await db_session.flush()
+        win_app = await make_application(
+            db_session, drop, win_org, decision=ApplicationDecision.ACCEPTED
+        )
+        win_post = await make_social_post(db_session, win_org, reach=100)
+        await make_post_link(db_session, win_post, win_app)
+
+        # No ship-to: the campus state is the fallback.
+        fb_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        fb_org = await make_org(db_session, fb_user)
+        fb_org.shipping_state = None
+        fb_org.state = "CA"
+        await db_session.flush()
+        fb_app = await make_application(
+            db_session, drop, fb_org, decision=ApplicationDecision.ACCEPTED
+        )
+        fb_post = await make_social_post(db_session, fb_org, reach=200)
+        await make_post_link(db_session, fb_post, fb_app)
+
+        res = await app_client.get("/api/brands/me/top-regions", headers=headers)
+        assert res.status_code == 200
+        by_region = {row["region"]: row for row in res.json()["data"]}
+        assert by_region["Mid East"]["reach"] == 100, "shipping_state must win"
+        assert by_region["Far West"]["reach"] == 200, "state is the fallback"
+        assert by_region.get("Unknown") is None
+
+    async def test_state_fallback_is_trimmed_and_upper_cased(
+        self, app_client: AsyncClient, db_session
+    ):
+        """The legacy `state` column is varchar(64) free text; ' ca ' must still
+        land in Far West rather than falling to Unknown."""
+        _, brand, headers = await _brand_ctx(db_session)
+        drop = await make_drop(db_session, brand)
+        org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, org_user)
+        org.shipping_state = None
+        org.state = " ca "
+        await db_session.flush()
+        app = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
+        post = await make_social_post(db_session, org, reach=55)
+        await make_post_link(db_session, post, app)
+
+        res = await app_client.get("/api/brands/me/top-regions", headers=headers)
+        by_region = {row["region"]: row for row in res.json()["data"]}
+        assert by_region["Far West"]["reach"] == 55
+        assert by_region.get("Unknown") is None
+
+    async def test_seat_filter_decides_which_posts_count(self, app_client: AsyncClient, db_session):
+        """Accepted/withdrew/removed seats count; pending and denied do not."""
+        _, brand, headers = await _brand_ctx(db_session)
+        drop = await make_drop(db_session, brand)
+
+        counted = [
+            ApplicationDecision.ACCEPTED,
+            ApplicationDecision.WITHDREW,
+            ApplicationDecision.REMOVED,
+        ]
+        excluded = [
+            ApplicationDecision.APPLIED,
+            ApplicationDecision.DENIED,
+        ]
+        for decision in counted + excluded:
+            org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+            org = await make_org(db_session, org_user)
+            org.shipping_state = "CA"
+            await db_session.flush()
+            app = await make_application(db_session, drop, org, decision=decision)
+            post = await make_social_post(db_session, org, reach=10)
+            await make_post_link(db_session, post, app)
+
+        res = await app_client.get("/api/brands/me/top-regions", headers=headers)
+        data = res.json()["data"]
+        far_west = next(row for row in data if row["region"] == "Far West")
+        assert far_west["reach"] == 30, "three counted seats x 10 reach"
+        assert sum(row["postCount"] for row in data) == 3
+
+        agg = (await app_client.get("/api/brands/me/aggregate", headers=headers)).json()["data"]
+        assert sum(row["reach"] for row in data) == agg["totalReach"]

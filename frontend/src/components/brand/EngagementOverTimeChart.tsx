@@ -50,17 +50,16 @@ const RANGE_OPTIONS = [
   { id: "year" as const, label: "Year" },
 ];
 
-function formatDate(ms: number): string {
-  return new Date(ms).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
-}
-
 /**
  * Axis and header label. The year view spans 365 days, so a bare "Dec 27 →
  * Nov 27" reads backwards; add the year only when the span crosses one.
  * Same-month spans (Week, Month) stay terse.
+ */
+/**
+ * Axis and header label. Add the year when the span crosses a calendar year
+ * (otherwise a 365-day Year view reads "Dec 27 → Nov 27", backwards) or when
+ * the date is not in the current year, so a brand whose latest post is old
+ * doesn't look like it reports this year.
  */
 function formatRangeDate(ms: number, withYear: boolean): string {
   return new Date(ms).toLocaleDateString(undefined, {
@@ -68,6 +67,11 @@ function formatRangeDate(ms: number, withYear: boolean): string {
     day: "numeric",
     ...(withYear ? { year: "numeric" as const } : {}),
   });
+}
+
+/** Point labels (tooltip, screen-reader table) follow the same rule as the header. */
+function formatPointDate(ms: number, withYear: boolean): string {
+  return formatRangeDate(ms, withYear || new Date(ms).getFullYear() !== new Date().getFullYear());
 }
 
 function niceMax(maxValue: number): number {
@@ -140,8 +144,6 @@ function makeExclusiveDots(xs: number[], engagementYs: number[], reachYs: number
       });
     }
   }
-  // Draw from the top of the plot down so denser, brighter dots land last and
-  // aren't washed out by the fainter ones beneath.
   return dots;
 }
 
@@ -177,7 +179,7 @@ export default function EngagementOverTimeChart({
     // series sits above the other, the band between them takes the lower
     // series' colour, so neither line covers the other's fill.
     const dots = makeExclusiveDots(xs, engagementYs, reachYs);
-    // A window longer than a calendar year can't be labelled "Dec 27 → Nov 27"
+    // A span that crosses a calendar year can't be labelled "Dec 27 → Nov 27"
     // without reading backwards, so those labels carry the year.
     const spansYears =
       new Date(points[0].timestamp).getFullYear() !==
@@ -219,13 +221,19 @@ export default function EngagementOverTimeChart({
           : "Cumulative total to date"
       }
       actions={
-        <SegmentedControl
-          label="Chart range"
-          options={RANGE_OPTIONS}
-          value={range}
-          onChange={onRangeChange}
-          disabled={isFetching}
-        />
+        // Not `disabled` while fetching: disabling the segment a keyboard user
+        // just arrowed to drops focus to <body>, and the next arrow key never
+        // reaches the group. `keepPreviousData` already keeps the old curve on
+        // screen, and `aria-busy` conveys the in-flight state without stealing
+        // focus.
+        <div aria-busy={isFetching}>
+          <SegmentedControl
+            label="Chart range"
+            options={RANGE_OPTIONS}
+            value={range}
+            onChange={onRangeChange}
+          />
+        </div>
       }
       className="mb-5"
     />
@@ -395,7 +403,7 @@ export default function EngagementOverTimeChart({
             }}
           >
             <p className={cn("mb-2 text-quiet", TEXT.micro)}>
-              {formatDate(hovered.timestamp)}
+              {formatPointDate(hovered.timestamp, chart.spansYears)}
             </p>
             <div className={cn("flex justify-between gap-2", TEXT.micro)}>
               <span className="inline-flex items-center gap-1.5 text-muted">
@@ -432,7 +440,7 @@ export default function EngagementOverTimeChart({
         <tbody>
           {points.map((point, index) => (
             <tr key={index}>
-              <th scope="row">{formatDate(point.timestamp)}</th>
+              <th scope="row">{formatPointDate(point.timestamp, chart.spansYears)}</th>
               <td>{point.engagement.toLocaleString()}</td>
               <td>{(point.reach ?? 0).toLocaleString()}</td>
             </tr>

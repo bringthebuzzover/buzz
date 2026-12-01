@@ -108,6 +108,26 @@ it("renders the range as a radiogroup and reports the selected one", () => {
   ]);
 });
 
+it("keeps the range control enabled while a refetch is in flight", () => {
+  // Disabling the segment a keyboard user just arrowed to drops focus to
+  // <body>, and the next arrow key never reaches the group. The busy state is
+  // conveyed with aria-busy instead.
+  const view = renderWithProviders(
+    <EngagementOverTimeChart
+      points={points}
+      range="month"
+      onRangeChange={jest.fn()}
+      isFetching
+    />,
+  );
+  const radios = Array.from(
+    view.container.querySelectorAll('[role="radio"]'),
+  ) as HTMLButtonElement[];
+  expect(radios).toHaveLength(3);
+  expect(radios.every((r) => !r.disabled)).toBe(true);
+  expect(view.container.querySelector('[aria-busy="true"]')).toBeTruthy();
+});
+
 it("asks for a new range on click", () => {
   const { container, onRangeChange } = render();
   const week = container.querySelector('[role="radio"]') as HTMLButtonElement;

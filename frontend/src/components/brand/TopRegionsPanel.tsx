@@ -54,12 +54,13 @@ export default function TopRegionsPanel({
     const sum = regions.reduce((acc, row) => acc + row[metric], 0);
     const sorted = [...regions].sort((a, b) => {
       // Rank purely by value: a bar list that is not monotonic reads as a bug.
-      // Zero rows sort to the bottom together and keep their BEA order, since
-      // `localeCompare` is the tiebreak.
       if (b[metric] !== a[metric]) return b[metric] - a[metric];
+      // Ties keep the API's canonical BEA order. `sort` is stable, so returning
+      // 0 preserves it; sorting by name here would silently reorder the zero
+      // rows out of BEA sequence. Unknown always ranks last.
       if (a.region === null) return 1;
       if (b.region === null) return -1;
-      return a.region.localeCompare(b.region);
+      return 0;
     });
     return { rows: sorted, total: sum };
   }, [regions, metric]);
