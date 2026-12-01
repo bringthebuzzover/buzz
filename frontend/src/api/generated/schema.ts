@@ -6243,6 +6243,11 @@ export interface components {
             /** Matchreason */
             matchReason: string;
             /**
+             * Metricsstale
+             * @default false
+             */
+            metricsStale: boolean;
+            /**
              * Postid
              * Format: uuid
              */

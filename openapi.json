@@ -11351,6 +11351,11 @@
             "title": "Matchreason",
             "type": "string"
           },
+          "metricsStale": {
+            "default": false,
+            "title": "Metricsstale",
+            "type": "boolean"
+          },
           "postId": {
             "format": "uuid",
             "title": "Postid",

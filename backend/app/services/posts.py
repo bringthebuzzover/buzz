@@ -452,6 +452,8 @@ async def list_suggestions(
             .order_by(SocialPost.posted_at.desc(), SocialPost.id.desc())
         )
     ).all()
+    posts = [post for _, post in rows]
+    stale = await _source_accounts_are_stale(db, application.org_id, posts) if posts else {}
     return [
         SuggestionResponse(
             post_id=post.id,
@@ -463,6 +465,7 @@ async def list_suggestions(
             comments=post.comments,
             match_reason=suggestion.match_reason,
             match_evidence=suggestion.match_evidence,
+            metrics_stale=stale.get(post.id, False),
         )
         for suggestion, post in rows
     ]
