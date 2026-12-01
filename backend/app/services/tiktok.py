@@ -311,20 +311,55 @@ class HttpTikTokClient:
 
     async def refresh_access_token(self, refresh_token: str) -> TiktokTokenBundle:
         client = await self._client()
-        body = await _tiktok_json(
-            client.post(
+        try:
+            resp = await client.post(
                 settings.TIKTOK_TOKEN_URL,
                 headers=_FORM_HEADERS,
                 data=_oauth_form(
                     grant_type="refresh_token",
                     refresh_token=refresh_token,
                 ),
-            ),
-            op="token_refresh",
-            error_code=errors.OAUTH_STATE_INVALID,
-            message="TikTok authorization expired; reconnect TikTok.",
-            status_code=401,
-        )
+            )
+            resp.raise_for_status()
+            body = resp.json()
+        except httpx.HTTPStatusError as exc:
+            # A 4xx means TikTok refused the grant: the refresh token is dead
+            # and only a new authorization fixes it. 5xx is a provider blip.
+            status = exc.response.status_code
+            logger.warning("tiktok token_refresh rejected status=%s", status)
+            if 400 <= status < 500:
+                raise BuzzAPIException(
+                    errors.OAUTH_STATE_INVALID,
+                    "TikTok authorization expired; reconnect TikTok.",
+                    status_code=401,
+                ) from exc
+            raise BuzzAPIException(
+                errors.HTTP_ERROR,
+                "TikTok is unavailable. Try again shortly.",
+                status_code=502,
+            ) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            # Transport failure or an unreadable body: the grant may still be
+            # fine, so do not force the org to reauthorize.
+            logger.warning("tiktok token_refresh transient error type=%s", type(exc).__name__)
+            raise BuzzAPIException(
+                errors.HTTP_ERROR,
+                "TikTok is unavailable. Try again shortly.",
+                status_code=502,
+            ) from exc
+        if not isinstance(body, dict):
+            raise BuzzAPIException(
+                errors.HTTP_ERROR,
+                "TikTok is unavailable. Try again shortly.",
+                status_code=502,
+            )
+        if _body_has_provider_error(body):
+            logger.warning("tiktok token_refresh provider error")
+            raise BuzzAPIException(
+                errors.OAUTH_STATE_INVALID,
+                "TikTok authorization expired; reconnect TikTok.",
+                status_code=401,
+            )
         return _parse_token_response(body, initial_grant=False, error_status=401)
 
     async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:

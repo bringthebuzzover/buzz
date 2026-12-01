@@ -664,3 +664,80 @@ async def test_view_as_cannot_bind_or_disconnect(
     unlink = await app_client.post("/api/orgs/me/tiktok/disconnect", headers=view_headers)
     assert unlink.status_code in (401, 403)
     assert await db_session.get(OrgTiktokConnection, org.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_disconnect_revokes_with_refresh_token_without_rotating(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """Disconnect must not refresh: rotation would strand a live grant."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    await _expire_access_token(db_session, org)
+
+    resp = await app_client.post("/api/orgs/me/tiktok/disconnect", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json()["data"]["revoked"] is True
+    assert fake_tiktok.refresh_calls == 0
+    assert fake_tiktok.revoke_calls == ["fake-tt-refresh"]
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_failed_profile_fetch_revokes_new_grant(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A connect that cannot store its tokens must revoke them."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    fake_tiktok.profile_fetch_error = BuzzAPIException(
+        errors.HTTP_ERROR, "TikTok profile fetch failed.", status_code=502
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 502
+    assert fake_tiktok.revoke_calls == ["fake-tt-access"]
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_transient_refresh_error_does_not_force_reconnect(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A provider blip must leave the connection usable."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    await _expire_access_token(db_session, org)
+    fake_tiktok.refresh_error = BuzzAPIException(
+        errors.HTTP_ERROR, "TikTok is unavailable.", status_code=502
+    )
+
+    resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert resp.status_code == 502
+
+    row = await db_session.get(OrgTiktokConnection, org.id)
+    await db_session.refresh(row)
+    assert row.reconnect_required is False
