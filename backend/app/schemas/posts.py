@@ -104,6 +104,7 @@ class SuggestionResponse(CamelModel):
     comments: int
     match_reason: str
     match_evidence: str
+    metrics_stale: bool = False
 
     @field_serializer("posted_at")
     def _epoch(self, value: datetime) -> int | None:

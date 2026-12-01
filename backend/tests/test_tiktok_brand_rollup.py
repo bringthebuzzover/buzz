@@ -19,6 +19,7 @@ from app.models.post_suggestion import PostCampaignSuggestion
 from app.models.social_post import SocialPost
 from app.security.token_crypto import encrypt_token
 from app.services.brands import compute_brand_aggregate
+from app.services.posts import get_campaign_aggregate
 from app.services.tiktok import TiktokVideo
 from app.timeutils import utcnow
 from tests.conftest import (
@@ -104,7 +105,7 @@ async def test_synced_video_is_suggested_for_the_campaign(
 async def test_engagement_counts_tiktok_once_linked(db_session) -> None:
     """Brand engagement is platform-blind, so TikTok likes/comments add in."""
 
-    org, _user = await _org_with_tiktok(db_session)
+    org, user = await _org_with_tiktok(db_session)
     brand = await make_brand(db_session)
     brand.instagram_handle = BRAND_HANDLE
     drop = await make_drop(db_session, brand)
@@ -113,14 +114,20 @@ async def test_engagement_counts_tiktok_once_linked(db_session) -> None:
     )
     await db_session.flush()
 
-    ig_post = await make_social_post(db_session, org, likes=100, comments=10)
+    ig_reach = 12_000
+    ig_post = await make_social_post(db_session, org, likes=100, comments=10, reach=ig_reach)
     tt_post = await make_social_post(db_session, org, likes=500, comments=40)
     tt_post.platform = Platform.TIKTOK.value
     tt_post.external_id = "tt-linked-1"
     tt_post.reach = None
+    tt_post.views = 9000
     await db_session.flush()
     for post in (ig_post, tt_post):
         await make_post_link(db_session, post, application)
 
     aggregate = await compute_brand_aggregate(db_session, brand)
     assert aggregate["total_engagement"] == 650
+    assert aggregate["total_reach"] == ig_reach
+
+    campaign = await get_campaign_aggregate(db_session, user, application.id)
+    assert campaign.estimated_reach == ig_reach

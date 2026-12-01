@@ -118,6 +118,14 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
                   </p>
                   <p className="mt-1 text-xs text-quiet">
                     {s.matchReason.replace(/_/g, " ")} · {s.likes} likes
+                    {s.metricsStale ? (
+                      <>
+                        {" · "}
+                        <span data-testid="suggestion-stale-marker">
+                          Final figures (account no longer connected)
+                        </span>
+                      </>
+                    ) : null}
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-2">

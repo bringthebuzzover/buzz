@@ -188,7 +188,9 @@ export default function ApiDropOrgTable({
                     }
                     meta={`${formatInsightCount(p.likes)} likes · ${formatInsightCount(
                       p.comments,
-                    )} comments · ${relativePostTime(p.postedAt)}`}
+                    )} comments · ${relativePostTime(p.postedAt)}${
+                      p.metricsStale ? " · Final figures (account no longer connected)" : ""
+                    }`}
                   />
                 );
               })}

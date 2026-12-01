@@ -160,6 +160,22 @@ describe("ApiDropOrgTable", () => {
     expect(view).not.toContain("image-fallback");
   });
 
+  it("labels a post from a replaced account as final", () => {
+    const view = renderToString(
+      <ApiDropOrgTable
+        applicants={[
+          {
+            ...erased,
+            accountErased: false,
+            orgName: "Campus Club",
+            posts: [{ ...linkedPost, metricsStale: true, caption: "Old account post" }],
+          },
+        ]}
+      />,
+    );
+    expect(view).toContain("Final figures (account no longer connected)");
+  });
+
   it("renders a reel skip rate as a percentage and never above 100%", () => {
     const view = renderToString(
       <ApiDropOrgTable

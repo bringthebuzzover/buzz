@@ -15,7 +15,7 @@ from app.models.enums import ApplicationDecision, Platform
 from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.social_post import SocialPost
 from app.security.token_crypto import encrypt_token
-from app.services.posts import accept_suggestion, link_post, list_org_posts
+from app.services.posts import accept_suggestion, link_post, list_org_posts, list_suggestions
 from app.timeutils import utcnow
 from tests.conftest import (
     make_application,
@@ -144,6 +144,30 @@ async def test_disconnect_labels_a_recorded_account_final(db_session) -> None:
     by_id = {post.id: post for post in out}
     assert by_id[recorded.id].metrics_stale is True
     assert by_id[unknown.id].metrics_stale is False
+
+
+@pytest.mark.asyncio
+async def test_suggestion_from_swapped_account_is_stale(db_session) -> None:
+    user, org, post = await _org_with_post(db_session, source_account="open-old")
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="open-new",
+            access_token=encrypt_token("access"),
+            access_token_expires_at=utcnow() + timedelta(hours=1),
+        )
+    )
+    brand = await make_brand(db_session)
+    drop = await make_drop(db_session, brand)
+    application = await make_application(
+        db_session, drop, org, decision=ApplicationDecision.ACCEPTED
+    )
+    await make_suggestion(db_session, post, application)
+    await db_session.flush()
+
+    out = await list_suggestions(db_session, user, application.id)
+    assert len(out) == 1
+    assert out[0].metrics_stale is True
 
 
 @pytest.mark.asyncio
