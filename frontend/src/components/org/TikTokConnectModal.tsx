@@ -70,7 +70,9 @@ export default function TikTokConnectModal({
   const [searchParams, setSearchParams] = useSearchParams();
   const bindStart = useTikTokBindStart();
 
-  const [stage, setStage] = useState<TikTokModalStage>(initialStage);
+  // The stage is fixed for the life of the modal: after the OAuth redirect the
+  // page remounts it on the result stage, so it never needs to change in place.
+  const stage: TikTokModalStage = initialStage;
   const [handle, setHandle] = useState(initialDraftHandle);
   const [error, setError] = useState<string | null>(initialError);
 
