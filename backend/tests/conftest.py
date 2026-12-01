@@ -382,7 +382,7 @@ class FakeTikTokClient:
             access_token="fake-tt-access-refreshed",
             refresh_token=issued,
             open_id=self.open_id,
-            scope=self.refresh_scope or (),
+            scope=self.refresh_scope,
             expires_in=3600,
             refresh_expires_in=self.refresh_expires_in,
         )

@@ -126,14 +126,14 @@ async def test_fetch_time_orders_metric_snapshots(
     post = await db_session.scalar(select(SocialPost).where(SocialPost.org_id == org.id))
     real_list = fake_tiktok.list_videos
     run_started = utcnow()
-    fetched_at = run_started + timedelta(seconds=2)
-    stored_at = fetched_at + timedelta(seconds=stamp_offset)
+    page_fetched_at = run_started + timedelta(seconds=2)
+    stored_at = page_fetched_at + timedelta(seconds=stamp_offset)
     fetch_finished = False
 
     class RunClock(datetime):
         @classmethod
         def now(cls, tz=None):
-            return fetched_at if fetch_finished else run_started
+            return page_fetched_at if fetch_finished else run_started
 
     monkeypatch.setattr(job, "datetime", RunClock)
 
@@ -152,8 +152,68 @@ async def test_fetch_time_orders_metric_snapshots(
 
     await db_session.refresh(post)
     assert post.likes == (200 if stamp_offset < 0 else 100)
-    assert post.metrics_updated_at == max(fetched_at, stored_at)
+    assert post.metrics_updated_at == max(page_fetched_at, stored_at)
     assert stats["tiktok_posts_refreshed"] == int(stamp_offset < 0)
+
+
+@pytest.mark.asyncio
+async def test_each_page_orders_its_own_metric_snapshots(
+    db_session, fake_tiktok: FakeTikTokClient, monkeypatch
+) -> None:
+    from app.jobs import tiktok_metric_sync as job
+
+    org = await _connected_org(db_session)
+    fake_tiktok.videos = [_video("v1"), _video("v2")]
+    await sync_tiktok_metrics(db_session, fake_tiktok)
+    posts = {
+        post.external_id: post
+        for post in await db_session.scalars(select(SocialPost).where(SocialPost.org_id == org.id))
+    }
+    fake_tiktok.video_pages = [[_video("v1", likes=10)], [_video("v2", likes=30), _video("v3")]]
+    real_list = fake_tiktok.list_videos
+    run_started = utcnow()
+    first_page_at = run_started + timedelta(seconds=1)
+    competing_at = run_started + timedelta(seconds=2)
+    second_page_at = run_started + timedelta(seconds=3)
+    clock_time = run_started
+
+    class PageClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock_time
+
+    monkeypatch.setattr(job, "datetime", PageClock)
+
+    async def list_with_competing_write(*args, **kwargs):
+        nonlocal clock_time
+        snapshot = await real_list(*args, **kwargs)
+        if kwargs["cursor"] is None:
+            clock_time = first_page_at
+        else:
+            # Another run commits between the two page reads, in this session.
+            for post in posts.values():
+                post.likes = 20
+                post.metrics_updated_at = competing_at
+            await db_session.commit()
+            clock_time = second_page_at
+        return snapshot
+
+    monkeypatch.setattr(fake_tiktok, "list_videos", list_with_competing_write)
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    for post in posts.values():
+        await db_session.refresh(post)
+    assert posts["v1"].likes == 20
+    assert posts["v1"].metrics_updated_at == competing_at
+    assert posts["v2"].likes == 30
+    assert posts["v2"].metrics_updated_at == second_page_at
+    new_post = await db_session.scalar(
+        select(SocialPost).where(SocialPost.org_id == org.id, SocialPost.external_id == "v3")
+    )
+    assert new_post is not None
+    assert new_post.metrics_updated_at == second_page_at
+    assert stats["tiktok_posts_refreshed"] == 1
+    assert stats["tiktok_posts_discovered"] == 1
 
 
 @pytest.mark.asyncio
