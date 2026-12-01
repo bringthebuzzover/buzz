@@ -8,7 +8,6 @@ import BrandDropTrackerStepper from "../../components/brand/BrandDropTrackerStep
 import ApiDropOrgTable, {
   AddressPending,
 } from "../../components/brand/ApiDropOrgTable";
-import DropKPISummary from "../../components/brand/DropKPISummary";
 import DropStageBadge from "../../components/brand/DropStageBadge";
 import {
   useBrandDropDetail,
@@ -18,7 +17,7 @@ import {
 } from "../../api/hooks/useBrandHooks";
 import type { BrandDropDetail, BrandDropApplicant } from "../../api/hooks/useBrandHooks";
 import { ApiError } from "../../api/errors";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { orgCategoryLabel } from "../../types/orgCategory";
 import {
   SeatDecisionSelect,
@@ -27,6 +26,8 @@ import {
 } from "../../components/drop/SeatDecisions";
 import PageShell from "../../components/site/PageShell";
 import { Card, CardHeader } from "../../components/ui/Card";
+import { Chip } from "../../components/ui/Chip";
+import { Tabs } from "../../components/ui/Tabs";
 import { CompactEmptyState, Loader } from "../../components/ui/EmptyState";
 import { BackLink, PageHeader } from "../../components/ui/PageHeader";
 import { StatePanel } from "../../components/ui/StatePanel";
@@ -45,36 +46,75 @@ import { useMdUp } from "../../hooks/useMdUp";
 import CopyPublicDropUrl from "../../components/drop/CopyPublicDropUrl";
 import { shortDate } from "../../utils/dropStatus";
 import { ENDED_DECISIONS } from "../../utils/dropStage";
-import { RemoteImage } from "../../components/ui/RemoteImage";
+import { displayableImageSrc, RemoteImage } from "../../components/ui/RemoteImage";
 import { formatDateTime } from "../../components/admin/labels";
 
 const backLink = <BackLink to="/brand/dashboard">Back to dashboard</BackLink>;
 
+function applicantDecisionLabel(decision: string): string {
+  switch (decision) {
+    case "accepted":
+      return "Accepted";
+    case "denied":
+      return "Declined";
+    case "applied":
+      return "Pending";
+    case "removed":
+      return "Removed by BUZZ";
+    case "not_sent":
+      return "Not sent";
+    default:
+      return decision.charAt(0).toUpperCase() + decision.slice(1);
+  }
+}
+
+function formatCapacityLine(
+  applicants: readonly BrandDropApplicant[],
+  capacityTotal: number,
+  totalProductUnits: number | null | undefined,
+  ended = false,
+): string {
+  // Active drops count drafted + sent acceptances; ended drops count sent seats only.
+  const accepted = applicants.filter(
+    (a) => a.decision === "accepted" && (!ended || a.decisionSentAt != null),
+  );
+  const unitsTaken = accepted.reduce((s, a) => s + (a.allocatedUnits ?? 0), 0);
+  return (
+    `${accepted.length} of ${capacityTotal} spots` +
+    (totalProductUnits != null ? ` · ${unitsTaken} of ${totalProductUnits} units` : "")
+  );
+}
+
+type ApplicantTableMode = "watching" | "deciding" | "summary";
+
 /**
- * Applicants still waiting on a sent decision. Each change saves a private
- * draft; "Send decisions" emails the orgs and locks those seats.
- *
- * With ``choosableFrom`` (Upcoming / Applying) the brand sees who applied so
- * far, read-only, and when it can choose.
+ * Applicants table: read-only while watching (`choosableFrom`), interactive
+ * draft/send while deciding, or read-only summary once decisions are sent.
  */
 function ApiApplicantTable({
   applicants,
   dropId,
   capacityTotal,
   totalProductUnits,
+  mode,
   choosableFrom,
+  ended = false,
 }: {
   applicants: BrandDropApplicant[];
   dropId: string;
   capacityTotal: number;
   totalProductUnits: number | null | undefined;
+  mode: ApplicantTableMode;
   choosableFrom?: number;
+  ended?: boolean;
 }) {
   const mdUp = useMdUp();
   const decide = useSetSeatDecision(dropId);
   const send = useSendDecisions(dropId);
-  const readOnly = choosableFrom != null;
-  const showUnits = totalProductUnits != null && !readOnly;
+  const watchingOnly = mode === "watching";
+  const decisionsSent = mode === "summary";
+  const readOnly = mode !== "deciding";
+  const showUnits = totalProductUnits != null && !watchingOnly;
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
   const open = useMemo(
@@ -82,13 +122,15 @@ function ApiApplicantTable({
       applicants.filter(
         (a) =>
           !a.accountErased &&
-          (readOnly ? !ENDED_DECISIONS.has(a.decision) : a.decisionSentAt == null),
+          (decisionsSent
+            ? true
+            : watchingOnly
+              ? !ENDED_DECISIONS.has(a.decision)
+              : a.decisionSentAt == null && !ENDED_DECISIONS.has(a.decision)),
       ),
-    [applicants, readOnly],
+    [applicants, decisionsSent, watchingOnly],
   );
-  // Capacity counts every acceptance, sent or drafted.
-  const accepted = applicants.filter((a) => a.decision === "accepted");
-  const unitsTaken = accepted.reduce((s, a) => s + (a.allocatedUnits ?? 0), 0);
+  const capacityNote = formatCapacityLine(applicants, capacityTotal, totalProductUnits);
 
   const categories = useMemo(() => {
     const present = new Set<string>();
@@ -138,26 +180,42 @@ function ApiApplicantTable({
     />
   );
 
+  const effectiveDecision = (app: BrandDropApplicant) => {
+    if (decisionsSent && ended && app.decisionSentAt == null) {
+      return app.decision === "withdrew" || app.decision === "removed"
+        ? app.decision
+        : "not_sent";
+    }
+    return app.decision;
+  };
+
   // Quiet paper falls just under AA on the yellow wash, so an accepted row uses muted.
   const subtle = (app: BrandDropApplicant) =>
-    app.decision === "accepted" ? "text-muted" : "text-quiet";
+    effectiveDecision(app) === "accepted" ? "text-muted" : "text-quiet";
 
   // Addresses come only with an accepted seat (D-3).
-  const shipToLine = (app: BrandDropApplicant) =>
-    app.accountErased || app.decision !== "accepted" ? null : (
+  const shipToLine = (app: BrandDropApplicant) => {
+    if (app.accountErased || effectiveDecision(app) !== "accepted") return null;
+    if (!app.deliveryAddress && ended) return null;
+    return (
       <p className={cn("mt-1 text-xs", subtle(app))}>
         Ship to: {app.deliveryAddress || <AddressPending />}
       </p>
     );
+  };
 
   return (
     <Card kind="panel" pad="card" className="flex flex-col gap-5">
       <CardHeader
         title="Applicants"
         description={
-          readOnly
+          watchingOnly && choosableFrom != null
             ? `You can choose once applications close on ${shortDate(choosableFrom)}.`
-            : "Decisions stay private drafts until you send them."
+            : decisionsSent
+              ? ended
+                ? "Applications and final seat decisions for this drop."
+                : "All applicant decisions have been sent."
+              : "Decisions stay private drafts until you send them."
         }
         actions={
           categories.length > 0 ? (
@@ -180,7 +238,7 @@ function ApiApplicantTable({
       />
       {visible.length === 0 ? (
         <CompactEmptyState>
-          {readOnly ? "No applications yet." : "No applicants waiting on a decision."}
+          {watchingOnly ? "No applications yet." : decisionsSent ? (ended ? "No applications for this drop." : "No applications yet.") : "No applicants waiting on a decision."}
         </CompactEmptyState>
       ) : !mdUp ? (
         <ul className="flex flex-col gap-3">
@@ -190,11 +248,18 @@ function ApiApplicantTable({
               className={cn(
                 SURFACE.inset,
                 "flex flex-col gap-3 p-4",
-                app.decision === "accepted" && "bg-accent-wash",
+                effectiveDecision(app) === "accepted" && "bg-accent-wash",
               )}
             >
               <div className="min-w-0">
-                <p className={cn(TEXT.body, "font-medium text-primary")}>{app.orgName}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className={cn(TEXT.body, "font-medium text-primary")}>{app.orgName}</p>
+                  {decisionsSent ? (
+                    <Chip tone={effectiveDecision(app) === "accepted" ? "success" : "neutral"}>
+                      {applicantDecisionLabel(effectiveDecision(app))}
+                    </Chip>
+                  ) : null}
+                </div>
                 <p className={cn(TEXT.body, subtle(app))}>
                   {app.university}
                   {app.category ? ` · ${orgCategoryLabel(app.category)}` : ""}
@@ -204,7 +269,13 @@ function ApiApplicantTable({
                 <p className={cn(TEXT.body, "mt-2 text-primary")}>{app.pitch ?? "—"}</p>
                 {shipToLine(app)}
               </div>
-              {readOnly ? null : (
+              {readOnly ? (
+                decisionsSent && showUnits && effectiveDecision(app) === "accepted" ? (
+                  <p className={cn(TEXT.body, subtle(app))}>
+                    Units: {app.allocatedUnits ?? 0}
+                  </p>
+                ) : null
+              ) : (
                 <div className="flex flex-wrap items-end gap-3">
                   {decisionField(app)}
                   {showUnits ? unitsField(app, { label: "Units", className: "w-24" }) : null}
@@ -217,7 +288,7 @@ function ApiApplicantTable({
         <Table>
           <THead>
             <tr>
-              {readOnly ? null : <Th className="w-36">Decision</Th>}
+              {!readOnly || decisionsSent ? <Th className="w-36">Decision</Th> : null}
               <Th>Organization</Th>
               <Th className="w-48">University</Th>
               <Th className="w-28">Type</Th>
@@ -229,8 +300,16 @@ function ApiApplicantTable({
           </THead>
           <TBody>
             {visible.map((app) => (
-              <Tr key={app.id} className={cn(app.decision === "accepted" && "bg-accent-wash")}>
-                {readOnly ? null : <Td>{decisionField(app)}</Td>}
+              <Tr key={app.id} className={cn(effectiveDecision(app) === "accepted" && "bg-accent-wash")}>
+                {!readOnly ? (
+                  <Td>{decisionField(app)}</Td>
+                ) : decisionsSent ? (
+                  <Td>
+                    <Chip tone={effectiveDecision(app) === "accepted" ? "success" : "neutral"}>
+                      {applicantDecisionLabel(effectiveDecision(app))}
+                    </Chip>
+                  </Td>
+                ) : null}
                 <Td>
                   <div className="text-primary">{app.orgName}</div>
                   {shipToLine(app)}
@@ -242,7 +321,15 @@ function ApiApplicantTable({
                 <Td muted className="max-w-48 truncate">
                   {app.pitch ?? "-"}
                 </Td>
-                {showUnits ? <Td>{unitsField(app, { className: "w-16" })}</Td> : null}
+                {showUnits ? (
+                  <Td className={decisionsSent ? "tabular-nums" : undefined}>
+                    {decisionsSent
+                      ? effectiveDecision(app) === "accepted"
+                        ? (app.allocatedUnits ?? 0)
+                        : "—"
+                      : unitsField(app, { className: "w-16" })}
+                  </Td>
+                ) : null}
               </Tr>
             ))}
           </TBody>
@@ -255,10 +342,7 @@ function ApiApplicantTable({
           pending={send.isPending}
           error={decide.error ? decide.error.message : null}
           onSend={() => send.mutateAsync()}
-          note={
-            `${accepted.length} of ${capacityTotal} spots` +
-            (showUnits ? ` · ${unitsTaken} of ${totalProductUnits} units` : "")
-          }
+          note={capacityNote}
         />
       )}
     </Card>
@@ -358,9 +442,21 @@ function BrandCampaignEditor({ detail }: { detail: BrandDropDetail }) {
 }
 
 /** GET /api/brands/me/drops/:id. */
-function ApiDropDetail() {
-  const { dropId } = useParams<{ dropId: string }>();
+function ApiDropDetail({ dropId }: { dropId: string }) {
   const { data: detail, isLoading, error } = useBrandDropDetail(dropId);
+  const [selectedTab, setSelectedTab] = useState<"posts" | "applicants" | null>(null);
+
+  useEffect(() => {
+    if (!detail || selectedTab !== null) return;
+    const showsTabs =
+      detail.stage === "live" || detail.stage === "wrapped" || detail.stage === "canceled";
+    if (!showsTabs) return;
+    const waiting = (detail.applications ?? []).some(
+      (a: BrandDropApplicant) =>
+        !a.accountErased && a.decisionSentAt == null && !ENDED_DECISIONS.has(a.decision),
+    );
+    setSelectedTab(detail.stage === "live" && waiting ? "applicants" : "posts");
+  }, [detail, selectedTab]);
 
   if (isLoading) {
     return (
@@ -388,21 +484,35 @@ function ApiDropDetail() {
   }
 
   const stage = detail.stage;
+  const applications: BrandDropApplicant[] = detail.applications ?? [];
   // A canceled drop keeps a frozen report of what happened.
   const showResults = stage === "live" || stage === "wrapped" || stage === "canceled";
   // Brands decide after applications close and until BUZZ wraps the drop;
   // before that they watch who applies.
   const canDecide = stage === "selecting" || stage === "live";
   const watching = stage === "upcoming" || stage === "applying";
-
-  const aggregateMetrics = {
-    dropId: detail.id,
-    totalPosts: detail.totalPosts ?? 0,
-    totalLikes: detail.totalLikes ?? 0,
-    totalComments: detail.totalComments ?? 0,
-    totalEngagement: detail.totalEngagement ?? 0,
-    totalReach: detail.totalReach ?? 0,
-  };
+  const waitingOnDecision = applications.some(
+    (applicant) =>
+      !applicant.accountErased &&
+      applicant.decisionSentAt == null &&
+      !ENDED_DECISIONS.has(applicant.decision),
+  );
+  const ended = stage === "wrapped" || stage === "canceled";
+  const hasApplications = applications.some((applicant) => !applicant.accountErased);
+  const applicantMode: ApplicantTableMode = watching
+    ? "watching"
+    : canDecide && (waitingOnDecision || (!showResults && !hasApplications))
+      ? "deciding"
+      : "summary";
+  const activeTab =
+    selectedTab ?? (canDecide && waitingOnDecision ? "applicants" : "posts");
+  const capacityLine = formatCapacityLine(
+    applications,
+    detail.capacityTotal,
+    detail.totalProductUnits,
+    ended,
+  );
+  const campaignImageSrc = campaignImage(detail.image);
 
   return (
     <PageShell width="wide" className={STACK.section}>
@@ -420,15 +530,21 @@ function ApiDropDetail() {
       <BrandDropTrackerStepper currentStage={stage} applyCloseAt={detail.applyCloseAt} />
 
       <Card kind="panel" pad="card" className="flex flex-col gap-5" data-testid="brand-drop-configuration">
-        <CardHeader title="Campaign configuration" description="Read-only campaign and shipping setup." />
-        <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-          <RemoteImage
-            src={detail.image}
-            label={detail.title}
-            alt={`${detail.title} campaign`}
-            fallback="placeholder"
-            className="aspect-video w-full overflow-hidden rounded-buzzCard object-cover"
-          />
+        <CardHeader title="Campaign configuration" description="Read-only campaign setup." />
+        <div
+          className={cn(
+            campaignImageSrc && "grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]",
+          )}
+        >
+          {campaignImageSrc ? (
+            <RemoteImage
+              src={campaignImageSrc}
+              label={detail.title}
+              alt={`${detail.title} campaign`}
+              fallback="placeholder"
+              className="aspect-video w-full overflow-hidden rounded-buzzCard object-cover"
+            />
+          ) : null}
           <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
             <ConfigurationValue label="Location" value={detail.location} />
             <ConfigurationValue label="Spots" value={String(detail.capacityTotal)} />
@@ -461,29 +577,66 @@ function ApiDropDetail() {
         <BrandCampaignEditor detail={detail} />
       ) : null}
 
-      {canDecide || watching ? (
-        <ApiApplicantTable
-          applicants={detail.applications ?? []}
-          dropId={detail.id}
-          capacityTotal={detail.capacityTotal}
-          totalProductUnits={detail.totalProductUnits}
-          choosableFrom={watching ? detail.applyCloseAt : undefined}
-        />
-      ) : null}
-
       {showResults ? (
-        <>
-          <DropKPISummary metrics={aggregateMetrics} />
-          <ApiDropOrgTable
-            applicants={detail.applications ?? []}
-            canEditShipments={stage !== "canceled"}
+        <div className="flex flex-col gap-5">
+          <Tabs
+            label="Drop activity"
+            tabs={[
+              { id: "posts", label: "Posts by organization" },
+              { id: "applicants", label: "Applicants" },
+            ]}
+            value={activeTab}
+            onChange={setSelectedTab}
           />
+          {activeTab === "posts" ? (
+            <ApiDropOrgTable
+              applicants={applications}
+              description={capacityLine}
+              canEditShipments={stage !== "canceled"}
+            />
+          ) : (
+            <ApiApplicantTable
+              applicants={applications}
+              dropId={detail.id}
+              capacityTotal={detail.capacityTotal}
+              totalProductUnits={detail.totalProductUnits}
+              mode={applicantMode}
+              ended={ended}
+            />
+          )}
+        </div>
+      ) : (
+        <>
+          {watching || canDecide ? (
+            <ApiApplicantTable
+              applicants={applications}
+              dropId={detail.id}
+              capacityTotal={detail.capacityTotal}
+              totalProductUnits={detail.totalProductUnits}
+              mode={applicantMode}
+              choosableFrom={watching ? detail.applyCloseAt : undefined}
+            />
+          ) : null}
+          {!canDecide ? (
+            <StatePanel>Posts will appear here once your drop goes live.</StatePanel>
+          ) : null}
         </>
-      ) : !canDecide ? (
-        <StatePanel>Posts and KPIs will appear here once your drop goes live.</StatePanel>
-      ) : null}
+      )}
     </PageShell>
   );
+}
+
+/** A placehold.co box is not a campaign image. */
+function campaignImage(src: string | null | undefined): string | null {
+  const value = displayableImageSrc(src);
+  if (!value) return null;
+  try {
+    const host = new URL(value, "https://example.invalid").hostname.toLowerCase();
+    if (host === "placehold.co" || host.endsWith(".placehold.co")) return null;
+  } catch {
+    return null;
+  }
+  return value;
 }
 
 function ConfigurationValue({ label, value }: { label: string; value: string }) {
@@ -496,5 +649,6 @@ function ConfigurationValue({ label, value }: { label: string; value: string }) 
 }
 
 export default function BrandDropDetailPage() {
-  return <ApiDropDetail />;
+  const { dropId = "" } = useParams<{ dropId: string }>();
+  return <ApiDropDetail key={dropId} dropId={dropId} />;
 }

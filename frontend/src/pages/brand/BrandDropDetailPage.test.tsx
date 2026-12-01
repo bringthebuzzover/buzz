@@ -144,14 +144,28 @@ describe("BrandDropDetailPage", () => {
     expect(summary?.textContent).toContain(Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
-  it("shows drop KPIs once the drop is live", () => {
+  it("drops the empty totals and the tracking banner once the drop is live", () => {
     mockUseBrandDropDetail.mockReturnValue({
       data: { ...brandDrop(false), stage: "live" },
       isLoading: false,
       error: null,
     });
     renderPage();
-    expect(container.textContent).toContain("Total engagement");
+    expect(container.textContent).not.toContain("Total engagement");
+    expect(container.textContent).not.toContain("Tracking numbers are listed");
+    expect(container.textContent).toContain("No participating organizations yet");
+  });
+
+  it("hides a placeholder campaign image", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: { ...brandDrop(false), image: "https://placehold.co/600x400/png" },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    const summary = container.querySelector('[data-testid="brand-drop-configuration"]');
+    expect(summary?.querySelector("img")).toBeNull();
+    expect(summary?.textContent).toContain("Bay Area");
   });
 
   it("opens editable shipments for a live brand seat", async () => {
@@ -169,6 +183,7 @@ describe("BrandDropDetailPage", () => {
       isLoading: false, error: null,
     });
     renderPage();
+    expect(container.textContent).toContain("1 shipment");
     const manage = Array.from(container.querySelectorAll("button"))
       .find((button) => button.textContent === "Manage shipments") as HTMLButtonElement;
     act(() => manage.click());
@@ -518,5 +533,235 @@ describe("BrandDropDetailPage", () => {
     expect(container.textContent).toContain("You can choose once applications close on Nov 10.");
     expect(container.querySelector('[data-testid="decision-a"]')).toBeNull();
     expect(container.querySelector('[data-testid="send-decisions"]')).toBeNull();
+  });
+
+  it("switches between Posts by organization and Applicants tabs on a live drop", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(false),
+        stage: "live",
+        applications: [
+          {
+            id: "app-1",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Berkeley Rowing Club",
+            university: "UC Berkeley",
+            category: "athletics",
+            instagramHandle: "@calrowing",
+            followerCount: 1200,
+            pitch: "Team jackets",
+            decision: "accepted",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 2,
+            attributedLikes: 100,
+            attributedComments: 10,
+            attributedEngagement: 110,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).toContain("Posts by organization");
+    expect(container.textContent).toContain("Applicants");
+    const applicantsTab = container.querySelector('[data-testid="tab-applicants"]') as HTMLButtonElement;
+    act(() => applicantsTab.click());
+    expect(container.textContent).toContain("All applicant decisions have been sent.");
+    expect(container.textContent).toContain("Berkeley Rowing Club");
+    expect(container.textContent).toContain("Accepted");
+  });
+
+  it("shows the Applicants section on selecting drops even with zero applications", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: { ...brandDrop(false), stage: "selecting", applications: [] },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).toContain("Applicants");
+    expect(container.textContent).toContain("No applicants waiting on a decision.");
+  });
+
+  it("defaults to Applicants tab on live drops with pending decisions and switches to Posts", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(false),
+        stage: "live",
+        applications: [
+          {
+            id: "app-pending",
+            dropId: "drop-1",
+            orgId: "org-2",
+            orgName: "Cornell Rowing",
+            university: "Cornell",
+            category: "athletics",
+            instagramHandle: "@curowing",
+            followerCount: 800,
+            pitch: "Boat club",
+            decision: "applied",
+            decisionSentAt: null,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.querySelector('[data-testid="tab-applicants"]')?.getAttribute("aria-selected")).toBe("true");
+    expect(container.textContent).toContain("Cornell Rowing");
+    act(() => {
+      (container.querySelector('[data-testid="tab-posts"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="tab-posts"]')?.getAttribute("aria-selected")).toBe("true");
+    expect(container.textContent).toContain("Posts by organization");
+  });
+
+  it("shows final decisions copy and suppresses Address pending on canceled drops", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(false),
+        stage: "canceled",
+        applications: [
+          {
+            id: "app-1",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Berkeley Rowing Club",
+            university: "UC Berkeley",
+            category: "athletics",
+            instagramHandle: "@calrowing",
+            followerCount: 1200,
+            pitch: "Team jackets",
+            decision: "accepted",
+            decisionSentAt: now,
+            deliveryAddress: null,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    act(() => {
+      (container.querySelector('[data-testid="tab-applicants"]') as HTMLButtonElement).click();
+    });
+    expect(container.textContent).toContain("Applications and final seat decisions for this drop.");
+    expect(container.textContent).not.toContain("Address pending");
+  });
+
+  it("omits Applicants on draft drops", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: { ...brandDrop(false), stage: "draft", applications: [] },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).not.toContain("All applicant decisions have been sent.");
+    expect(container.textContent).toContain("Posts will appear here once your drop goes live.");
+  });
+
+  it("shows unsent drafts as Not sent on canceled drops", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(false),
+        stage: "canceled",
+        applications: [
+          {
+            id: "app-unsent",
+            dropId: "drop-1",
+            orgId: "org-3",
+            orgName: "Drafted Org",
+            university: "UCLA",
+            category: "athletics",
+            instagramHandle: "@ucla",
+            followerCount: 500,
+            pitch: "Event",
+            decision: "accepted",
+            decisionSentAt: null,
+            deliveryAddress: null,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    act(() => {
+      (container.querySelector('[data-testid="tab-applicants"]') as HTMLButtonElement).click();
+    });
+    expect(container.textContent).toContain("Not sent");
+    expect(container.textContent).not.toContain("Accepted");
+  });
+
+  it("treats withdrew seats with null decisionSentAt as ended on live drops", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(false),
+        stage: "live",
+        applications: [
+          {
+            id: "app-withdrew",
+            dropId: "drop-1",
+            orgId: "org-4",
+            orgName: "Withdrew Org",
+            university: "Cornell",
+            category: "athletics",
+            instagramHandle: "@withdrew",
+            followerCount: 300,
+            pitch: "N/A",
+            decision: "withdrew",
+            decisionSentAt: null,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.querySelector('[data-testid="tab-posts"]')?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("keeps relative campaign image paths", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: { ...brandDrop(false), image: "/images/hoodie.png" },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    const img = container.querySelector('img[alt="Spring Drop campaign"]');
+    expect(img?.getAttribute("src")).toBe("/images/hoodie.png");
   });
 });

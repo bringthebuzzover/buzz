@@ -24,7 +24,7 @@ import { StatePanel } from "../ui/StatePanel";
 import { TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
 import { ShipmentsModal } from "../shipments/ShipmentsModal";
-import ShipmentList from "../shipments/ShipmentList";
+import { OrgTracking } from "../org/OrgTracking";
 import type { Shipment } from "../../utils/shipments";
 import { SEAT_PROGRESS_LABEL } from "../../utils/dropStage";
 
@@ -63,12 +63,15 @@ type Props = {
   applicants: BrandDropApplicant[];
   /** Override the section heading (e.g. roster-only before live). */
   title?: string;
+  /** Replaces the organization count. Used for spot and unit capacity. */
+  description?: string;
   canEditShipments?: boolean;
 };
 
 export default function ApiDropOrgTable({
   applicants,
   title = "Posts by organization",
+  description,
   canEditShipments = true,
 }: Props) {
   const accepted = useMemo(() => applicants.filter(participated), [applicants]);
@@ -93,7 +96,10 @@ export default function ApiDropOrgTable({
     <Card kind="panel" pad="card">
       <CardHeader
         title={title}
-        description={`${rows.length} ${rows.length === 1 ? "organization" : "organizations"}`}
+        description={
+          description ??
+          `${rows.length} ${rows.length === 1 ? "organization" : "organizations"}`
+        }
         actions={
           categories.length > 0 ? (
             <Select
@@ -145,34 +151,14 @@ export default function ApiDropOrgTable({
                 </p>
               )}
             </div>
-            <p className={cn(TEXT.body, "tabular-nums text-muted")}>
-              {a.attributedPostCount} posts · {a.attributedLikes} likes ·{" "}
-              {a.attributedComments} comments · {a.attributedEngagement} engagement
-            </p>
+            {a.attributedPostCount > 0 ? (
+              <p className={cn(TEXT.body, "tabular-nums text-muted")}>
+                {`${a.attributedPostCount} ${a.attributedPostCount === 1 ? "post" : "posts"} · ${a.attributedLikes} likes · ${a.attributedComments} comments · ${a.attributedEngagement} engagement`}
+              </p>
+            ) : null}
           </div>
 
-          <dl className="flex flex-wrap gap-x-10 gap-y-4">
-            {a.accountErased ? null : (
-              <div className="min-w-0">
-                <dt className="text-xs text-quiet">Current address for future shipments</dt>
-                <dd className={cn(TEXT.body, "mt-1 text-primary")}>
-                  {a.deliveryAddress || <AddressPending />}
-                </dd>
-              </div>
-            )}
-            <div className="min-w-0">
-              <dt className="mb-1 text-xs text-quiet">Shipments</dt>
-              <dd>
-                <ShipmentList
-                  shipments={(a.shipments ?? []) as Shipment[]}
-                  empty="None yet"
-                  testId={`brand-org-shipments-${a.id}`}
-                />
-                {canEditShipments && !a.accountErased && a.decision === "accepted" &&
-                  a.decisionSentAt != null && <BrandShipmentControl applicant={a} />}
-              </dd>
-            </div>
-          </dl>
+          <OrgShipmentLine applicant={a} canEdit={canEditShipments} />
 
           {a.posts.length > 0 ? (
             <ul className="flex flex-col gap-3">
@@ -183,6 +169,7 @@ export default function ApiDropOrgTable({
                     key={p.id}
                     post={p}
                     thumb={p.thumbnailUrl || p.mediaUrl}
+                    hideEmptyThumb
                     caption={
                       postHref ? (
                         <a
@@ -224,14 +211,62 @@ export function AddressPending() {
   );
 }
 
-function BrandShipmentControl({ applicant }: { applicant: BrandDropApplicant }) {
+function shipmentCount(count: number): string {
+  return count === 1 ? "1 shipment" : `${count} shipments`;
+}
+
+/**
+ * Address only when it is still missing on an active seat. A known address and
+ * the tracking numbers open in Manage shipments. A seat the brand cannot edit
+ * uses the read-only tracking window.
+ */
+function OrgShipmentLine({
+  applicant,
+  canEdit,
+}: {
+  applicant: BrandDropApplicant;
+  canEdit: boolean;
+}) {
+  const shipments = (applicant.shipments ?? []) as Shipment[];
+  const canManage =
+    canEdit &&
+    !applicant.accountErased &&
+    applicant.decision === "accepted" &&
+    applicant.decisionSentAt != null;
+  const addressPending = canManage && !applicant.deliveryAddress;
+  if (!canManage && shipments.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {addressPending ? <AddressPending /> : null}
+      {shipments.length > 0 && canManage ? (
+        <span className={cn(TEXT.body, "tabular-nums text-muted")}>
+          {shipmentCount(shipments.length)}
+        </span>
+      ) : null}
+      {shipments.length > 0 && !canManage ? <OrgTracking shipments={shipments} /> : null}
+      {canManage ? (
+        <ShipmentOpener applicant={applicant} />
+      ) : null}
+    </div>
+  );
+}
+
+function ShipmentOpener({ applicant }: { applicant: BrandDropApplicant }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button size="compact" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Button
+        size="compact"
+        aria-haspopup="dialog"
+        data-testid={`brand-shipments-open-${applicant.id}`}
+        onClick={() => setOpen(true)}
+      >
         Manage shipments
       </Button>
-      {open && <BrandShipmentsModal applicant={applicant} onClose={() => setOpen(false)} />}
+      {open ? (
+        <BrandShipmentsModal applicant={applicant} onClose={() => setOpen(false)} />
+      ) : null}
     </>
   );
 }
