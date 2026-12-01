@@ -36,8 +36,7 @@ export function formatInsightCount(value: number | null | undefined): string {
   return Math.round(value).toLocaleString("en-US");
 }
 
-/** Graph returns reel watch times in milliseconds. */
-export function formatWatchMs(ms: number | null | undefined): string {
+/** Graph returns reel watch times in milliseconds. */export function formatWatchMs(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms) || ms < 0) return INSIGHT_MISSING;
   const totalSeconds = ms / 1000;
   if (totalSeconds < 60) {
@@ -68,18 +67,35 @@ export function formatSkipRate(rate: number | null | undefined): string {
 }
 
 export function insightMetricsFor(post: InsightSource): InsightMetric[] | null {
-  if (post.platform != null && post.platform !== "instagram") return null;
+  const all =
+    post.platform == null || post.platform === "instagram"
+      ? instagramMetrics(post)
+      : post.platform === "tiktok"
+        ? tiktokMetrics(post)
+        : null;
+  if (all === null) return null;
+  // Only show numbers we actually have. A row of em dashes is noise, and it
+  // made the Instagram card several lines taller than the TikTok one for no
+  // information gain. A post with nothing stored renders no insights block.
+  return all.filter((metric) => metric.value !== INSIGHT_MISSING);
+}
+
+/**
+ * Instagram: reach and views are the audience headline, the rest is what the
+ * brand is paying for. "Total interactions" and "Profile activity" are dropped
+ * on purpose: interactions is likes + comments + saves + shares, all of which
+ * are already on the row (and likes/comments are in the line above it), and
+ * Graph's profile-activity figure is too ambiguous to present without a caption
+ * explaining it. Reel watch time and skip rate stay — they have no equivalent
+ * elsewhere.
+ */
+function instagramMetrics(post: InsightSource): InsightMetric[] {
   const reel = post.mediaProductType === "REELS";
   const metrics: InsightMetric[] = [
     { key: "reach", label: "Reach", value: formatInsightCount(post.reach) },
     { key: "views", label: "Views", value: formatInsightCount(post.views) },
     { key: "saved", label: "Saves", value: formatInsightCount(post.saved) },
     { key: "shares", label: "Shares", value: formatInsightCount(post.shares) },
-    {
-      key: "totalInteractions",
-      label: "Total interactions",
-      value: formatInsightCount(post.totalInteractions),
-    },
   ];
   if (reel) {
     metrics.push(
@@ -106,13 +122,20 @@ export function insightMetricsFor(post: InsightSource): InsightMetric[] | null {
         label: "Profile visits",
         value: formatInsightCount(post.profileVisits),
       },
-      {
-        key: "profileActivity",
-        label: "Profile activity",
-        value: formatInsightCount(post.profileActivity),
-      },
       { key: "follows", label: "Follows", value: formatInsightCount(post.follows) },
     );
   }
   return metrics;
+}
+
+/**
+ * TikTok: the same tile layout, with the metrics TikTok actually reports.
+ * Deliberately no "Reach" — TikTok has no unique-accounts metric, and views are
+ * plays, so a reach tile would be a different thing wearing the same label.
+ */
+function tiktokMetrics(post: InsightSource): InsightMetric[] {
+  return [
+    { key: "views", label: "Views", value: formatInsightCount(post.views) },
+    { key: "shares", label: "Shares", value: formatInsightCount(post.shares) },
+  ];
 }

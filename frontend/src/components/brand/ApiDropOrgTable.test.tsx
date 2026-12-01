@@ -112,7 +112,7 @@ describe("ApiDropOrgTable", () => {
     );
   });
 
-  it("shows Instagram insights on a linked post, including an em dash for missing values", () => {
+  it("shows only the Instagram insights that have values", () => {
     const view = renderToString(
       <ApiDropOrgTable
         applicants={[{ ...erased, accountErased: false, orgName: "Campus Club", posts: [linkedPost] }]}
@@ -124,12 +124,11 @@ describe("ApiDropOrgTable", () => {
     expect(view).toContain("Instagram insights");
     expect(view).toContain("Reach");
     expect(view).toContain("900");
-    expect(view).toContain("Views");
-    expect(view).toContain(INSIGHT_MISSING);
+    // Metrics Graph never stored are omitted, not rendered as dashes.
+    expect(view).not.toContain(INSIGHT_MISSING);
     expect(view).toContain("Saves");
     expect(view).toContain("Shares");
     expect(view).toContain("Profile visits");
-    expect(view).toContain("Follows");
     expect(view).not.toContain("Avg watch time");
     expect(view).not.toContain("undefined");
     expect(view).not.toContain("NaN");

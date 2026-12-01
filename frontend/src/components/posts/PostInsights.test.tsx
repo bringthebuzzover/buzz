@@ -3,7 +3,7 @@ import PostInsights from "./PostInsights";
 import { INSIGHT_MISSING } from "./insightMetrics";
 
 describe("PostInsights", () => {
-  it("renders feed metrics with an em dash for values Graph did not store", () => {
+  it("renders only the feed metrics that have values", () => {
     const view = renderToString(
       <PostInsights
         post={{
@@ -23,8 +23,8 @@ describe("PostInsights", () => {
     expect(view).toContain("Instagram insights");
     expect(view).toContain("Reach");
     expect(view).toContain("1,240");
-    expect(view).toContain("Views");
-    expect(view).toContain(INSIGHT_MISSING);
+    // Views had no stored value: dropped, not shown as a dash.
+    expect(view).not.toContain("Views");
     expect(view).toContain("Saves");
     expect(view).toContain(">0<");
     expect(view).not.toContain("Avg watch time");
@@ -32,10 +32,34 @@ describe("PostInsights", () => {
     expect(view).not.toContain("NaN");
   });
 
-  it("renders nothing for a non-Instagram post", () => {
+  it("uses the same tile layout for TikTok with its own heading", () => {
     const view = renderToString(
-      <PostInsights post={{ platform: "tiktok", mediaProductType: "FEED", reach: 1 }} />,
+      <PostInsights
+        post={{ platform: "tiktok", mediaProductType: "FEED", views: 41000, shares: 12 }}
+      />,
     );
-    expect(view).toBe("");
+    expect(view).toContain("TikTok insights");
+    expect(view).toContain("41,000");
+    expect(view).toContain("Shares");
+    expect(view).not.toContain("Reach");
+    expect(view).not.toContain("Instagram insights");
+  });
+
+  it("drops the duplicate and ambiguous Instagram rows", () => {
+    const view = renderToString(
+      <PostInsights
+        post={{
+          platform: "instagram",
+          mediaProductType: "FEED",
+          reach: 900,
+          totalInteractions: 120,
+          profileActivity: 3,
+          profileVisits: 7,
+        }}
+      />,
+    );
+    expect(view).not.toContain("Total interactions");
+    expect(view).not.toContain("Profile activity");
+    expect(view).toContain("Profile visits");
   });
 });
