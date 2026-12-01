@@ -1,4 +1,4 @@
-"""Freeze an erased org's campaign metrics and strip Instagram identifiers.
+"""Freeze an erased org's campaign metrics and strip provider identifiers.
 
 Brand totals are live sums over linked posts. Erase keeps the accepted seat,
 the link, and the last likes, comments, reach, views, saved, and shares.
@@ -8,7 +8,7 @@ loaded rows in the session (same fields) so a later flush cannot write the
 old permalinks or insight columns back.
 
 Kept on the post: likes, comments, reach, views, saved, shares, ``posted_at``,
-``media_type``, ``media_product_type``, ``platform``. Cleared: media id,
+``media_type``, ``media_product_type``, ``platform``. Cleared: media id, source account,
 permalink, media URLs, thumbnail, caption, raw insights, reposts, total
 interactions, profile visits, profile activity, follows, reel watch time, and
 skip rate. ``follower_count`` and ``university`` are cleared. Campus totals
@@ -75,6 +75,7 @@ def apply_frozen_post_fields(post: SocialPost, frozen_at: datetime) -> None:
     if post.metrics_frozen_at is None:
         post.metrics_frozen_at = frozen_at
     post.external_id = frozen_external_id(post.id)
+    post.source_account = None
     post.url = ""
     post.caption = ""
     post.media_url = None
@@ -93,6 +94,16 @@ def freeze_statements() -> list[str]:
     apps = f"SELECT a.id FROM drop_applications a WHERE a.org_id IN ({orgs})"
     posts = f"SELECT p.id FROM social_posts p WHERE p.org_id IN ({orgs})"
     return [
+        # The historical freeze migration runs before source_account is added.
+        # Existing frozen rows receive NULL when that later migration adds it.
+        (
+            "DO $$ BEGIN IF EXISTS ("
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'social_posts' "
+            "AND column_name = 'source_account') THEN "
+            f"UPDATE social_posts SET source_account = NULL WHERE org_id IN ({orgs}); "
+            "END IF; END $$"
+        ),
         (
             "UPDATE social_posts AS p SET "
             "metrics_frozen_at = COALESCE(p.metrics_frozen_at, now()), "

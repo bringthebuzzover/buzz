@@ -177,6 +177,7 @@ class TestAdminOrgErase:
         user, org, accepted, applied, post = await _seed_erasable_org(db_session)
         post.media_url = "https://instagram.test/media.jpg"
         post.caption = "hello campus"
+        post.source_account = "test-provider-account"
         org.how_found = "other"
         org.how_found_other = "Campus newsletter"
         post.insights_raw = {"reach": 1}
@@ -256,6 +257,7 @@ class TestAdminOrgErase:
         await db_session.refresh(post)
         await db_session.refresh(accepted)
         await db_session.refresh(applied)
+        assert post.source_account is None
         assert post.likes == 12
         assert post.comments == 3
         assert post.views == 9
@@ -709,6 +711,7 @@ class TestAdminOrgErase:
             db_session, drop, live, decision=ApplicationDecision.ACCEPTED
         )
         ghost_post = await make_social_post(db_session, ghost, likes=400, comments=23, reach=2039)
+        ghost_post.source_account = "test-provider-account"
         ghost_post.views = 11
         ghost_post.saved = 4
         ghost_post.shares = 6
@@ -833,6 +836,7 @@ class TestAdminOrgErase:
         await db_session.refresh(live_post)
         assert ghost.follower_count is None
         assert ghost.university == ""
+        assert ghost_post.source_account is None
         assert ghost_post.likes == 400
         assert ghost_post.comments == 23
         assert ghost_post.reach == 2039
