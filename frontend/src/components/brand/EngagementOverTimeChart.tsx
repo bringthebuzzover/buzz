@@ -165,9 +165,13 @@ export default function EngagementOverTimeChart({
     const engagementMax = niceMax(
       points.reduce((acc, p) => Math.max(acc, p.engagement), 0),
     );
-    const reachMax = niceMax(points.reduce((acc, p) => Math.max(acc, p.reach), 0));
+    // `reach` is recent on this endpoint and can be absent from a cached
+    // response or an older API during a rolling deploy; treat it as zero rather
+    // than letting undefined flow into the scale maths.
+    const reachOf = (p: EngagementTimeSeriesPoint) => p.reach ?? 0;
+    const reachMax = niceMax(points.reduce((acc, p) => Math.max(acc, reachOf(p)), 0));
     const engagementYs = points.map((p) => yFor(p.engagement, engagementMax));
-    const reachYs = points.map((p) => yFor(p.reach, reachMax));
+    const reachYs = points.map((p) => yFor(reachOf(p), reachMax));
     const engagementLine = buildPath(xs, engagementYs);
     // Dotted fill under both lines, matching the Pulse Black kit: where one
     // series sits above the other, the band between them takes the lower
@@ -408,7 +412,7 @@ export default function EngagementOverTimeChart({
                 Reach
               </span>
               <span className="tabular-nums text-primary">
-                {hovered.reach.toLocaleString()}
+                {(hovered.reach ?? 0).toLocaleString()}
               </span>
             </div>
           </div>
@@ -430,7 +434,7 @@ export default function EngagementOverTimeChart({
             <tr key={index}>
               <th scope="row">{formatDate(point.timestamp)}</th>
               <td>{point.engagement.toLocaleString()}</td>
-              <td>{point.reach.toLocaleString()}</td>
+              <td>{(point.reach ?? 0).toLocaleString()}</td>
             </tr>
           ))}
         </tbody>

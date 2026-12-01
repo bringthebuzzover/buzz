@@ -172,7 +172,8 @@ export function useBrandTopRegions() {
   });
 }
 
-export function useEngagementSeries(bucketCount = 12, windowDays = 14) {  const { status } = useAuth();
+export function useEngagementSeries(bucketCount = 12, windowDays = 14) {
+  const { status } = useAuth();
   return useQuery({
     queryKey: ["engagement-series", bucketCount, windowDays],
     queryFn: async () => {

@@ -201,7 +201,10 @@ function mapEngagementSeries(points: EngagementPoint[]) {
   return points.map((p) => ({
     timestamp: p.timestamp,
     engagement: p.engagement,
-    reach: p.reach,
+    // `reach` is new on this endpoint. During a rolling deploy the SPA can load
+    // before the API serves it, and a missing value would otherwise reach the
+    // chart as undefined and throw on render — taking the dashboard with it.
+    reach: p.reach ?? 0,
   }));
 }
 

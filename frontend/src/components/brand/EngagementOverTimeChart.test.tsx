@@ -159,6 +159,26 @@ it("adds the year to the range label when the window crosses one", () => {
   expect(description).toMatch(/2025 → .*2026/);
 });
 
+it("renders without crashing when reach is absent from the response", () => {
+  // `reach` is new on this endpoint. A cached response or an older API during a
+  // rolling deploy omits it, and the chart must degrade to a flat reach line
+  // rather than throwing and taking the dashboard down.
+  const stale = [
+    { timestamp: Date.UTC(2026, 10, 10), engagement: 100 },
+    { timestamp: Date.UTC(2026, 10, 20), engagement: 200 },
+  ] as unknown as EngagementTimeSeriesPoint[];
+  const { container } = render(stale);
+
+  expect(container.querySelector("svg")).toBeTruthy();
+  // No coordinate may be NaN, or the path silently disappears.
+  const bad = Array.from(container.querySelectorAll("circle, path")).filter((el) =>
+    ["cx", "cy", "d"].some((attr) => (el.getAttribute(attr) ?? "").includes("NaN")),
+  );
+  expect(bad).toHaveLength(0);
+  // The screen-reader table shows the value as 0 rather than "NaN" or throwing.
+  expect(container.textContent).not.toContain("NaN");
+});
+
 it("shows both series values in the hover tooltip", () => {
   const { container } = render();
   act(() => {
