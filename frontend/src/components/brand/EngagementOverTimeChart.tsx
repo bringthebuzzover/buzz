@@ -15,6 +15,8 @@ import { useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { EngagementTimeSeriesPoint } from "../../types/metrics";
 import { pulse } from "../../theme/palette";
+import { TEXT } from "../../theme/tokens";
+import { cn } from "../../theme/cn";
 import { Card, CardHeader } from "../ui/Card";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { StatePanel } from "../ui/StatePanel";
@@ -248,24 +250,13 @@ export default function EngagementOverTimeChart({
     <Card kind="panel" pad="card" className="flex h-full flex-col">
       {header}
 
-      <div
-        className="mb-4 flex flex-wrap items-center gap-5 text-muted"
-        style={{ fontSize: 12 }}
-      >
+      <div className={cn("mb-4 flex flex-wrap items-center gap-5", TEXT.meta)}>
         <span className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="size-2 rounded-full"
-            style={{ background: pulse.yellow }}
-          />
+          <span aria-hidden className="size-2 rounded-full bg-accent" />
           Engagement
         </span>
         <span className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="size-2 rounded-full"
-            style={{ background: pulse.pink }}
-          />
+          <span aria-hidden className="size-2 rounded-full bg-buzz-pink" />
           Reach
         </span>
       </div>
@@ -298,8 +289,7 @@ export default function EngagementOverTimeChart({
                   y={y}
                   textAnchor="end"
                   dominantBaseline="middle"
-                  className="fill-quiet"
-                  style={{ fontSize: 11 }}
+                  className="fill-quiet text-buzzMicro"
                 >
                   {Math.round(tick).toLocaleString()}
                 </text>
@@ -315,8 +305,7 @@ export default function EngagementOverTimeChart({
               y={yFor(tick, chart.reachMax)}
               textAnchor="start"
               dominantBaseline="middle"
-              className="fill-quiet"
-              style={{ fontSize: 11 }}
+              className="fill-quiet text-buzzMicro"
             >
               {Math.round(tick).toLocaleString()}
             </text>
@@ -328,8 +317,7 @@ export default function EngagementOverTimeChart({
               x={chart.xs[index]}
               y={PADDING.top + INNER_HEIGHT + 16}
               textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"}
-              className="fill-quiet"
-              style={{ fontSize: 11 }}
+              className="fill-quiet text-buzzMicro"
             >
               {formatRangeDate(points[index].timestamp, chart.spansYears)}
             </text>
@@ -402,29 +390,21 @@ export default function EngagementOverTimeChart({
               left: `${Math.max(16, Math.min(84, (chart.xs[hoverIdx] / WIDTH) * 100))}%`,
             }}
           >
-            <p className="mb-2 text-quiet" style={{ fontSize: 12 }}>
+            <p className={cn("mb-2 text-quiet", TEXT.micro)}>
               {formatDate(hovered.timestamp)}
             </p>
-            <div className="flex justify-between gap-2" style={{ fontSize: 12 }}>
+            <div className={cn("flex justify-between gap-2", TEXT.micro)}>
               <span className="inline-flex items-center gap-1.5 text-muted">
-                <span
-                  aria-hidden
-                  className="size-1.5 rounded-full"
-                  style={{ background: pulse.yellow }}
-                />
+                <span aria-hidden className="size-1.5 rounded-full bg-accent" />
                 Engagement
               </span>
               <span className="tabular-nums text-primary">
                 {hovered.engagement.toLocaleString()}
               </span>
             </div>
-            <div className="mt-1 flex justify-between gap-2" style={{ fontSize: 12 }}>
+            <div className={cn("mt-1 flex justify-between gap-2", TEXT.micro)}>
               <span className="inline-flex items-center gap-1.5 text-muted">
-                <span
-                  aria-hidden
-                  className="size-1.5 rounded-full"
-                  style={{ background: pulse.pink }}
-                />
+                <span aria-hidden className="size-1.5 rounded-full bg-buzz-pink" />
                 Reach
               </span>
               <span className="tabular-nums text-primary">

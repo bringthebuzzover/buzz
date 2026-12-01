@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { focusRingClass } from "../../theme/controls";
+import { MOTION } from "../../theme/motion";
 import { cn } from "../../theme/cn";
 
 /**
@@ -76,10 +77,11 @@ export function SegmentedControl<T extends string>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(option.id)}
             className={cn(
-              "rounded-full px-3 py-1.5 text-sm font-normal transition",
+              "rounded-full px-3 py-1 text-buzzLabel",
+              MOTION.transitionColors,
               focusRingClass,
               selected
-                ? "bg-accent text-on-accent"
+                ? "bg-accent font-medium text-on-accent"
                 : "text-muted hover:text-primary",
               disabled && "cursor-not-allowed opacity-60",
             )}

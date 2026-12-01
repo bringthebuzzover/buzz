@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { BrandTopRegion } from "../../api/hooks/useBrandHooks";
-import { SURFACE, TEXT } from "../../theme/tokens";
+import { GAP, TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
 import { Card, CardHeader } from "../ui/Card";
 import { SegmentedControl } from "../ui/SegmentedControl";
@@ -15,15 +15,6 @@ const METRIC_OPTIONS = [
 
 /** Unmapped participants (erased orgs, pre-ship-to rows) are still real reach. */
 const UNKNOWN_LABEL = "Unknown";
-
-/**
- * Row layout constants, in rem.
- *
- * The panel sits beside the chart and must be the same height. Eight rows plus
- * header will not fit the chart's 15rem plot, so rows are compact and the list
- * uses `justify-between` to spread across whatever height the grid gives it.
- */
-const LIST_GAP = "0.5rem";
 
 function share(part: number, total: number): number {
   return total > 0 ? (part / total) * 100 : 0;
@@ -122,9 +113,10 @@ export default function TopRegionsPanel({
   return (
     <Card kind="panel" pad="card" className="flex min-w-0 flex-col">
       {header}
+      {/* `justify-between` spreads eight rows across the height the grid hands
+          the card, so this panel and the chart stay an equal-height pair. */}
       <ol
-        className="flex min-h-0 flex-1 flex-col justify-between"
-        style={{ gap: LIST_GAP }}
+        className={cn("flex min-h-0 flex-1 flex-col justify-between", GAP.tight)}
         data-testid="top-region-list"
       >
         {rows.map((row, index) => {
@@ -160,12 +152,13 @@ export default function TopRegionsPanel({
                   {formatPercent(percent)}
                 </span>
               </div>
-              <div className={cn(SURFACE.tile, "mt-1.5 ml-7 h-[4px] overflow-hidden p-0")}>
+              {/* Inert track: paper-09 fill and the same 4px height as the drop
+                  stepper's track, so a zero row reads as "none here". Offset by
+                  the rank column (w-5 + gap-2 = 28px) to sit under the name. */}
+              <div className="mt-1.5 ml-7 h-1 overflow-hidden rounded-full bg-buzz-paper09">
                 <div
                   data-testid="top-region-bar"
                   className="h-full rounded-full bg-accent"
-                  // A zero row keeps the track visible but empty, so the list
-                  // reads as "none here" instead of a broken bar.
                   style={{ width: empty ? "0%" : `${Math.max(2, percent)}%` }}
                 />
               </div>
