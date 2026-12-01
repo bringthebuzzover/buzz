@@ -121,7 +121,7 @@ export default function OrgTikTokConnectionSection({
       {status === "reconnect_required" ? (
         <div data-testid="org-tiktok-reconnect-notice">
           <Notice tone="accent">
-            TikTok authorization expired. Reconnect to keep campaign features working.
+            TikTok authorization expired. Reconnect to link this account again.
           </Notice>
         </div>
       ) : null}
