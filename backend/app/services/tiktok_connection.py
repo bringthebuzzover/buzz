@@ -137,6 +137,15 @@ def _decrypt_access_quiet(row: OrgTiktokConnection) -> str | None:
         return None
 
 
+def _apply_rotated_refresh(row: OrgTiktokConnection, exc: TiktokRotatedRefreshError) -> None:
+    row.refresh_token = encrypt_token(exc.rotated_refresh_token)
+    if exc.rotated_scope is not None:
+        row.granted_scopes = _store_scopes(exc.rotated_scope)
+        row.reconnect_required = not EXPECTED_TIKTOK_SCOPES.issubset(exc.rotated_scope)
+    if exc.rotated_refresh_expires_in is not None:
+        row.refresh_token_expires_at = expiry_from_now(exc.rotated_refresh_expires_in)
+
+
 def _apply_token_bundle(row: OrgTiktokConnection, bundle: TiktokTokenBundle) -> None:
     # A refresh body that omits ``scope`` did not revoke the stored grant.
     if bundle.scope:
@@ -211,7 +220,7 @@ async def _obtain_access_token(
         # TikTok rotated the token even though the rest of the body was
         # unusable; the one we sent is dead, so keep the new one.
         if isinstance(exc, TiktokRotatedRefreshError):
-            row.refresh_token = encrypt_token(exc.rotated_refresh_token)
+            _apply_rotated_refresh(row, exc)
             await db.commit()
         # Only a provider rejection means the grant is dead. An unparseable
         # body (OAUTH_TOKEN_RESPONSE_INVALID) or a transient outage must leave
@@ -380,7 +389,7 @@ async def tiktok_callback(
         raise
 
 
-async def _token_for_disconnect_revoke(row: OrgTiktokConnection, tt: TikTokClient) -> str | None:
+def _token_for_disconnect_revoke(row: OrgTiktokConnection) -> str | None:
     """Pick a token for revoke without refreshing.
 
     Refreshing here would rotate the refresh token and then throw it away with
@@ -388,7 +397,6 @@ async def _token_for_disconnect_revoke(row: OrgTiktokConnection, tt: TikTokClien
     live access token and fall back to the refresh token.
     """
 
-    del tt  # Kept in the signature so callers do not branch on the fake.
     access = _decrypt_access_quiet(row)
     if access and access_token_still_valid(row):
         return access
@@ -507,7 +515,7 @@ async def tiktok_disconnect(
     revoked = False
     if tiktok_configured():
         try:
-            token_for_revoke = await _token_for_disconnect_revoke(row, tt)
+            token_for_revoke = _token_for_disconnect_revoke(row)
             if token_for_revoke:
                 revoked = await tt.revoke(token_for_revoke)
         except Exception:  # noqa: BLE001 — provider best-effort; always clear local row

@@ -8,13 +8,15 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
+from app import errors
+from app.exceptions import BuzzAPIException
 from app.jobs.tiktok_metric_sync import _MAX_PAGES, sync_tiktok_metrics
 from app.models.enums import Platform
 from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.social_post import SocialPost
 from app.models.user import User
 from app.security.token_crypto import encrypt_token
-from app.services.tiktok import TiktokVideo
+from app.services.tiktok import TiktokRotatedRefreshError, TiktokVideo
 from app.timeutils import utcnow
 from tests.conftest import FakeTikTokClient, make_org, make_user, persist
 
@@ -107,6 +109,118 @@ async def test_refreshes_existing_video_without_duplicating(
     )
     assert len(posts) == 1
     assert posts[0].likes == 99
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sync_offset", [timedelta(), timedelta(seconds=1)])
+async def test_older_snapshot_does_not_overwrite_newer_metrics(
+    db_session, fake_tiktok: FakeTikTokClient, monkeypatch, sync_offset
+) -> None:
+    from app.jobs import tiktok_metric_sync as job
+
+    org = await _connected_org(db_session)
+    fake_tiktok.videos = [_video(likes=200)]
+    await sync_tiktok_metrics(db_session, fake_tiktok)
+    post = await db_session.scalar(select(SocialPost).where(SocialPost.org_id == org.id))
+    real_list = fake_tiktok.list_videos
+    run_started = utcnow()
+
+    class RunClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return run_started
+
+    monkeypatch.setattr(job, "datetime", RunClock)
+    newer_updated_at = None
+
+    async def list_then_commit_newer_metrics(*args, **kwargs):
+        nonlocal newer_updated_at
+        snapshot = await real_list(*args, **kwargs)
+        # A later run commits lower counts while this run is fetching.
+        post.likes = 100
+        newer_updated_at = run_started + sync_offset
+        post.metrics_updated_at = newer_updated_at
+        await db_session.commit()
+        return snapshot
+
+    monkeypatch.setattr(fake_tiktok, "list_videos", list_then_commit_newer_metrics)
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    await db_session.refresh(post)
+    assert post.likes == 100
+    assert post.metrics_updated_at == newer_updated_at
+    assert stats["tiktok_posts_refreshed"] == 0
+
+
+@pytest.mark.asyncio
+async def test_video_fetch_has_no_open_transaction(
+    db_session, fake_tiktok: FakeTikTokClient, monkeypatch
+) -> None:
+    await _connected_org(db_session)
+    fake_tiktok.video_pages = [[_video("v1")], [_video("v2")]]
+    real_list = fake_tiktok.list_videos
+
+    async def list_without_lock(*args, **kwargs):
+        assert not db_session.in_transaction()
+        return await real_list(*args, **kwargs)
+
+    monkeypatch.setattr(fake_tiktok, "list_videos", list_without_lock)
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+    assert stats["tiktok_posts_discovered"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "status", "reconnect"),
+    [(errors.OAUTH_STATE_INVALID, 401, True), (errors.HTTP_ERROR, 502, False)],
+)
+async def test_video_list_error_marks_only_authorization_failures_for_reconnect(
+    db_session, fake_tiktok: FakeTikTokClient, code, status, reconnect
+) -> None:
+    org = await _connected_org(db_session)
+    fake_tiktok.list_videos_error = BuzzAPIException(code, "test failure", status_code=status)
+
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    connection = await db_session.get(OrgTiktokConnection, org.id)
+    await db_session.refresh(connection)
+    assert connection.reconnect_required is reconnect
+    assert stats["tiktok_failures"] == int(not reconnect)
+    assert stats["tiktok_skipped_token"] == int(reconnect)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", [("user.info.basic",), (), None])
+async def test_partial_rotation_persists_valid_metadata(
+    db_session, fake_tiktok: FakeTikTokClient, scope
+) -> None:
+    from app.security.token_crypto import decrypt_token
+
+    org = await _connected_org(db_session)
+    connection = await db_session.get(OrgTiktokConnection, org.id)
+    connection.access_token_expires_at = utcnow() - timedelta(minutes=5)
+    old_deadline = connection.refresh_token_expires_at
+    fake_tiktok.refresh_error = TiktokRotatedRefreshError(
+        "TikTok token response was incomplete.",
+        rotated_refresh_token="rotated-refresh",
+        rotated_scope=scope,
+        rotated_refresh_expires_in=3600,
+        status_code=401,
+    )
+    before_refresh = utcnow()
+
+    await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    await db_session.refresh(connection)
+    assert decrypt_token(connection.refresh_token) == "rotated-refresh"
+    assert connection.granted_scopes == (
+        "user.info.basic,video.list" if scope is None else ",".join(scope) or None
+    )
+    assert connection.reconnect_required is (scope is not None)
+    assert before_refresh + timedelta(hours=1) <= connection.refresh_token_expires_at
+    assert connection.refresh_token_expires_at <= utcnow() + timedelta(hours=1)
+    assert connection.refresh_token_expires_at < old_deadline
+    assert fake_tiktok.list_videos_calls == 0
 
 
 @pytest.mark.asyncio

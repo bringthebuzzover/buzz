@@ -33,13 +33,23 @@ class TiktokRotatedRefreshError(BuzzAPIException):
     """An incomplete refresh body that still rotated the refresh token.
 
     TikTok invalidated the token that was sent, so callers must persist
-    ``rotated_refresh_token`` before reporting the failure. It is not put in
-    ``details`` because the API error handler echoes ``details`` to clients.
+    the rotation and any valid metadata before reporting the failure. These
+    stay out of ``details``, which the API error handler echoes to clients.
     """
 
-    def __init__(self, message: str, *, rotated_refresh_token: str, status_code: int) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        rotated_refresh_token: str,
+        status_code: int,
+        rotated_scope: tuple[str, ...] | None = None,
+        rotated_refresh_expires_in: int | None = None,
+    ) -> None:
         super().__init__(errors.OAUTH_TOKEN_RESPONSE_INVALID, message, status_code=status_code)
         self.rotated_refresh_token = rotated_refresh_token
+        self.rotated_scope = rotated_scope
+        self.rotated_refresh_expires_in = rotated_refresh_expires_in
 
 
 @dataclass(frozen=True)
@@ -290,8 +300,19 @@ async def _tiktok_json(
 ) -> dict[str, object]:
     try:
         resp = await resp_coro
-        resp.raise_for_status()
         body = resp.json()
+        if _provider_error_code(body) in {
+            "access_token_invalid",
+            "scope_not_authorized",
+            "scope_permission_missed",
+            "permission_denied",
+        }:
+            raise BuzzAPIException(
+                errors.OAUTH_STATE_INVALID,
+                "TikTok authorization expired; reconnect TikTok.",
+                status_code=401,
+            )
+        resp.raise_for_status()
     except httpx.HTTPError as exc:
         if isinstance(exc, httpx.HTTPStatusError):
             logger.warning("tiktok %s failed status=%s", op, exc.response.status_code)
@@ -577,6 +598,10 @@ def _parse_token_response(
     # incomplete must still hand the new token back to the caller.
     refresh = data.get("refresh_token")
     refresh_token = str(refresh).strip() if isinstance(refresh, str) and refresh.strip() else None
+    raw_scope = data.get("scope")
+    rotated_scope = _scope_tuple(raw_scope) if isinstance(raw_scope, str) else None
+    refresh_expires_raw = data.get("refresh_expires_in")
+    refresh_expires_in = _coerce_positive_int(refresh_expires_raw)
 
     access = data.get("access_token")
     open_id = data.get("open_id")
@@ -590,6 +615,8 @@ def _parse_token_response(
             raise TiktokRotatedRefreshError(
                 "TikTok token response was incomplete.",
                 rotated_refresh_token=refresh_token,
+                rotated_scope=rotated_scope,
+                rotated_refresh_expires_in=refresh_expires_in,
                 status_code=error_status,
             )
         raise BuzzAPIException(
@@ -609,10 +636,6 @@ def _parse_token_response(
     # Once both tokens are present, a non-integer expiry must not discard the
     # rotated refresh token. Callers persist that token before anything else.
     expires_in = _coerce_positive_int(data.get("expires_in"))
-    refresh_expires_raw = data.get("refresh_expires_in")
-    refresh_expires_in = (
-        _coerce_positive_int(refresh_expires_raw) if refresh_expires_raw is not None else None
-    )
     rotatable = refresh_token is not None and not initial_grant
     if expires_in is None:
         if rotatable:
