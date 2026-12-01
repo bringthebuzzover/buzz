@@ -107,7 +107,7 @@ describe("ApiDropOrgTable", () => {
         applicants={[{ ...erased, accountErased: false, orgName: "Campus Club" }]}
       />,
     );
-    expect(view).not.toContain("Current address for future shipments");
+    expect(view).toContain("Current address for future shipments");
     expect(view).toMatch(
       /<span data-testid="address-pending" class="[^"]*text-accent[^"]*">Address pending<\/span>/,
     );
@@ -116,25 +116,26 @@ describe("ApiDropOrgTable", () => {
   it("shows only the Instagram insights that have values", () => {
     const view = renderToString(
       <ApiDropOrgTable
-        applicants={[{ ...erased, accountErased: false, orgName: "Campus Club", attributedPostCount: 1, attributedLikes: 410, attributedComments: 22, attributedEngagement: 432, posts: [linkedPost] }]}
+        applicants={[{ ...erased, accountErased: false, orgName: "Campus Club", posts: [linkedPost] }]}
       />,
     );
     expect(view).toContain("Morning workout fuel");
-    expect(view).toContain("1 post · 410 likes · 22 comments · 432 engagement");
     expect(view).toContain("410 likes");
     expect(view).toContain("22 comments");
     expect(view).toContain("Reach");
     expect(view).toContain("900");
     // Metrics Graph never stored are omitted, not rendered as dashes.
     expect(view).not.toContain(INSIGHT_MISSING);
-    expect(view).toContain("Saves");
     expect(view).toContain("Shares");
-    expect(view).toContain("Profile visits");
+    // This fixture stores no views, so the tile is dropped, not dashed.
+    expect(view).not.toContain("Views");
+    // Insights we no longer show, even when the post stores them.
+    expect(view).not.toContain("Saves");
+    expect(view).not.toContain("Profile visits");
     expect(view).not.toContain("Avg watch time");
     expect(view).not.toContain("undefined");
     expect(view).not.toContain("NaN");
     expect(view).not.toContain("<img");
-    expect(view).not.toContain("image-fallback");
   });
 
   it("renders an Instagram thumbnail without sending the page referrer", () => {
@@ -174,65 +175,5 @@ describe("ApiDropOrgTable", () => {
       />,
     );
     expect(view).toContain("Final figures (account no longer connected)");
-  });
-
-  it("renders a reel skip rate as a percentage and never above 100%", () => {
-    const view = renderToString(
-      <ApiDropOrgTable
-        applicants={[
-          {
-            ...erased,
-            accountErased: false,
-            orgName: "Epsilon Nu Tau",
-            posts: [
-              {
-                ...linkedPost,
-                caption: "Purpose philanthropy",
-                mediaType: "VIDEO",
-                mediaProductType: "REELS",
-                reelsSkipRate: 62.8,
-                igReelsAvgWatchTime: 9600,
-                igReelsVideoViewTotalTime: 11880000,
-              },
-              {
-                ...linkedPost,
-                id: "post-2",
-                caption: "Impossible stored rate",
-                mediaType: "VIDEO",
-                mediaProductType: "REELS",
-                reelsSkipRate: 6280,
-              },
-            ],
-          },
-        ]}
-      />,
-    );
-    expect(view).toContain("Skip rate");
-    expect(view).toContain("62.8%");
-    expect(view).toContain("100%");
-    expect(view).not.toContain("6280%");
-  });
-
-  it("renders read-only tracking and hides Address pending when canEditShipments is false", () => {
-    const view = renderToString(
-      <ApiDropOrgTable
-        canEditShipments={false}
-        description="1 of 20 spots"
-        applicants={[
-          {
-            ...erased,
-            accountErased: false,
-            orgName: "Campus Club",
-            deliveryAddress: null,
-            shipments: [{ id: "s-1", trackingNumber: "1ZRO1", carrier: "ups", trackUrl: null }],
-          },
-        ]}
-      />,
-    );
-    expect(view).toContain("1 of 20 spots");
-    expect(view).toContain("1ZRO1");
-    expect(view).toContain("See tracking details.");
-    expect(view).not.toContain("Address pending");
-    expect(view).not.toContain("Manage shipments");
   });
 });

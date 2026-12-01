@@ -463,6 +463,7 @@ async def list_suggestions(
             posted_at=post.posted_at,
             likes=post.likes,
             comments=post.comments,
+            platform=post.platform,
             match_reason=suggestion.match_reason,
             match_evidence=suggestion.match_evidence,
             metrics_stale=stale.get(post.id, False),

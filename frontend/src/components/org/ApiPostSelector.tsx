@@ -55,6 +55,13 @@ function PlatformIcon({ platform }: { platform: string }) {
   return <Icon size={12} aria-hidden className="shrink-0" />;
 }
 
+/** Platform name for a suggestion row. Unknown platforms stay unnamed. */
+function platformLabel(platform: string): string | null {
+  if (platform === "instagram") return "Instagram";
+  if (platform === "tiktok") return "TikTok";
+  return null;
+}
+
 export default function ApiPostSelector({ applicationId, readOnly = false }: Props) {
   const { data: posts, isLoading } = useOrgPosts();
   const refreshPosts = useRefreshOrgPosts();
@@ -116,11 +123,22 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
                   <p className={cn(TEXT.body, "line-clamp-2 font-medium text-primary")}>
                     {s.caption || "(no caption)"}
                   </p>
-                  <p className="mt-1 text-xs text-quiet">
-                    {s.matchReason.replace(/_/g, " ")} · {s.likes} likes
+                  <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-quiet">
+                    <PlatformIcon platform={s.platform} />
+                    {platformLabel(s.platform) ? (
+                      <span className="font-medium text-muted">
+                        {platformLabel(s.platform)}
+                      </span>
+                    ) : null}
+                    <span aria-hidden>·</span>
+                    <span>
+                      {`${formatInsightCount(s.likes)} likes · ${formatInsightCount(
+                        s.comments,
+                      )} comments`}
+                    </span>
                     {s.metricsStale ? (
                       <>
-                        {" · "}
+                        <span aria-hidden>·</span>
                         <span data-testid="suggestion-stale-marker">
                           Final figures (account no longer connected)
                         </span>

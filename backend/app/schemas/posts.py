@@ -102,6 +102,7 @@ class SuggestionResponse(CamelModel):
     posted_at: datetime
     likes: int
     comments: int
+    platform: str
     match_reason: str
     match_evidence: str
     metrics_stale: bool = False
