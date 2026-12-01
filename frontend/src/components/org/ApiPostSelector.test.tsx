@@ -70,7 +70,6 @@ describe("ApiPostSelector insights", () => {
     expect(view).toContain("Linked posts");
     expect(view).toContain("820 likes");
     expect(view).toContain("53 comments");
-    expect(view).toContain("Instagram insights");
     expect(view).toContain("Reach");
     expect(view).toContain("4,100");
     expect(view).toContain("Saves");

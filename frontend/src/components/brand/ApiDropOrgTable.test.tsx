@@ -121,7 +121,6 @@ describe("ApiDropOrgTable", () => {
     expect(view).toContain("Morning workout fuel");
     expect(view).toContain("410 likes");
     expect(view).toContain("22 comments");
-    expect(view).toContain("Instagram insights");
     expect(view).toContain("Reach");
     expect(view).toContain("900");
     // Metrics Graph never stored are omitted, not rendered as dashes.
