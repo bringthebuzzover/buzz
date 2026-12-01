@@ -368,6 +368,7 @@ export default function OrgPortalProfilePage() {
       {tiktokModal ? (
         <TikTokConnectModal
           initialStage={tiktokModal}
+          hasConnection={isTikTokLinkedStatus(data.tiktokConnectionStatus)}
           tiktokProfile={data.tiktokProfile}
           effectiveHandle={data.tiktokHandle}
           initialDraftHandle={tiktokHandle}
