@@ -207,6 +207,9 @@ class Settings(BaseSettings):
     TIKTOK_USER_INFO_URL: str = Field(
         default="https://open.tiktokapis.com/v2/user/info/",
     )
+    TIKTOK_VIDEO_LIST_URL: str = Field(
+        default="https://open.tiktokapis.com/v2/video/list/",
+    )
 
     # --- Google Address Validation + Places (org ship-to) ---
     GOOGLE_ADDRESS_API_KEY: str = Field(

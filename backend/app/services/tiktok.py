@@ -18,6 +18,9 @@ from app.exceptions import BuzzAPIException
 logger = logging.getLogger(__name__)
 
 EXPECTED_TIKTOK_SCOPES = frozenset({"user.info.basic", "user.info.profile", "user.info.stats"})
+# Scopes needed only to read the account's videos. A connection granted without
+# them still works for identity; post sync is skipped and reported instead.
+VIDEO_SYNC_SCOPE = "video.list"
 
 _PROFILE_FIELDS = (
     "open_id,username,display_name,avatar_url,bio_description,profile_deep_link,"
@@ -49,6 +52,56 @@ class TiktokProfile:
     following_count: int | None = None
     likes_count: int | None = None
     video_count: int | None = None
+
+
+_VIDEO_FIELDS = (
+    "id,title,create_time,share_url,cover_image_url,duration,"
+    "like_count,comment_count,share_count,view_count"
+)
+
+
+@dataclass(frozen=True)
+class TiktokVideo:
+    """One public video from ``/v2/video/list/``.
+
+    TikTok exposes no unique-reach metric, so ``reach`` stays unset; views are
+    plays, not people.
+    """
+
+    id: str
+    title: str
+    create_time: datetime | None
+    share_url: str | None
+    cover_image_url: str | None
+    duration: int | None
+    like_count: int | None = None
+    comment_count: int | None = None
+    share_count: int | None = None
+    view_count: int | None = None
+
+
+def _parse_video(row: dict[str, object]) -> TiktokVideo:
+    """Tolerate any missing field; absent counts stay ``None``, not zero."""
+
+    created: datetime | None = None
+    raw_time = row.get("create_time")
+    if isinstance(raw_time, int) and raw_time > 0:
+        try:
+            created = datetime.fromtimestamp(raw_time, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            created = None
+    return TiktokVideo(
+        id=str(row.get("id") or ""),
+        title=str(row.get("title") or ""),
+        create_time=created,
+        share_url=_optional_str(row.get("share_url")),
+        cover_image_url=_optional_str(row.get("cover_image_url")),
+        duration=_optional_nonneg_int(row.get("duration")),
+        like_count=_optional_nonneg_int(row.get("like_count")),
+        comment_count=_optional_nonneg_int(row.get("comment_count")),
+        share_count=_optional_nonneg_int(row.get("share_count")),
+        view_count=_optional_nonneg_int(row.get("view_count")),
+    )
 
 
 def _optional_str(value: object) -> str | None:
@@ -190,6 +243,14 @@ class TikTokClient(Protocol):
     async def refresh_access_token(self, refresh_token: str) -> TiktokTokenBundle: ...
 
     async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool: ...
+
+    async def list_videos(
+        self,
+        access_token: str,
+        *,
+        cursor: int | None = None,
+        max_count: int = 20,
+    ) -> tuple[list[TiktokVideo], int | None]: ...
 
 
 class HttpTikTokClient:
@@ -383,6 +444,55 @@ class HttpTikTokClient:
         except ValueError:
             return False
         return _revoke_body_confirms_success(body)
+
+    async def list_videos(
+        self,
+        access_token: str,
+        *,
+        cursor: int | None = None,
+        max_count: int = 20,
+    ) -> tuple[list[TiktokVideo], int | None]:
+        """One page of the account's public videos, newest first.
+
+        Returns ``(videos, next_cursor)``; ``next_cursor`` is ``None`` when there
+        are no more pages.
+        """
+
+        client = await self._client()
+        payload: dict[str, object] = {"max_count": max(1, min(max_count, 20))}
+        if cursor is not None:
+            payload["cursor"] = cursor
+        body = await _tiktok_json(
+            client.post(
+                settings.TIKTOK_VIDEO_LIST_URL,
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Content-Type": "application/json",
+                },
+                params={"fields": _VIDEO_FIELDS},
+                json=payload,
+            ),
+            op="video_list",
+            error_code=errors.HTTP_ERROR,
+            message="TikTok video sync failed.",
+            status_code=502,
+        )
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise BuzzAPIException(
+                errors.HTTP_ERROR,
+                "TikTok video response was invalid.",
+                status_code=502,
+            )
+        rows = data.get("videos")
+        videos = [
+            _parse_video(row)
+            for row in (rows if isinstance(rows, list) else [])
+            if isinstance(row, dict)
+        ]
+        next_cursor = data.get("cursor")
+        has_more = data.get("has_more") is True
+        return videos, (next_cursor if has_more and isinstance(next_cursor, int) else None)
 
 
 def _parse_token_response(
