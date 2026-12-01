@@ -49,24 +49,34 @@ describe("formatSkipRate", () => {
 });
 
 describe("insightMetricsFor", () => {
-  it("lists feed insights and hides reel-only metrics", () => {
+  it("lists only the feed metrics we have values for", () => {
     const labels = insightMetricsFor({
       platform: "instagram",
       mediaProductType: "FEED",
       reach: 10,
       views: null,
       saved: 0,
+      shares: 4,
+      profileVisits: 3,
+      follows: 1,
     })?.map((metric) => metric.label);
-    expect(labels).toEqual([
-      "Reach",
-      "Views",
-      "Saves",
-      "Shares",
-      "Total interactions",
-      "Profile visits",
-      "Profile activity",
-      "Follows",
-    ]);
+    // Total interactions and Profile activity are intentionally gone: the
+    // first duplicates figures already on the row, the second is ambiguous.
+    // Missing values are dropped rather than shown as an em dash.
+    expect(labels).toEqual(["Reach", "Saves", "Shares", "Profile visits", "Follows"]);
+  });
+
+  it("renders no insights at all when nothing has synced", () => {
+    expect(
+      insightMetricsFor({
+        platform: "instagram",
+        mediaProductType: "FEED",
+        reach: null,
+        views: null,
+        saved: null,
+        shares: null,
+      }),
+    ).toEqual([]);
   });
 
   it("lists reel insights and hides profile metrics", () => {
@@ -79,22 +89,30 @@ describe("insightMetricsFor", () => {
     });
     expect(metrics?.map((metric) => metric.label)).toEqual([
       "Reach",
-      "Views",
-      "Saves",
-      "Shares",
-      "Total interactions",
       "Avg watch time",
-      "Total watch time",
       "Skip rate",
     ]);
     expect(metrics?.find((metric) => metric.key === "igReelsAvgWatchTime")?.value).toBe(
       "1.2s",
     );
-    expect(metrics?.find((metric) => metric.key === "views")?.value).toBe(INSIGHT_MISSING);
     expect(metrics?.find((metric) => metric.key === "reelsSkipRate")?.value).toBe("62.8%");
+    // Views had no stored value, so it is not listed at all.
+    expect(metrics?.some((metric) => metric.key === "views")).toBe(false);
   });
 
-  it("skips non-Instagram posts", () => {
-    expect(insightMetricsFor({ platform: "tiktok", reach: 10 })).toBeNull();
+  it("lists TikTok metrics without a reach tile", () => {
+    // TikTok reports plays, not unique accounts, so a Reach tile would lie.
+    const labels = insightMetricsFor({
+      platform: "tiktok",
+      mediaProductType: "FEED",
+      views: 41000,
+      shares: 12,
+    })?.map((metric) => metric.label);
+    expect(labels).toEqual(["Views", "Shares"]);
+    expect(labels).not.toContain("Reach");
+  });
+
+  it("skips unknown platforms", () => {
+    expect(insightMetricsFor({ platform: "linkedin", reach: 10 })).toBeNull();
   });
 });
