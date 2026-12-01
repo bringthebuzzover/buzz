@@ -38,12 +38,18 @@ const STATUS_TONE: Record<OrgCampaignStatus, Tone> = {
   canceled: "neutral",
 };
 
-export function CampaignStatusBadge({ status }: { status: OrgCampaignStatus }) {
+export function CampaignStatusBadge({
+  status,
+  className,
+}: {
+  status: OrgCampaignStatus;
+  className?: string;
+}) {
   return (
     <Chip
       tone={STATUS_TONE[status]}
       dot={status !== "wrapped" && status !== "canceled"}
-      className={status === "accepted" ? "text-primary" : undefined}
+      className={cn(status === "accepted" ? "text-primary" : undefined, className)}
     >
       {ORG_CAMPAIGN_STATUS_LABELS[status]}
     </Chip>
@@ -76,10 +82,12 @@ export default function CampaignRow({
           className="h-[72px] w-[72px] shrink-0 rounded-buzzCard object-cover"
         />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <p className="truncate text-xs uppercase tracking-[0.05em] text-quiet">
+          <p className="truncate text-xs uppercase tracking-[0.05em] text-quiet max-md:line-clamp-2 max-md:whitespace-normal max-md:text-muted">
             {brandName}
           </p>
-          <h3 className="text-xl font-medium leading-tight text-primary">{title}</h3>
+          <h3 className="text-xl font-medium leading-tight text-primary max-md:line-clamp-2">
+            {title}
+          </h3>
           {status === "accepted" && shipments && shipments.length > 0 ? (
             <p className={cn(TEXT.body, "text-muted")}>
               {shipments.length === 1
@@ -87,8 +95,9 @@ export default function CampaignRow({
                 : `${shipments.length} tracking numbers`}
             </p>
           ) : null}
+          <CampaignStatusBadge status={status} className="self-start md:hidden" />
         </div>
-        <CampaignStatusBadge status={status} />
+        <CampaignStatusBadge status={status} className="max-md:hidden" />
         <ChevronRight size={18} className="shrink-0 text-quiet" aria-hidden />
       </Card>
     </Link>

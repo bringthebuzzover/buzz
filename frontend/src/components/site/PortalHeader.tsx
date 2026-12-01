@@ -52,6 +52,15 @@ export default function PortalHeader({ portal }: { portal: Portal }) {
     setMenuOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
   const config = PORTALS[portal];
   const signedIn = status === "authenticated" && user?.portalRole === portal;
   const initials = imageInitials(user?.instagramUsername?.replace(/^@/, "") ?? "");

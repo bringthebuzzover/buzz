@@ -96,7 +96,7 @@ export default function SiteFooter({
 
       <div className="bg-page px-6 py-10 md:px-12 md:py-12">
         <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-5 md:gap-8">
-          <div>
+          <div className="max-md:hidden">
             <Logo surface="ink" />
           </div>
           <FooterColumn
@@ -155,12 +155,13 @@ export default function SiteFooter({
           data-footer-meta
           className="mt-10 flex flex-col items-center gap-4 text-center text-xs text-muted md:flex-row md:justify-between md:text-left"
         >
-          <p>{new Date().getFullYear()}</p>
-          <p>
+          <p className="max-md:hidden">{new Date().getFullYear()}</p>
+          <p className="max-md:hidden">
             Connecting brands with campus communities for authentic college
             marketing, at scale.
           </p>
-          <BeeMark className="h-7 w-7" />
+          <Logo surface="ink" className="h-6 md:hidden" />
+          <BeeMark className="h-7 w-7 max-md:hidden" />
         </div>
       </div>
     </footer>
