@@ -6029,6 +6029,11 @@ export interface components {
             mediaType: string;
             /** Mediaurl */
             mediaUrl: string | null;
+            /**
+             * Metricsstale
+             * @default false
+             */
+            metricsStale: boolean;
             /** Metricsupdatedat */
             metricsUpdatedAt: number | null;
             /**

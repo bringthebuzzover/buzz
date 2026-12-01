@@ -39,6 +39,7 @@ function post(overrides: Partial<PostItem> = {}): PostItem {
     createdAt: 1,
     linkedApplicationId: APPLICATION_ID,
     linkedDropId: "drop-1",
+    metricsStale: false,
     ...overrides,
   };
 }
@@ -83,5 +84,41 @@ describe("ApiPostSelector insights", () => {
     expect(view).not.toContain("Profile visits");
     expect(view).not.toContain("undefined");
     expect(view).not.toContain("NaN");
+  });
+
+  it("lists Instagram and TikTok separately and never mixes them", () => {
+    mockPosts.mockReturnValue({
+      isLoading: false,
+      data: [
+        post({ id: "ig-1", platform: "instagram", caption: "Instagram drop reel" }),
+        post({
+          id: "tt-1",
+          platform: "tiktok",
+          externalId: "tt-1",
+          caption: "TikTok drop video",
+          reach: null,
+          saved: null,
+        }),
+      ],
+    });
+    const view = renderToString(
+      <ApiPostSelector applicationId={APPLICATION_ID} readOnly />,
+    );
+    // Both platforms get a tab; Instagram is the default view.
+    expect(view).toContain("Instagram");
+    expect(view).toContain("TikTok");
+    expect(view).toContain("Instagram drop reel");
+    expect(view).not.toContain("TikTok drop video");
+  });
+
+  it("labels a post from a replaced account as final", () => {
+    mockPosts.mockReturnValue({
+      isLoading: false,
+      data: [post({ metricsStale: true, caption: "Old account post" })],
+    });
+    const view = renderToString(
+      <ApiPostSelector applicationId={APPLICATION_ID} readOnly />,
+    );
+    expect(view).toContain("Final figures (account no longer connected)");
   });
 });

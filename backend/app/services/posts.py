@@ -20,7 +20,7 @@ from app.deps.auth import impersonated_by
 from app.exceptions import BuzzAPIException
 from app.models.application import DropApplication
 from app.models.drop import Drop
-from app.models.enums import PostLinkSource, SocialMediaProductType
+from app.models.enums import Platform, PostLinkSource, SocialMediaProductType
 from app.models.organization import Organization
 from app.models.post_link import PostCampaignLink
 from app.models.post_suggestion import PostCampaignSuggestion
@@ -46,6 +46,57 @@ def _reject_if_metrics_frozen(post: SocialPost) -> None:
             "This post's metrics are frozen and can no longer be linked or unlinked.",
             status_code=400,
         )
+
+
+async def _current_tiktok_open_id(db: AsyncSession, org_id: uuid.UUID) -> str | None:
+    """The org's live TikTok account id, or ``None`` when not connected."""
+
+    from app.models.org_tiktok_connection import OrgTiktokConnection
+
+    value = await db.scalar(
+        select(OrgTiktokConnection.open_id).where(OrgTiktokConnection.org_id == org_id)
+    )
+    return str(value) if value is not None else None
+
+
+async def _current_instagram_user_id(db: AsyncSession, org_id: uuid.UUID) -> str | None:
+    """The org's live Instagram Graph user id, or ``None`` when not connected."""
+
+    value = await db.scalar(
+        select(User.instagram_user_id)
+        .join(Organization, Organization.user_id == User.id)
+        .where(Organization.id == org_id)
+    )
+    return str(value) if value is not None else None
+
+
+async def _source_accounts_are_stale(
+    db: AsyncSession, org_id: uuid.UUID, posts: list[SocialPost]
+) -> dict[uuid.UUID, bool]:
+    """Map post id → whether its metrics can no longer be refreshed.
+
+    A post is stale once it provably came from an account the org has since
+    disconnected or replaced. Its stored figures stay exactly as they were: this
+    only drives the label, never a recalculation, so swapping accounts cannot
+    rewrite history.
+
+    Two cases deliberately read as *not* stale, because a label would be
+    misleading: ``source_account`` null (recorded before provenance existed) and
+    no account connected at all (a post linked before the org ever connected has
+    simply not been synced yet).
+    """
+
+    current = {
+        Platform.TIKTOK.value: await _current_tiktok_open_id(db, org_id),
+        Platform.INSTAGRAM.value: await _current_instagram_user_id(db, org_id),
+    }
+    stale: dict[uuid.UUID, bool] = {}
+    for post in posts:
+        live = current.get(post.platform)
+        stale[post.id] = (
+            bool(post.source_account) and live is not None and live != post.source_account
+        )
+    return stale
 
 
 def _reject_if_story(post: SocialPost) -> None:
@@ -146,6 +197,7 @@ def build_post_response(
     *,
     linked_application_id: uuid.UUID | None = None,
     linked_drop_id: uuid.UUID | None = None,
+    metrics_stale: bool = False,
 ) -> PostResponse:
     """Serialize a ``SocialPost`` (+ optional link indicator) into the wire shape."""
 
@@ -179,6 +231,7 @@ def build_post_response(
         created_at=post.created_at,
         linked_application_id=linked_application_id,
         linked_drop_id=linked_drop_id,
+        metrics_stale=metrics_stale,
     )
 
 
@@ -226,6 +279,7 @@ async def list_org_posts(db: AsyncSession, org_user: User) -> list[PostResponse]
         )
     ).all()
     links = {post_id: (app_id, drop_id) for post_id, app_id, drop_id in link_rows}
+    stale = await _source_accounts_are_stale(db, org_id, posts)
 
     out: list[PostResponse] = []
     for post in posts:
@@ -235,6 +289,7 @@ async def list_org_posts(db: AsyncSession, org_user: User) -> list[PostResponse]
                 post,
                 linked_application_id=link[0] if link else None,
                 linked_drop_id=link[1] if link else None,
+                metrics_stale=stale.get(post.id, False),
             )
         )
     return out

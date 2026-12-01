@@ -629,6 +629,7 @@ async def sync_metrics_for_orgs(
                 org_id=org.id,
                 platform=Platform.INSTAGRAM.value,
                 external_id=ref.id,
+                source_account=user.instagram_user_id,
                 url=fields.permalink,
                 media_url=fields.media_url,
                 thumbnail_url=fields.thumbnail_url,
