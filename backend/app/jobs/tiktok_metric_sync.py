@@ -27,6 +27,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import errors
+from app.exceptions import BuzzAPIException
 from app.models.enums import (
     OrgUserStatus,
     Platform,
@@ -37,11 +39,13 @@ from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.models.social_post import SocialPost
 from app.models.user import User
+from app.security.session import lock_user
 from app.security.token_crypto import TokenDecryptionError, decrypt_token, encrypt_token
 from app.services.erased_org_participation import post_metrics_are_frozen
 from app.services.tiktok import (
     VIDEO_SYNC_SCOPE,
     TikTokClient,
+    TiktokVideo,
     expiry_from_now,
 )
 from app.services.tiktok_link import (
@@ -60,13 +64,51 @@ _WINDOW = timedelta(days=30)
 _MAX_PAGES = 5
 
 
+def _caption(video: TiktokVideo) -> str:
+    """The creator's caption, which is what carries mentions and hashtags.
+
+    ``video_description`` is the caption the creator wrote; ``title`` is a
+    separate short title. Autolink scans the caption, so preferring the
+    description is what lets a TikTok post match a brand handle or campaign
+    hashtag.
+    """
+
+    description = (video.video_description or "").strip()
+    if description:
+        return description
+    return (video.title or "").strip()
+
+
 async def _usable_access_token(
     db: AsyncSession,
     row: OrgTiktokConnection,
     tt: TikTokClient,
 ) -> tuple[str | None, str]:
-    """Return ``(token, reason)``; ``reason`` is empty when a token is usable."""
+    """Return ``(token, reason)``; ``reason`` is empty when a token is usable.
 
+    Takes the row lock before refreshing: TikTok invalidates a refresh token on
+    use, so two concurrent refreshes would leave one writer holding a dead
+    token. ``reconnect_required`` is committed before raising so the org is not
+    told it is connected with credentials that can never work again.
+    """
+
+    try:
+        access = decrypt_token(row.access_token) if row.access_token else None
+    except TokenDecryptionError:
+        access = None
+    if access and access_token_still_valid(row):
+        return access, ""
+
+    locked = await db.scalar(
+        select(OrgTiktokConnection)
+        .where(OrgTiktokConnection.org_id == row.org_id)
+        .with_for_update()
+    )
+    if locked is None:
+        return None, "reconnect_required"
+    row = locked
+
+    # Re-read under the lock: another writer may have refreshed already.
     try:
         access = decrypt_token(row.access_token) if row.access_token else None
     except TokenDecryptionError:
@@ -79,14 +121,25 @@ async def _usable_access_token(
     except TokenDecryptionError:
         refresh = None
     if not refresh or not refresh_token_still_valid(row):
+        await _mark_reconnect(db, row)
         return None, "reconnect_required"
 
     try:
         bundle = await tt.refresh_access_token(refresh)
+    except BuzzAPIException as exc:
+        # Only a provider rejection proves the grant is dead; a transport or
+        # server error must leave the stored tokens usable for a retry.
+        if exc.code == errors.OAUTH_STATE_INVALID:
+            await _mark_reconnect(db, row)
+            return None, "reconnect_required"
+        logger.warning("tiktok metric sync refresh failed org_id=%s", row.org_id)
+        return None, "refresh_failed"
     except Exception:  # noqa: BLE001 — one org must not fail the batch
         logger.warning("tiktok metric sync refresh failed org_id=%s", row.org_id)
         return None, "refresh_failed"
+
     if bundle.open_id != row.open_id:
+        await _mark_reconnect(db, row)
         return None, "reconnect_required"
 
     # Persist the rotation before anything else can fail: TikTok invalidated the
@@ -100,6 +153,13 @@ async def _usable_access_token(
     row.reconnect_required = False
     await db.commit()
     return bundle.access_token, ""
+
+
+async def _mark_reconnect(db: AsyncSession, row: OrgTiktokConnection) -> None:
+    """Persist the reconnect flag; the request session rolls back on errors."""
+
+    row.reconnect_required = True
+    await db.commit()
 
 
 async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, Any]:
@@ -130,6 +190,13 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
 
     for connection, org in rows:
         stats["tiktok_orgs"] += 1
+
+        # Re-check erasure under the user lock: the org can be erased after the
+        # query above, and inserting then would create a fresh post for an
+        # erased org whose frozen snapshot is already final.
+        user = await lock_user(db, org.user_id)
+        if user is None or user.status == OrgUserStatus.ERASED.value:
+            continue
 
         scopes = {s for s in (connection.granted_scopes or "").split(",") if s}
         if VIDEO_SYNC_SCOPE not in scopes:
@@ -191,6 +258,11 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                         existing.thumbnail_url = video.cover_image_url
                     if video.share_url:
                         existing.url = video.share_url
+                    # A creator can add a brand mention after posting; keep the
+                    # caption current or autolink can never see it.
+                    caption = _caption(video)
+                    if caption:
+                        existing.caption = caption
                     existing.metrics_updated_at = now
                     stats["tiktok_posts_refreshed"] += 1
                     continue
@@ -202,14 +274,16 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                     url=video.share_url or f"https://www.tiktok.com/video/{video.id}",
                     media_url=None,
                     thumbnail_url=video.cover_image_url,
-                    caption=video.title or "",
+                    caption=_caption(video),
                     media_type=SocialMediaType.VIDEO.value,
                     # A TikTok video is a feed video; the campaign autolink and
                     # brand roll-ups treat FEED as suggestable.
                     media_product_type=SocialMediaProductType.FEED.value,
                     posted_at=posted,
-                    likes=video.like_count or 0,
-                    comments=video.comment_count or 0,
+                    # Absent counts stay NULL; a fabricated 0 would later be
+                    # preserved as if it were real.
+                    likes=video.like_count if video.like_count is not None else 0,
+                    comments=video.comment_count if video.comment_count is not None else 0,
                     shares=video.share_count,
                     # No unique-reach metric exists on TikTok; stay NULL.
                     views=video.view_count,

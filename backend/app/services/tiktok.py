@@ -54,8 +54,11 @@ class TiktokProfile:
     video_count: int | None = None
 
 
+# ``video_description`` is the creator's caption and is what carries brand
+# mentions and campaign hashtags; ``title`` is a separate short title. Autolink
+# matches against the caption, so both are requested and the description wins.
 _VIDEO_FIELDS = (
-    "id,title,create_time,share_url,cover_image_url,duration,"
+    "id,title,video_description,create_time,share_url,cover_image_url,duration,"
     "like_count,comment_count,share_count,view_count"
 )
 
@@ -74,6 +77,7 @@ class TiktokVideo:
     share_url: str | None
     cover_image_url: str | None
     duration: int | None
+    video_description: str = ""
     like_count: int | None = None
     comment_count: int | None = None
     share_count: int | None = None
@@ -93,6 +97,7 @@ def _parse_video(row: dict[str, object]) -> TiktokVideo:
     return TiktokVideo(
         id=str(row.get("id") or ""),
         title=str(row.get("title") or ""),
+        video_description=str(row.get("video_description") or ""),
         create_time=created,
         share_url=_optional_str(row.get("share_url")),
         cover_image_url=_optional_str(row.get("cover_image_url")),
