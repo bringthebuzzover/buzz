@@ -16,6 +16,7 @@ import {
   useDismissSuggestion,
   useLinkPost,
   useOrgPosts,
+  useOrgProfile,
   useRefreshOrgPosts,
   useSuggestions,
   useUnlinkPost,
@@ -34,6 +35,7 @@ import { RemoteImage } from "../ui/RemoteImage";
 import { TEXT } from "../../theme/tokens";
 import { quietLinkClass } from "../ui/navItem";
 import { cn } from "../../theme/cn";
+import { canTikTokConnect, normalizeTiktokConnectionStatus } from "../../types/orgTikTok";
 
 type Props = {
   applicationId: string;
@@ -64,6 +66,7 @@ function platformLabel(platform: string): string | null {
 
 export default function ApiPostSelector({ applicationId, readOnly = false }: Props) {
   const { data: posts, isLoading } = useOrgPosts();
+  const { data: profile } = useOrgProfile();
   const refreshPosts = useRefreshOrgPosts();
   const { data: suggestions } = useSuggestions(applicationId);
   const link = useLinkPost(applicationId);
@@ -203,7 +206,9 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
         ) : platformPosts.length === 0 ? (
           <CompactEmptyState>
             {platformTab === "tiktok"
-              ? "No TikTok posts yet. Connect TikTok on your profile and BUZZ will sync your videos here."
+              ? canTikTokConnect(normalizeTiktokConnectionStatus(profile?.tiktokConnectionStatus))
+                ? "Connect TikTok on your profile to sync your videos here."
+                : "No TikTok videos from the last 30 days were found yet."
               : "No Instagram posts found for your account yet."}
           </CompactEmptyState>
         ) : (
