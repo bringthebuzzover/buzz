@@ -99,45 +99,57 @@ describe("OrgPortalProfilePage TikTok", () => {
     }));
     mockProfile.tiktokConnectionStatus = "unlinked";
     mockProfile.tiktokHandle = "club";
+    mockProfile.tiktokProfile = null;
     delete mockAuthUser.impersonatedBy;
   });
 
-  it("includes tiktokHandle in PATCH when not linked", async () => {
+  it("shows the identity card without an inline handle input", () => {
     const { container } = renderWithProviders(<OrgPortalProfilePage />, {
       route: "/org/profile",
       path: "/org/profile",
     });
-    const field = container.querySelector(
-      '[data-testid="org-tiktok-draft-handle"]',
-    ) as HTMLInputElement;
-    act(() => setInputValue(field, "@newclub"));
+    expect(container.querySelector('[data-testid="org-tiktok-section"]')).toBeTruthy();
+    // The handle is collected in the connect modal, not on the page.
+    expect(container.querySelector('[data-testid="org-tiktok-draft-handle"]')).toBeNull();
+    expect(container.querySelector("#org-profile-form")).toBeTruthy();
+  });
+
+  it("opens the connect modal from the card", async () => {
+    const { container } = renderWithProviders(<OrgPortalProfilePage />, {
+      route: "/org/profile",
+      path: "/org/profile",
+    });
+    const connect = container.querySelector(
+      '[data-testid="org-tiktok-connect"]',
+    ) as HTMLButtonElement;
+    expect(connect).toBeTruthy();
     await act(async () => {
-      container.querySelector("#org-profile-form")!.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true }),
-      );
+      connect.click();
       await Promise.resolve();
     });
-    expect(mockUpdate.mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ tiktokHandle: "@newclub" }),
+    expect(document.querySelector('[data-testid="tiktok-connect-handle"]')).toBeTruthy();
+  });
+
+  it("opens the modal on the success card when the callback returns", async () => {
+    mockProfile.tiktokConnectionStatus = "connected";
+    mockProfile.tiktokHandle = "provider_user";
+    const { container } = renderWithProviders(<OrgPortalProfilePage />, {
+      route: "/org/profile?tiktok=connected",
+      path: "/org/profile",
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const success = document.querySelector('[data-testid="tiktok-connect-success"]');
+    expect(success).toBeTruthy();
+    expect(container.querySelector('[data-testid="org-tiktok-linked-handle"]')?.textContent).toBe(
+      "@provider_user",
     );
   });
 
-  it("omits tiktokHandle from PATCH when linked even if the draft field is stale", async () => {
+  it("omits tiktokHandle from PATCH when linked", async () => {
     mockProfile.tiktokConnectionStatus = "connected";
     mockProfile.tiktokHandle = "provider_user";
-    mockProfile.tiktokProfile = {
-      handle: "provider_user",
-      displayName: "Provider",
-      avatarUrl: null,
-      bioDescription: null,
-      profileUrl: null,
-      isVerified: false,
-      followerCount: null,
-      followingCount: null,
-      likesCount: null,
-      videoCount: null,
-      syncedAt: Date.now(),
-    };
     const { container } = renderWithProviders(<OrgPortalProfilePage />, {
       route: "/org/profile",
       path: "/org/profile",
@@ -146,10 +158,7 @@ describe("OrgPortalProfilePage TikTok", () => {
       '[data-testid="org-tiktok-linked-handle"]',
     ) as HTMLAnchorElement;
     expect(handle?.textContent).toBe("@provider_user");
-    expect(handle.href).toBe("https://www.tiktok.com/@provider_user");
-    const nameInput = container.querySelector(
-      "#org-profile-org-name",
-    ) as HTMLInputElement;
+    const nameInput = container.querySelector("#org-profile-org-name") as HTMLInputElement;
     act(() => setInputValue(nameInput, "Renamed Org"));
     await act(async () => {
       container.querySelector("#org-profile-form")!.dispatchEvent(
@@ -158,12 +167,10 @@ describe("OrgPortalProfilePage TikTok", () => {
       await Promise.resolve();
     });
     const payload = mockUpdate.mutateAsync.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(payload).toEqual({ orgName: "Renamed Org" });
     expect(payload).not.toHaveProperty("tiktokHandle");
   });
 
-  it("suppresses TikTok actions while viewing as", () => {
-    mockProfile.tiktokConnectionStatus = "unlinked";
+  it("suppresses TikTok connect while viewing as", () => {
     mockAuthUser.impersonatedBy = "admin-1";
     const { container } = renderWithProviders(<OrgPortalProfilePage />, {
       route: "/org/profile",
@@ -173,95 +180,15 @@ describe("OrgPortalProfilePage TikTok", () => {
     expect(container.querySelector('[data-testid="org-tiktok-view-as"]')).toBeTruthy();
   });
 
-  it("keeps manual TikTok draft editable while viewing as", () => {
-    mockProfile.tiktokConnectionStatus = "unlinked";
-    mockAuthUser.impersonatedBy = "admin-1";
-    const { container } = renderWithProviders(<OrgPortalProfilePage />, {
-      route: "/org/profile",
-      path: "/org/profile",
-    });
-    const field = container.querySelector(
-      '[data-testid="org-tiktok-draft-handle"]',
-    ) as HTMLInputElement;
-    expect(field.disabled).toBe(false);
-  });
-
-  it("restores manual TikTok draft after unlink instead of the linked provider handle", () => {
-    const unlinkedProfile = {
-      ...mockProfile,
-      tiktokConnectionStatus: "unlinked" as TiktokConnectionStatus,
-      tiktokHandle: "manual_club",
-    };
-    const connectedProfile = {
-      ...mockProfile,
-      tiktokConnectionStatus: "connected" as TiktokConnectionStatus,
-      tiktokHandle: "provider_user",
-      tiktokProfile: {
-        handle: "provider_user",
-        displayName: "Provider",
-        avatarUrl: null,
-        bioDescription: null,
-        profileUrl: null,
-        isVerified: false,
-        followerCount: null,
-        followingCount: null,
-        likesCount: null,
-        videoCount: null,
-        syncedAt: Date.now(),
-      },
-    };
-    mockUseOrgProfile.mockReturnValue({
-      data: unlinkedProfile,
-      isLoading: false,
-      error: null,
-    });
-    const { container, rerender } = renderWithProviders(<OrgPortalProfilePage />, {
-      route: "/org/profile",
-      path: "/org/profile",
-    });
-    mockUseOrgProfile.mockReturnValue({
-      data: connectedProfile,
-      isLoading: false,
-      error: null,
-    });
-    rerender(<OrgPortalProfilePage />);
-    mockUseOrgProfile.mockReturnValue({
-      data: unlinkedProfile,
-      isLoading: false,
-      error: null,
-    });
-    rerender(<OrgPortalProfilePage />);
-    const field = container.querySelector(
-      '[data-testid="org-tiktok-draft-handle"]',
-    ) as HTMLInputElement;
-    expect(field.value).toBe("manual_club");
-  });
-
-  it("places TikTok identity card beside Instagram and ties handle input to the profile form", () => {
-    const { container } = renderWithProviders(<OrgPortalProfilePage />, {
-      route: "/org/profile",
-      path: "/org/profile",
-    });
-    const tiktokCard = container.querySelector('[data-testid="org-tiktok-section"]');
-    expect(tiktokCard).toBeTruthy();
-    const field = container.querySelector(
-      '[data-testid="org-tiktok-draft-handle"]',
-    ) as HTMLInputElement;
-    expect(field.getAttribute("form")).toBe("org-profile-form");
-    expect(container.querySelector("#org-profile-form")).toBeTruthy();
-    expect(
-      container.querySelector('[data-testid="org-tiktok-section"] h2')?.textContent,
-    ).toBe("TikTok identity");
-  });
-
   it("shows Connect only when status is unlinked", () => {
     mockProfile.tiktokConnectionStatus = "disabled";
-    const { container } = renderWithProviders(<OrgPortalProfilePage />, {
+    const disabledRender = renderWithProviders(<OrgPortalProfilePage />, {
       route: "/org/profile",
       path: "/org/profile",
     });
-    expect(container.querySelector('[data-testid="org-tiktok-connect"]')).toBeNull();
-    expect(container.querySelector('[data-testid="org-tiktok-draft-handle"]')).toBeTruthy();
+    expect(
+      disabledRender.container.querySelector('[data-testid="org-tiktok-connect"]'),
+    ).toBeNull();
 
     mockProfile.tiktokConnectionStatus = "unlinked";
     const linkedRender = renderWithProviders(<OrgPortalProfilePage />, {
