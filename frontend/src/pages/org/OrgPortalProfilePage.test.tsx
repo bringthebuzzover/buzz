@@ -152,6 +152,25 @@ describe("OrgPortalProfilePage TikTok", () => {
     expect(document.querySelector('[data-testid="tiktok-connect-handle"]')).toBeTruthy();
   });
 
+  it("opens reconnect without a handle field and starts OAuth without a profile save", async () => {
+    mockProfile.tiktokConnectionStatus = "reconnect_required";
+    renderWithProviders(<OrgPortalProfilePage />, {
+      route: "/org/profile",
+    });
+    act(() => {
+      document.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-reconnect"]')!.click();
+    });
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector("input")).toBeNull();
+    expect(dialog.textContent).toContain("Reconnect your TikTok account to resume syncing videos.");
+    await act(async () => {
+      dialog.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
+    });
+    expect(mockUpdate.mutateAsync).not.toHaveBeenCalled();
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(window.location.href).toBe("https://www.tiktok.com/authorize");
+  });
+
   it("opens the modal on the success card when the callback returns", async () => {
     mockProfile.tiktokConnectionStatus = "connected";
     mockProfile.tiktokHandle = "provider_user";

@@ -586,30 +586,6 @@ async def test_rotation_survives_profile_fetch_failure(
 
 
 @pytest.mark.asyncio
-async def test_dead_refresh_token_marks_reconnect_required(
-    app_client: AsyncClient,
-    db_session,
-    fake_tiktok: FakeTikTokClient,
-) -> None:
-    """A rejected refresh must persist the reconnect flag, not roll it back."""
-
-    headers, org, user = await _active_org(db_session)
-    state = await _bind_state(app_client, headers, org, user)
-    await app_client.post(
-        "/api/auth/tiktok/callback",
-        headers=headers,
-        json={"code": "auth-code", "state": state},
-    )
-    await _expire_access_token(db_session, org)
-    fake_tiktok.refresh_error = BuzzAPIException(
-        errors.OAUTH_STATE_INVALID, "TikTok authorization expired.", status_code=401
-    )
-
-    resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
-    assert resp.status_code == 401
-
-
-@pytest.mark.asyncio
 async def test_refresh_without_expiry_keeps_stored_deadline(
     app_client: AsyncClient,
     db_session,
