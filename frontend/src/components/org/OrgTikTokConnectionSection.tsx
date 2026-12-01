@@ -1,21 +1,15 @@
 import { useState } from "react";
 import { BadgeCheck, Link2, RefreshCw, Unlink } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
-import {
-  useTikTokBindStart,
-  useTikTokDisconnect,
-  useTikTokRefreshProfile,
-} from "../../api/hooks/useTikTokHooks";
+import { useTikTokBindStart, useTikTokDisconnect } from "../../api/hooks/useTikTokHooks";
 import type { components } from "../../api/generated/schema";
 import { ApiError } from "../../api/errors";
 import { formatCompactCount } from "../admin/labels";
 import { ErrorBanner, Notice, TextField } from "../forms/controls";
 import { Card } from "../ui/Card";
-import { RemoteImage } from "../ui/RemoteImage";
 import { entityLinkClass, quietLinkClass } from "../ui/navItem";
 import { TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
-import { safeHttpUrl } from "../../utils/safeHttpUrl";
 import { tiktokProfileUrl } from "../../utils/tiktokProfileUrl";
 import {
   atTikTokHandle,
@@ -46,7 +40,6 @@ export default function OrgTikTokConnectionSection({
   const viewingAs = Boolean(user?.impersonatedBy);
   const bindStart = useTikTokBindStart();
   const disconnect = useTikTokDisconnect();
-  const refreshProfile = useTikTokRefreshProfile();
   const [actionError, setActionError] = useState<string | null>(null);
   const [localDisconnectNotice, setLocalDisconnectNotice] = useState(false);
 
@@ -54,15 +47,10 @@ export default function OrgTikTokConnectionSection({
   const showConnect = canTikTokConnect(status) && !viewingAs;
   const showReconnect = status === "reconnect_required" && !viewingAs;
   const showDisconnect = linked && !viewingAs;
-  const showRefresh = linked && status !== "reconnect_required" && !viewingAs;
-  const actionPending =
-    bindStart.isPending || disconnect.isPending || refreshProfile.isPending;
+  const actionPending = bindStart.isPending || disconnect.isPending;
 
   const profileUrl = linked ? tiktokProfileUrl(effectiveHandle) : null;
   const handleDisplay = atTikTokHandle(effectiveHandle);
-  const displayName = tiktokProfile?.displayName?.trim() || null;
-  const bio = tiktokProfile?.bioDescription?.trim() || null;
-  const avatarSrc = safeHttpUrl(tiktokProfile?.avatarUrl);
   const verified = Boolean(tiktokProfile?.isVerified);
 
   const onConnect = async () => {
@@ -96,24 +84,11 @@ export default function OrgTikTokConnectionSection({
     }
   };
 
-  const onRefresh = async () => {
-    setActionError(null);
-    try {
-      await refreshProfile.mutateAsync();
-    } catch (err) {
-      setActionError(
-        err instanceof ApiError
-          ? err.message
-          : "Could not refresh TikTok profile. Please try again.",
-      );
-    }
-  };
-
   return (
     <Card
       kind="panel"
       pad="card"
-      className="flex flex-col gap-5"
+      className="flex h-full flex-col gap-5"
       data-testid="org-tiktok-section"
     >
       <h2 className={TEXT.h3}>TikTok identity</h2>
@@ -128,55 +103,32 @@ export default function OrgTikTokConnectionSection({
 
       {linked ? (
         <div className="flex flex-col gap-5" data-testid="org-tiktok-linked-profile">
-          <div className="flex items-start gap-4">
-            <div className="shrink-0" data-testid="org-tiktok-avatar">
-              <RemoteImage
-                src={avatarSrc}
-                label={handleDisplay}
-                alt=""
-                className="h-14 w-14 rounded-full object-cover"
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs text-quiet">Handle</p>
-              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-primary">
-                {profileUrl ? (
-                  <a
-                    href={profileUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={cn("hover:underline", entityLinkClass)}
-                    data-testid="org-tiktok-linked-handle"
-                  >
-                    {handleDisplay}
-                  </a>
-                ) : (
-                  <span data-testid="org-tiktok-linked-handle">{handleDisplay}</span>
-                )}
-                {verified ? (
-                  <BadgeCheck
-                    size={16}
-                    className="shrink-0 text-accent"
-                    aria-label="Verified on TikTok"
-                    data-testid="org-tiktok-verified"
-                  />
-                ) : null}
-              </p>
-              {displayName ? (
-                <p className="mt-2 text-sm text-primary" data-testid="org-tiktok-display-name">
-                  {displayName}
-                </p>
+          <div>
+            <p className="text-xs text-quiet">Handle</p>
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-primary">
+              {profileUrl ? (
+                <a
+                  href={profileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn("hover:underline", entityLinkClass)}
+                  data-testid="org-tiktok-linked-handle"
+                >
+                  {handleDisplay}
+                </a>
+              ) : (
+                <span data-testid="org-tiktok-linked-handle">{handleDisplay}</span>
+              )}
+              {verified ? (
+                <BadgeCheck
+                  size={16}
+                  className="shrink-0 text-accent"
+                  aria-label="Verified on TikTok"
+                  data-testid="org-tiktok-verified"
+                />
               ) : null}
-            </div>
+            </p>
           </div>
-          {bio ? (
-            <div>
-              <p className="text-xs text-quiet">Bio</p>
-              <p className="mt-1 text-sm text-primary" data-testid="org-tiktok-bio">
-                {bio}
-              </p>
-            </div>
-          ) : null}
           <div
             className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-primary"
             data-testid="org-tiktok-stats"
@@ -188,10 +140,6 @@ export default function OrgTikTokConnectionSection({
             <span>
               <span className="text-quiet">Likes </span>
               {formatCompactCount(tiktokProfile?.likesCount)}
-            </span>
-            <span>
-              <span className="text-quiet">Videos </span>
-              {formatCompactCount(tiktokProfile?.videoCount)}
             </span>
           </div>
         </div>
@@ -231,20 +179,8 @@ export default function OrgTikTokConnectionSection({
 
       {actionError ? <ErrorBanner>{actionError}</ErrorBanner> : null}
 
-      {showConnect || showReconnect || showDisconnect || showRefresh ? (
-        <div className="flex flex-col items-start gap-2">
-          {showRefresh ? (
-            <button
-              type="button"
-              disabled={actionPending}
-              onClick={() => void onRefresh()}
-              className={cn(quietLinkClass, "self-start")}
-              data-testid="org-tiktok-refresh"
-            >
-              <RefreshCw size={14} aria-hidden />
-              {refreshProfile.isPending ? "Refreshing…" : "Refresh"}
-            </button>
-          ) : null}
+      {showConnect || showReconnect || showDisconnect ? (
+        <div className="mt-auto flex flex-col items-start gap-2">
           {showConnect ? (
             <button
               type="button"

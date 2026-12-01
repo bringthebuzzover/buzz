@@ -215,19 +215,7 @@ export default function OrgPortalProfilePage() {
       {header}
 
       <div className="flex flex-col gap-6">
-        <div className="grid items-start gap-6 md:grid-cols-2 lg:grid-cols-3">
-          <IgChangeRequestPanel
-            currentHandle={igHandle.replace(/^@/, "")}
-            connectEmail={data.eduEmail}
-          />
-          <OrgTikTokConnectionSection
-            status={data.tiktokConnectionStatus}
-            effectiveHandle={data.tiktokHandle}
-            tiktokProfile={data.tiktokProfile}
-            draftHandle={tiktokHandle}
-            onDraftHandleChange={setTiktokHandle}
-            profileFormId="org-profile-form"
-          />
+        <div className="grid items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
           <div className="md:col-span-2 lg:col-span-1">
             <EduEmailRotatePanel
               liveEmail={data.eduEmail}
@@ -235,7 +223,22 @@ export default function OrgPortalProfilePage() {
               onChanged={() => queryClient.invalidateQueries({ queryKey: ["org-profile"] })}
             />
           </div>
-        </div>
+          <div className="min-w-0">
+            <IgChangeRequestPanel
+              currentHandle={igHandle.replace(/^@/, "")}
+              connectEmail={data.eduEmail}
+            />
+          </div>
+          <div className="min-w-0">
+            <OrgTikTokConnectionSection
+              status={data.tiktokConnectionStatus}
+              effectiveHandle={data.tiktokHandle}
+              tiktokProfile={data.tiktokProfile}
+              draftHandle={tiktokHandle}
+              onDraftHandleChange={setTiktokHandle}
+              profileFormId="org-profile-form"
+            />
+          </div>        </div>
         <IgPreviousAccountBanner />
 
         <form

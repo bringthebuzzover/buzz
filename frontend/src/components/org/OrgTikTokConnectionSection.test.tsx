@@ -141,7 +141,7 @@ describe("OrgTikTokConnectionSection", () => {
     expect(link.textContent).toBe("@provider");
   });
 
-  it("shows verified badge, bio, and compact stats when linked", () => {
+  it("shows verified badge and compact stats when linked", () => {
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
         status="connected"
@@ -152,27 +152,31 @@ describe("OrgTikTokConnectionSection", () => {
       />,
     );
     expect(container.querySelector('[data-testid="org-tiktok-verified"]')).toBeTruthy();
-    expect(container.textContent).toContain("We bring the buzz.");
     expect(container.textContent).toContain("4.2K");
     expect(container.textContent).toContain("12.8K");
+    // The card is a compact identity summary: no avatar, name, or bio.
+    expect(container.querySelector('[data-testid="org-tiktok-avatar"]')).toBeNull();
+    expect(container.textContent).not.toContain("We bring the buzz.");
   });
 
-  it("falls back to initials when avatar URL is unsafe", () => {
+  it("omits avatar, display name, and bio for a compact card", () => {
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
         status="connected"
         effectiveHandle="provider"
-        tiktokProfile={{
-          ...linkedProfile,
-          avatarUrl: "javascript:alert(1)",
-        }}
+        tiktokProfile={linkedProfile}
         draftHandle=""
         onDraftHandleChange={() => {}}
       />,
     );
-    const avatar = container.querySelector('[data-testid="org-tiktok-avatar"]');
-    expect(avatar?.querySelector("img")).toBeNull();
-    expect(avatar?.textContent?.length).toBeGreaterThan(0);
+    expect(container.querySelector('[data-testid="org-tiktok-avatar"]')).toBeNull();
+    expect(container.querySelector('[data-testid="org-tiktok-display-name"]')).toBeNull();
+    expect(container.querySelector('[data-testid="org-tiktok-bio"]')).toBeNull();
+    // Handle, followers, likes, and disconnect are the only contents kept.
+    expect(container.querySelector('[data-testid="org-tiktok-linked-handle"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="org-tiktok-stats"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="org-tiktok-disconnect"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="org-tiktok-refresh"]')).toBeNull();
   });
 
   it("shows reconnect notice while still rendering linked snapshot", () => {
@@ -202,8 +206,7 @@ describe("OrgTikTokConnectionSection", () => {
     expect(container.querySelector('[data-testid="org-tiktok-verified"]')).toBeNull();
   });
 
-  it("fires profile refresh", async () => {
-    mockRefresh.mutateAsync.mockResolvedValue(linkedProfile);
+  it("does not offer a refresh action", () => {
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
         status="connected"
@@ -213,13 +216,7 @@ describe("OrgTikTokConnectionSection", () => {
         onDraftHandleChange={() => {}}
       />,
     );
-    await act(async () => {
-      (
-        container.querySelector('[data-testid="org-tiktok-refresh"]') as HTMLButtonElement
-      ).click();
-    });
-    await flushPromises();
-    expect(mockRefresh.mutateAsync).toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="org-tiktok-refresh"]')).toBeNull();
   });
 
   it("associates optional handle input with an external profile form", () => {
@@ -259,7 +256,7 @@ describe("OrgTikTokConnectionSection", () => {
     expect(container.textContent).toContain("Slow down.");
   });
 
-  it("blocks image load failure to initials", () => {
+  it("renders no image element at all now that the avatar is gone", () => {
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
         status="connected"
@@ -269,14 +266,6 @@ describe("OrgTikTokConnectionSection", () => {
         onDraftHandleChange={() => {}}
       />,
     );
-    const img = container.querySelector("[data-testid='org-tiktok-avatar'] img");
-    if (img) {
-      act(() => {
-        img.dispatchEvent(new Event("error", { bubbles: true }));
-      });
-    }
-    expect(
-      container.querySelector("[data-testid='org-tiktok-avatar'] img"),
-    ).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
   });
 });
