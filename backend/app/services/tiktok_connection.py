@@ -141,9 +141,10 @@ def _apply_token_bundle(row: OrgTiktokConnection, bundle: TiktokTokenBundle) -> 
     if bundle.refresh_token:
         row.refresh_token = encrypt_token(bundle.refresh_token)
     row.access_token_expires_at = expiry_from_now(bundle.expires_in)
-    row.refresh_token_expires_at = (
-        expiry_from_now(bundle.refresh_expires_in) if bundle.refresh_expires_in else None
-    )
+    # A refresh response may omit ``refresh_expires_in``; keep the stored
+    # deadline instead of erasing it, which would force a false reconnect.
+    if bundle.refresh_expires_in:
+        row.refresh_token_expires_at = expiry_from_now(bundle.refresh_expires_in)
     row.reconnect_required = False
 
 
@@ -165,10 +166,23 @@ def _apply_profile_snapshot(row: OrgTiktokConnection, profile: TiktokProfile) ->
 async def _obtain_access_token(
     row: OrgTiktokConnection,
     tt: TikTokClient,
-) -> str:
+    db: AsyncSession,
+) -> tuple[str, TiktokTokenBundle | None]:
+    """Return a usable access token, refreshing and persisting rotation.
+
+    ``reconnect_required`` is committed before the error is raised: the request
+    session rolls back on exceptions, so an uncommitted flag would vanish and
+    the org would keep seeing a connected card backed by a dead token.
+    """
+
     access = _decrypt_access_quiet(row)
     if access and access_token_still_valid(row):
-        return access
+        return access, None
+
+    async def _expire() -> None:
+        row.reconnect_required = True
+        await db.commit()
+
     refresh_plain: str | None = None
     if row.refresh_token:
         try:
@@ -176,23 +190,40 @@ async def _obtain_access_token(
         except TokenDecryptionError:
             refresh_plain = None
     if not refresh_plain or not refresh_token_still_valid(row):
-        row.reconnect_required = True
+        await _expire()
         raise BuzzAPIException(
             errors.OAUTH_STATE_INVALID,
             "TikTok authorization expired; reconnect TikTok.",
             status_code=401,
         )
-    bundle = await tt.refresh_access_token(refresh_plain)
+    try:
+        bundle = await tt.refresh_access_token(refresh_plain)
+    except BuzzAPIException:
+        # The provider rejected the stored refresh token: it is dead, so the
+        # org must reconnect. Persist that before the request rolls back.
+        await _expire()
+        raise
     if bundle.open_id != row.open_id:
-        row.reconnect_required = True
+        await _expire()
         raise BuzzAPIException(
             errors.OAUTH_STATE_INVALID,
             "TikTok authorization expired; reconnect TikTok.",
             status_code=401,
         )
-    _apply_token_bundle(row, bundle)
-    access = bundle.access_token
-    return access
+    return bundle.access_token, bundle
+
+
+async def _revoke_quiet(tt: TikTokClient, access_token: str) -> None:
+    """Best-effort revoke for a grant BUZZ is about to discard.
+
+    TikTok already issued tokens for this code, so failing the bind without
+    revoking would leave a live grant the user cannot see in BUZZ.
+    """
+
+    try:
+        await tt.revoke(access_token)
+    except Exception:  # noqa: BLE001 — provider best-effort; the bind still fails
+        pass
 
 
 async def tiktok_bind_start(db: AsyncSession, user: User) -> str:
@@ -280,6 +311,7 @@ async def tiktok_callback(
 
     bundle = await tt.exchange_code(code)
     if existing is not None and existing.open_id != bundle.open_id:
+        await _revoke_quiet(tt, bundle.access_token)
         raise BuzzAPIException(
             errors.VALIDATION_ERROR,
             "Reconnect TikTok with the same account that was linked before.",
@@ -293,6 +325,7 @@ async def tiktok_callback(
         )
     )
     if taken is not None:
+        await _revoke_quiet(tt, bundle.access_token)
         raise BuzzAPIException(
             errors.VALIDATION_ERROR,
             "That TikTok account is already linked to another organization.",
@@ -380,8 +413,17 @@ async def tiktok_refresh_profile(
             status_code=401,
         )
 
-    access = await _obtain_access_token(row, tt)
-    profile = await tt.fetch_profile(access, row.open_id)
+    access, refreshed = await _obtain_access_token(row, tt, db)
+    if refreshed is not None:
+        _apply_token_bundle(row, refreshed)
+    try:
+        profile = await tt.fetch_profile(access, row.open_id)
+    except Exception:
+        # TikTok rotated the refresh token before this call. The request
+        # session rolls back on the error, so persist the rotation now or the
+        # stored token would be the one TikTok already invalidated.
+        await db.commit()
+        raise
     _apply_profile_snapshot(row, profile)
     await db.flush()
     wire = project_tiktok_profile(row)

@@ -277,8 +277,13 @@ async def tiktok_callback_route(
         )
     except BuzzAPIException as exc:
         body = api_error_response(code=exc.code, message=exc.message, details=exc.details)
-        return JSONResponse(status_code=exc.status_code, content=body.model_dump())
+        failure = JSONResponse(status_code=exc.status_code, content=body.model_dump())
+        # Drop the one-time state cookie even on failure; the digest already
+        # blocks replay, and leaving it set only confuses the next attempt.
+        _clear_tiktok_state_cookie(failure)
+        return failure
 
+    _clear_tiktok_state_cookie(response)
     return api_response(data=OkResponse(ok=True))
 
 

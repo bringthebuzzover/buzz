@@ -119,9 +119,11 @@ export default function OrgTikTokConnectionSection({
       <h2 className={TEXT.h3}>TikTok identity</h2>
 
       {status === "reconnect_required" ? (
-        <Notice tone="accent" data-testid="org-tiktok-reconnect-notice">
-          TikTok authorization expired. Reconnect to keep campaign features working.
-        </Notice>
+        <div data-testid="org-tiktok-reconnect-notice">
+          <Notice tone="accent">
+            TikTok authorization expired. Reconnect to keep campaign features working.
+          </Notice>
+        </div>
       ) : null}
 
       {linked ? (

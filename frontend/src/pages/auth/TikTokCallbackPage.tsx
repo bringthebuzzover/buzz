@@ -151,7 +151,9 @@ export default function TikTokCallbackPage() {
           "Could not connect TikTok. Try again from your profile.",
         );
         const bodyText =
-          err instanceof ApiError && err.code === "OAUTH_STATE_INVALID"
+          err instanceof ApiError &&
+          err.code === "OAUTH_STATE_INVALID" &&
+          /oauth state/i.test(err.message)
             ? "This TikTok link expired. Start connect again from your profile — stay in this browser window."
             : (mapped.banner ??
               "Could not connect TikTok. Try again from your profile.");
