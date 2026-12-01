@@ -3,10 +3,10 @@
  * chart library.
  *
  * Pen panel: range toggle in the header, dotted paper-09 grid, engagement as a
- * yellow line over a dotted yellow area, reach as a pink line, and a hover
- * tooltip carrying both values. Engagement reads off the left axis and reach off
- * the right one, because reach runs several times higher and a shared axis would
- * flatten the engagement line into the baseline.
+ * yellow line and reach as a pink line, each with a dotted fill beneath it, and
+ * a hover tooltip carrying both values. Engagement reads off the left axis and
+ * reach off the right one, because the reach total runs several times larger and
+ * a shared axis would flatten the engagement line into the baseline.
  *
  * Both series are cumulative (the API sums to each bucket's end), so the curve
  * rises and the last point matches the KPI tiles above it.
@@ -87,6 +87,9 @@ function niceMax(maxValue: number): number {
 }
 
 function yFor(value: number, max: number): number {
+  // SVG y grows downward, so a larger metric lands at a smaller y and is drawn
+  // higher on the screen. Comparing two results of this function compares
+  // screen position, not the metrics.
   return PADDING.top + (1 - value / max) * INNER_HEIGHT;
 }
 
@@ -99,13 +102,21 @@ type Dot = { x: number; y: number; opacity: number; color: string };
 /**
  * The dotted fill, ported from the Pulse Black kit's `makeExclusiveDots`.
  *
- * Dots are emitted as real circles rather than an SVG `<pattern>` because the
- * kit colours *bands*: below both lines the dots take the lower series' colour,
- * and between the two lines they take the other one. A single repeating tile
- * cannot change colour at a curve.
+ * `engagementYs` and `reachYs` are SVG y coordinates from `yFor`, not the
+ * metric values. SVG y grows downward, so the smaller coordinate is the line
+ * drawn higher on the screen. Each series is scaled to its own axis, so the
+ * smaller metric can be the higher line: `engagementY < reachY` says where the
+ * line sits, not which number is bigger.
  *
- * Opacity fades from the line down to the baseline, so the fill reads as light
- * coming off each series instead of a flat block.
+ * Each column is split so the two fills never paint the same dot:
+ *   - between the lines, from the higher line down to the lower one: the colour
+ *     of the line drawn higher
+ *   - from the lower line down to the baseline: the colour of the line drawn
+ *     lower
+ * A repeating tile cannot do this, because the split moves with the curves.
+ *
+ * Opacity fades from the higher line down to the baseline, so the fill reads as
+ * light coming off each series instead of a flat block.
  */
 function makeExclusiveDots(xs: number[], engagementYs: number[], reachYs: number[]): Dot[] {
   const dots: Dot[] = [];
@@ -123,19 +134,27 @@ function makeExclusiveDots(xs: number[], engagementYs: number[], reachYs: number
   };
 
   for (let x = PADDING.left; x <= WIDTH - PADDING.right; x += DOT_STEP) {
-    const e = at(engagementYs, x);
-    const r = at(reachYs, x);
-    const top = Math.min(e, r);
-    const bottom = Math.max(e, r);
+    const engagementY = at(engagementYs, x);
+    const reachY = at(reachYs, x);
+    // Smaller y is higher on the screen. `top`/`bottom` would read as metric
+    // rank, which is the opposite of what these are.
+    const higherLine = Math.min(engagementY, reachY);
+    const lowerLine = Math.max(engagementY, reachY);
+    const engagementDrawnHigher = engagementY < reachY;
+    const baseline = PADDING.top + INNER_HEIGHT;
 
-    for (let y = PADDING.top + INNER_HEIGHT; y >= top; y -= DOT_STEP) {
-      // Mirrors the kit's ternary verbatim: `y < bottom` is the band between
-      // the two lines, which takes the upper series' colour; below both lines
-      // takes the lower series'.
-      const color = y < bottom
-        ? (e < r ? pulse.yellow : pulse.pink)
-        : (e < r ? pulse.pink : pulse.yellow);
-      const falloff = Math.max(0, 1 - (y - top) / Math.max(1, PADDING.top + INNER_HEIGHT - top));
+    for (let y = baseline; y >= higherLine; y -= DOT_STEP) {
+      // Above the lower line is the gap under the higher line: that line's
+      // colour. At and below the lower line, only that line still has fill.
+      const betweenTheLines = y < lowerLine;
+      const color = betweenTheLines
+        ? engagementDrawnHigher
+          ? pulse.yellow
+          : pulse.pink
+        : engagementDrawnHigher
+          ? pulse.pink
+          : pulse.yellow;
+      const falloff = Math.max(0, 1 - (y - higherLine) / Math.max(1, baseline - higherLine));
       dots.push({
         x,
         y,
@@ -175,9 +194,6 @@ export default function EngagementOverTimeChart({
     const engagementYs = points.map((p) => yFor(p.engagement, engagementMax));
     const reachYs = points.map((p) => yFor(reachOf(p), reachMax));
     const engagementLine = buildPath(xs, engagementYs);
-    // Dotted fill under both lines, matching the Pulse Black kit: where one
-    // series sits above the other, the band between them takes the lower
-    // series' colour, so neither line covers the other's fill.
     const dots = makeExclusiveDots(xs, engagementYs, reachYs);
     // A span that crosses a calendar year can't be labelled "Dec 27 → Nov 27"
     // without reading backwards, so those labels carry the year.
