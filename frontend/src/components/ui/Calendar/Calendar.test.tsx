@@ -24,6 +24,19 @@ const click = (el: Element | null) => {
   });
 };
 
+/**
+ * Freeze the clock to the month these tests pick dates in.
+ *
+ * `DateRangePicker` opens on the current month and these tests click specific
+ * days, so without a frozen clock they pass only while "today" happens to sit
+ * in that month — they broke the moment UTC rolled into December 2026.
+ */
+const freezeToNovember2026 = () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date("2026-11-20T12:00:00"));
+  return () => jest.useRealTimers();
+};
+
 const openTrigger = (container: HTMLElement) =>
   container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
 
@@ -187,9 +200,10 @@ describe("<DateRangePicker />", () => {
   });
 
   it("builds a range across two clicks and applies it", () => {
+    const restore = freezeToNovember2026();
     const onChange = jest.fn();
     const view = mount(
-      <DateRangePicker id="test-range" label="Window" onChange={onChange} />,
+      <DateRangePicker label="Window" onChange={onChange} />,
     );
     click(openTrigger(view.container));
 
@@ -204,6 +218,7 @@ describe("<DateRangePicker />", () => {
       start: "2026-11-19T09:00",
       end: "2026-11-30T23:45",
     });
+    restore();
   });
 
   it("swaps endpoints when the second click precedes the first", () => {
@@ -234,6 +249,7 @@ describe("<DateRangePicker />", () => {
   });
 
   it("blocks apply when a same-day close precedes the open", () => {
+    const restore = freezeToNovember2026();
     const onChange = jest.fn();
     const view = mount(<DateRangePicker onChange={onChange} />);
     click(openTrigger(view.container));
@@ -254,5 +270,6 @@ describe("<DateRangePicker />", () => {
     expect(panel().textContent).toContain(
       "Closing time must not precede opening time.",
     );
+    restore();
   });
 });

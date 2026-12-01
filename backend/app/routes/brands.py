@@ -33,6 +33,7 @@ from app.schemas.brands import (
     BrandIgChangeRequestState,
     BrandProfilePatch,
     BrandProfileResponse,
+    BrandTopRegion,
     EngagementSeriesPoint,
     SeatDecisionRequest,
 )
@@ -52,6 +53,7 @@ from app.services.brands import (
     build_brand_drop_list_item,
     compute_brand_aggregate,
     compute_engagement_series,
+    compute_top_regions,
     resolve_brand_drop,
     update_brand_drop_creative,
 )
@@ -313,6 +315,22 @@ async def get_brand_aggregate(
     brand = await _require_brand(db, user)
     agg = await compute_brand_aggregate(db, brand)
     return api_response(data=BrandAggregateResponse(**agg))
+
+
+@router.get("/me/top-regions", response_model=DataResponse[list[BrandTopRegion]])
+async def get_top_regions(
+    user: CurrentBrand,
+    db: AsyncSession = Depends(get_db),
+) -> APIResponse:
+    """Reach and engagement by BEA region, across every drop in the report.
+
+    Returns every bucket with both metrics so the client can switch the ranking
+    without a round trip; the list is at most nine rows.
+    """
+
+    brand = await _require_brand(db, user)
+    regions = await compute_top_regions(db, brand)
+    return api_response(data=[BrandTopRegion(**row) for row in regions])
 
 
 @router.get("/me/engagement-series", response_model=DataResponse[list[EngagementSeriesPoint]])

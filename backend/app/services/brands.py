@@ -43,6 +43,7 @@ from app.services.lifecycle import (
     seat_progress,
 )
 from app.services.shipments import shipments_by_application_ids
+from app.services.us_regions import BEA_REGIONS, region_for_state
 
 logger = logging.getLogger(__name__)
 
@@ -415,6 +416,72 @@ async def compute_brand_aggregate(db: AsyncSession, brand: Brand) -> dict[str, i
     }
 
 
+# --- Top regions -------------------------------------------------------------
+
+
+async def compute_top_regions(db: AsyncSession, brand: Brand) -> list[dict[str, Any]]:
+    """Reported reach/engagement grouped by the participating org's BEA region.
+
+    Uses the same in-report drops and seat filter as the KPI tiles, so the sum of
+    ``reach`` here equals ``total_reach``.
+
+    Returns all eight BEA regions every time, zero rows included: a brand reads
+    the empty ones as "no campuses here yet", so dropping them would make the
+    panel silently change length as campaigns ship. The unmapped bucket is
+    appended only when it has activity.
+    """
+
+    drop_ids = list(await db.scalars(select(Drop.id).where(Drop.brand_id == brand.id, *_IN_REPORT)))
+
+    rows: Sequence[Any] = []
+    if drop_ids:
+        rows = (
+            await db.execute(
+                select(
+                    Organization.state,
+                    Organization.shipping_state,
+                    func.coalesce(func.sum(SocialPost.reach), 0),
+                    func.coalesce(func.sum(SocialPost.likes + SocialPost.comments), 0),
+                    func.count(func.distinct(SocialPost.id)),
+                )
+                .select_from(SocialPost)
+                .join(PostCampaignLink, PostCampaignLink.post_id == SocialPost.id)
+                .join(DropApplication, DropApplication.id == PostCampaignLink.application_id)
+                .join(Organization, Organization.id == DropApplication.org_id)
+                .where(DropApplication.drop_id.in_(drop_ids), seat_in_report())
+                .group_by(Organization.state, Organization.shipping_state)
+            )
+        ).all()
+
+    # Roll states up to their BEA region. Grouping in SQL by state first keeps
+    # the query simple; the mapping is a dict lookup that no index helps.
+    by_region: dict[str | None, dict[str, Any]] = {}
+    for state, shipping_state, reach, engagement, post_count in rows:
+        region = region_for_state(shipping_state) or region_for_state(state)
+        bucket = by_region.setdefault(
+            region,
+            {"region": region, "reach": 0, "engagement": 0, "post_count": 0},
+        )
+        bucket["reach"] += int(reach)
+        bucket["engagement"] += int(engagement)
+        bucket["post_count"] += int(post_count)
+
+    # Every BEA region is present, in the canonical order, so the panel keeps a
+    # fixed length as campaigns come and go.
+    ordered = [
+        by_region.get(region) or {"region": region, "reach": 0, "engagement": 0, "post_count": 0}
+        for region in BEA_REGIONS
+    ]
+
+    # The unmapped bucket is not a place, so it only appears when it has
+    # activity; an all-zero "Unknown" row would read as a bug.
+    unknown = by_region.get(None)
+    if unknown is not None and (unknown["post_count"] or unknown["reach"] or unknown["engagement"]):
+        ordered.append(unknown)
+
+    return ordered
+
+
 # --- Engagement time series (port of computeEngagementTimeSeries) -------------
 
 
@@ -425,11 +492,15 @@ async def compute_engagement_series(
     bucket_count: int = 12,
     window_days: int = 14,
 ) -> list[dict[str, int]]:
-    """Cumulative likes+comments over time, bucketed by ``posted_at``.
+    """Cumulative likes+comments and reach over time, bucketed by ``posted_at``.
 
     Uses post time (not ``metrics_updated_at``) so a metric sync does not cliff
     all engagement into the last bucket. Includes linked posts that have
     likes/comments even when insights are partial.
+
+    Both series are cumulative, so the last bucket matches the aggregate
+    ``total_engagement`` / ``total_reach``. ``reach`` counts posts whose insights
+    have not landed yet as 0 rather than dropping the point.
     """
 
     window_ms = window_days * 24 * 60 * 60 * 1000
@@ -467,6 +538,7 @@ async def compute_engagement_series(
     series: list[dict[str, int]] = []
     cursor = 0
     cumulative = 0
+    cumulative_reach = 0
 
     for i in range(bucket_count):
         bucket_end = start + timedelta(milliseconds=(i + 1) * step)
@@ -476,11 +548,13 @@ async def compute_engagement_series(
             if ts > bucket_end:
                 break
             cumulative += (p.likes or 0) + (p.comments or 0)
+            cumulative_reach += p.reach or 0
             cursor += 1
         series.append(
             {
                 "timestamp": int(bucket_end.timestamp() * 1000),
                 "engagement": cumulative,
+                "reach": cumulative_reach,
             }
         )
 
