@@ -165,7 +165,7 @@ export default function DropFeedCard({
           <p className="text-xs font-medium uppercase tracking-[0.05em] text-white/75 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
             {drop.brandName}
           </p>
-          <h3 className={cn(TEXT.h2, "mt-2 line-clamp-3 leading-none text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]")}>
+          <h3 className={cn(TEXT.h2, "mt-2 line-clamp-3 leading-none pb-[0.22em] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]")}>
             {drop.title}
           </h3>
         </div>

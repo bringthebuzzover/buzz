@@ -65,7 +65,7 @@ class DropApplication(Base):
     added_by: Mapped[str] = mapped_column(
         sa.String(16), nullable=False, server_default="apply", default="apply"
     )
-    # The org has the product ("I got it", or BUZZ). A fact, never a gate.
+    # The org has the product ("I received the package", or BUZZ). A fact, never a gate.
     delivered_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
     # Why the seat ended (withdrew or removed). BUZZ-only.
     end_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)

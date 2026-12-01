@@ -175,7 +175,8 @@ async def notify_shipped(
             subject=f"Your {drop.title} package shipped",
             paragraphs=[
                 f"The package for {org_name} is on the way. Tracking: {tracking}.",
-                'Once it arrives, tap "I got it" on the campaign, then post and link your posts.',
+                'Once it arrives, tap "I received the package" on the campaign, '
+                "then post and link your posts.",
             ],
             url=shipment.get("track_url") or _campaign_url(application),
             button="Track package" if shipment.get("track_url") else "Open campaign",

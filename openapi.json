@@ -17739,7 +17739,7 @@
     },
     "/api/campaigns/{application_id}/delivered": {
       "put": {
-        "description": "Org says \"I got it\": it has the product (a fact, never a gate).",
+        "description": "Org says \"I received the package\": it has the product (a fact, never a gate).",
         "operationId": "set_campaign_delivered_api_campaigns__application_id__delivered_put",
         "parameters": [
           {

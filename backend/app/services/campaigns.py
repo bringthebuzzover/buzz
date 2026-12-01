@@ -262,7 +262,7 @@ async def withdraw_my_campaign(
 async def set_my_campaign_delivered(
     db: AsyncSession, org_user: User, application_id: uuid.UUID, delivered: bool
 ) -> None:
-    """The org confirms it has the product ("I got it")."""
+    """The org confirms it has the product ("I received the package")."""
 
     application = await resolve_owned_application(
         db, org_user, application_id, require_accepted=True
