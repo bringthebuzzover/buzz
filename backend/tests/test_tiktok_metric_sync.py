@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-from app.jobs.tiktok_metric_sync import sync_tiktok_metrics
+from app.jobs.tiktok_metric_sync import _MAX_PAGES, sync_tiktok_metrics
 from app.models.enums import Platform
 from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.social_post import SocialPost
@@ -472,6 +472,25 @@ async def test_video_scan_stops_when_a_page_is_outside_the_window(
 
     assert fake_tiktok.list_videos_calls == 1
     assert stats["tiktok_posts_discovered"] == 0
+    assert stats["tiktok_truncated"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra_pages", [0, 1])
+async def test_video_scan_reports_truncation_only_with_more_pages(
+    db_session, fake_tiktok: FakeTikTokClient, extra_pages: int
+) -> None:
+    await _connected_org(db_session)
+    fake_tiktok.video_pages = [
+        [_video(f"video-{index}")] for index in range(_MAX_PAGES + extra_pages)
+    ]
+
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    assert fake_tiktok.list_videos_calls == _MAX_PAGES
+    assert stats["tiktok_posts_discovered"] == _MAX_PAGES
+    assert stats["tiktok_truncated"] == extra_pages
+    assert stats["tiktok_failures"] == 0
 
 
 @pytest.mark.asyncio
