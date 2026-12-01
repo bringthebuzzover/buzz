@@ -54,7 +54,7 @@ export default function OrgTikTokConnectionSection({
   const showConnect = canTikTokConnect(status) && !viewingAs;
   const showReconnect = status === "reconnect_required" && !viewingAs;
   const showDisconnect = linked && !viewingAs;
-  const showRefresh = linked && !viewingAs;
+  const showRefresh = linked && status !== "reconnect_required" && !viewingAs;
   const actionPending =
     bindStart.isPending || disconnect.isPending || refreshProfile.isPending;
 
@@ -223,8 +223,8 @@ export default function OrgTikTokConnectionSection({
         <div data-testid="org-tiktok-finish-in-app">
           <Notice tone="accent">
             BUZZ stopped using your TikTok account. To finish disconnecting,
-            open TikTok → Settings → Security → Apps and websites, find BUZZ,
-            and revoke access.
+            open TikTok → Settings and privacy → Security and permissions →
+            Apps and services permissions, find BUZZ, and remove access.
           </Notice>
         </div>
       ) : null}

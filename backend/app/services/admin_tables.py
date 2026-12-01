@@ -97,7 +97,7 @@ TABLES: dict[str, TableSpec] = {
     ),
     "organizations": TableSpec(
         Organization,
-        hidden=frozenset(),
+        hidden=frozenset({"tiktok_oauth_pending_digest"}),
         patchable=frozenset(
             {
                 "org_name",

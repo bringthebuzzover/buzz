@@ -53,8 +53,9 @@ def tiktok_connection_status(connection: OrgTiktokConnection | None) -> TiktokCo
         if tiktok_configured():
             return TiktokConnectionStatus.UNLINKED
         return TiktokConnectionStatus.DISABLED
-    if not tiktok_configured():
-        return TiktokConnectionStatus.CONNECTED
+    # A stored connection is judged by its tokens even when credentials are
+    # missing: reporting "connected" for a dead grant would offer actions that
+    # cannot work.
     if connection_needs_reconnect(connection):
         return TiktokConnectionStatus.RECONNECT_REQUIRED
     return TiktokConnectionStatus.CONNECTED

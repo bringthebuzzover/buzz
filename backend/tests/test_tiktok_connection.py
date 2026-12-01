@@ -741,3 +741,30 @@ async def test_transient_refresh_error_does_not_force_reconnect(
     row = await db_session.get(OrgTiktokConnection, org.id)
     await db_session.refresh(row)
     assert row.reconnect_required is False
+
+
+@pytest.mark.asyncio
+async def test_unconfigured_with_expired_grant_reports_reconnect(
+    app_client: AsyncClient,
+    db_session,
+) -> None:
+    """A dead stored grant must not read as connected just because keys are gone."""
+
+    user = await persist(db_session, make_user())
+    org = await make_org(db_session, user, org_name="Stale TikTok Org")
+    await db_session.flush()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="stale-open-id",
+            access_token=encrypt_token("stale-access"),
+            access_token_expires_at=utcnow() - timedelta(hours=1),
+        )
+    )
+    await db_session.flush()
+
+    resp = await app_client.get(
+        "/api/orgs/me", headers={"Authorization": f"Bearer {mint_access_token(user)}"}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["data"]["tiktokConnectionStatus"] == "reconnect_required"
