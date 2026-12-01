@@ -310,7 +310,7 @@ export const useWithdrawCampaign = (applicationId: string, dropId?: string) =>
     dropId,
   );
 
-/** "I got it" (or undo): the org confirms its package arrived. */
+/** "I received the package" (or undo): the org confirms its package arrived. */
 export const useSetCampaignDelivered = (applicationId: string) =>
   useSeatMutation<boolean>(applicationId, (delivered) =>
     apiFetch(`/api/campaigns/${applicationId}/delivered`, {

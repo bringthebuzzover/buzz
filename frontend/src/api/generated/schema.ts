@@ -1946,7 +1946,7 @@ export interface paths {
         get?: never;
         /**
          * Set Campaign Delivered
-         * @description Org says "I got it": it has the product (a fact, never a gate).
+         * @description Org says "I received the package": it has the product (a fact, never a gate).
          */
         put: operations["set_campaign_delivered_api_campaigns__application_id__delivered_put"];
         post?: never;
