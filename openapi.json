@@ -11356,6 +11356,10 @@
             "title": "Metricsstale",
             "type": "boolean"
           },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
           "postId": {
             "format": "uuid",
             "title": "Postid",
@@ -11396,6 +11400,7 @@
           "postedAt",
           "likes",
           "comments",
+          "platform",
           "matchReason",
           "matchEvidence"
         ],

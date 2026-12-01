@@ -168,6 +168,8 @@ async def test_suggestion_from_swapped_account_is_stale(db_session) -> None:
     out = await list_suggestions(db_session, user, application.id)
     assert len(out) == 1
     assert out[0].metrics_stale is True
+    # The row is labelled by platform, so the response must carry it.
+    assert out[0].platform == Platform.TIKTOK.value
 
 
 @pytest.mark.asyncio

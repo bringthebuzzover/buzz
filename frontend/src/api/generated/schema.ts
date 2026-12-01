@@ -6247,6 +6247,8 @@ export interface components {
              * @default false
              */
             metricsStale: boolean;
+            /** Platform */
+            platform: string;
             /**
              * Postid
              * Format: uuid

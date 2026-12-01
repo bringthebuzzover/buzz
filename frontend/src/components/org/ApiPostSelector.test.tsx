@@ -4,7 +4,6 @@
 import { renderToString } from "react-dom/server";
 import ApiPostSelector from "./ApiPostSelector";
 import type { PostItem } from "../../api/hooks/useOrgHooks";
-import { INSIGHT_MISSING } from "../posts/insightMetrics";
 
 const APPLICATION_ID = "app-1";
 
@@ -59,10 +58,10 @@ jest.mock("../../api/hooks/useOrgHooks", () => ({
 
 
 describe("ApiPostSelector insights", () => {
-  it("shows reel insights on the linked post and an em dash when a metric is missing", () => {
+  it("shows Views, Shares and Reach on the linked post", () => {
     mockPosts.mockReturnValue({
       isLoading: false,
-      data: [post({ views: null })],
+      data: [post({})],
     });
     const view = renderToString(
       <ApiPostSelector applicationId={APPLICATION_ID} readOnly />,
@@ -70,16 +69,15 @@ describe("ApiPostSelector insights", () => {
     expect(view).toContain("Linked posts");
     expect(view).toContain("820 likes");
     expect(view).toContain("53 comments");
+    expect(view).toContain("Views");
+    expect(view).toContain("12,400");
+    expect(view).toContain("Shares");
     expect(view).toContain("Reach");
     expect(view).toContain("4,100");
-    expect(view).toContain("Saves");
-    expect(view).toContain("Avg watch time");
-    expect(view).toContain("1.2s");
-    expect(view).toContain("Total watch time");
-    expect(view).toContain("2m 5s");
-    expect(view).toContain("Skip rate");
-    expect(view).toContain("18%");
-    expect(view).toContain(INSIGHT_MISSING);
+    // Insights we no longer render, even when the post has them stored.
+    expect(view).not.toContain("Saves");
+    expect(view).not.toContain("Avg watch time");
+    expect(view).not.toContain("Skip rate");
     expect(view).not.toContain("Profile visits");
     expect(view).not.toContain("undefined");
     expect(view).not.toContain("NaN");

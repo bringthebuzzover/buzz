@@ -126,9 +126,12 @@ describe("ApiDropOrgTable", () => {
     expect(view).toContain("900");
     // Metrics Graph never stored are omitted, not rendered as dashes.
     expect(view).not.toContain(INSIGHT_MISSING);
-    expect(view).toContain("Saves");
     expect(view).toContain("Shares");
-    expect(view).toContain("Profile visits");
+    // This fixture stores no views, so the tile is dropped, not dashed.
+    expect(view).not.toContain("Views");
+    // Insights we no longer show, even when the post stores them.
+    expect(view).not.toContain("Saves");
+    expect(view).not.toContain("Profile visits");
     expect(view).not.toContain("Avg watch time");
     expect(view).not.toContain("undefined");
     expect(view).not.toContain("NaN");
@@ -172,42 +175,5 @@ describe("ApiDropOrgTable", () => {
       />,
     );
     expect(view).toContain("Final figures (account no longer connected)");
-  });
-
-  it("renders a reel skip rate as a percentage and never above 100%", () => {
-    const view = renderToString(
-      <ApiDropOrgTable
-        applicants={[
-          {
-            ...erased,
-            accountErased: false,
-            orgName: "Epsilon Nu Tau",
-            posts: [
-              {
-                ...linkedPost,
-                caption: "Purpose philanthropy",
-                mediaType: "VIDEO",
-                mediaProductType: "REELS",
-                reelsSkipRate: 62.8,
-                igReelsAvgWatchTime: 9600,
-                igReelsVideoViewTotalTime: 11880000,
-              },
-              {
-                ...linkedPost,
-                id: "post-2",
-                caption: "Impossible stored rate",
-                mediaType: "VIDEO",
-                mediaProductType: "REELS",
-                reelsSkipRate: 6280,
-              },
-            ],
-          },
-        ]}
-      />,
-    );
-    expect(view).toContain("Skip rate");
-    expect(view).toContain("62.8%");
-    expect(view).toContain("100%");
-    expect(view).not.toContain("6280%");
   });
 });
