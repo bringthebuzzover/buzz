@@ -15,12 +15,10 @@ import { useId, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { EngagementTimeSeriesPoint } from "../../types/metrics";
 import { pulse } from "../../theme/palette";
-import { TEXT } from "../../theme/tokens";
 import { Card, CardHeader } from "../ui/Card";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { StatePanel } from "../ui/StatePanel";
 import type { EngagementRange } from "./engagementRanges";
-import { ENGAGEMENT_RANGES } from "./engagementRanges";
 
 type EngagementOverTimeChartProps = {
   points: readonly EngagementTimeSeriesPoint[];
@@ -394,11 +392,6 @@ export default function EngagementOverTimeChart({
           ))}
         </tbody>
       </table>
-
-      <p className={`mt-4 ${TEXT.meta}`}>
-        Showing the {ENGAGEMENT_RANGES[range].label.toLowerCase()} view: the last{" "}
-        {ENGAGEMENT_RANGES[range].days} days of activity.
-      </p>
     </Card>
   );
 }
