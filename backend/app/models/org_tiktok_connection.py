@@ -40,10 +40,10 @@ class OrgTiktokConnection(Base):
     reconnect_required: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, server_default=sa.text("false")
     )
-    avatar_url: Mapped[str | None] = mapped_column(sa.String(2048), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(sa.Text(), nullable=True)
     display_name: Mapped[str | None] = mapped_column(sa.String(255), nullable=True)
     bio_description: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
-    profile_deep_link: Mapped[str | None] = mapped_column(sa.String(2048), nullable=True)
+    profile_deep_link: Mapped[str | None] = mapped_column(sa.Text(), nullable=True)
     is_verified: Mapped[bool | None] = mapped_column(sa.Boolean, nullable=True)
     follower_count: Mapped[int | None] = mapped_column(sa.BigInteger, nullable=True)
     following_count: Mapped[int | None] = mapped_column(sa.BigInteger, nullable=True)

@@ -1195,3 +1195,54 @@ class TestEraseRefreshGate:
         set_request_cookies(app_client, {settings.REFRESH_COOKIE_NAME: refresh})
         res = await app_client.post("/api/auth/refresh")
         assert res.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_erase_removes_tiktok_connection_and_stays_idempotent(
+    db_session, monkeypatch
+) -> None:
+    """Erase must revoke the grant, delete the row, and leave a re-erase a no-op."""
+
+    from app.models.org_tiktok_connection import OrgTiktokConnection
+    from app.security.token_crypto import encrypt_token
+    from app.services.admin_erase import erase_org_user
+    from app.timeutils import utcnow
+
+    monkeypatch.setattr(
+        "app.services.admin_erase.send_org_erased_email", AsyncMock(return_value=True)
+    )
+    revokes: list[str] = []
+
+    class _FakeTT:
+        async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:
+            revokes.append(token)
+            return True
+
+    monkeypatch.setattr("app.services.tiktok.get_tiktok_client", lambda: _FakeTT())
+    monkeypatch.setattr("app.config.settings.TIKTOK_CLIENT_KEY", "k")
+    monkeypatch.setattr("app.config.settings.TIKTOK_CLIENT_SECRET", "s")
+    monkeypatch.setattr(
+        "app.config.settings.TIKTOK_REDIRECT_URI", "https://test/api/auth/tiktok/callback"
+    )
+
+    user, org, *_ = await _seed_erasable_org(db_session)
+    row = OrgTiktokConnection(
+        org_id=org.id,
+        open_id="erase-open-id",
+        access_token=encrypt_token("erase-access"),
+        access_token_expires_at=utcnow() + timedelta(hours=1),
+    )
+    db_session.add(row)
+    await db_session.flush()
+    org_id = org.id
+    user_id = user.id
+
+    await erase_org_user(db_session, user_id, "@CampusGreeks")
+    db_session.expire_all()
+    assert await db_session.get(OrgTiktokConnection, org_id) is None
+    assert revokes == ["erase-access"]
+
+    await erase_org_user(db_session, user_id, "@CampusGreeks")
+    db_session.expire_all()
+    assert await db_session.get(OrgTiktokConnection, org_id) is None
+    assert revokes == ["erase-access"]

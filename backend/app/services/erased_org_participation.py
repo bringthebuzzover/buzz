@@ -37,6 +37,7 @@ from app.models.social_post import SocialPost
 from app.models.user import User
 from app.models.verification_token import EmailVerificationToken
 from app.services.instagram import canonical_instagram_handle
+from app.services.tiktok_link import access_token_still_valid, refresh_token_still_valid
 
 TOMBSTONE_ORG_NAME = "Deleted organization"
 
@@ -248,21 +249,35 @@ async def _revoke_tiktok_before_delete(db: AsyncSession, org_id: UUID) -> None:
     row = await db.get(OrgTiktokConnection, org_id)
     if row is None:
         return
-    token: str | None = None
-    for ciphertext in (row.access_token, row.refresh_token):
+
+    def _plain(ciphertext: str | None) -> str | None:
         if not ciphertext:
+            return None
+        try:
+            return decrypt_token(ciphertext)
+        except TokenDecryptionError:
+            return None
+
+    refresh_plain = _plain(row.refresh_token)
+    access_plain = _plain(row.access_token)
+    client = get_tiktok_client()
+    # Revoke with a token that is still usable. An expired access token is
+    # rejected by TikTok, so refresh first while the refresh token is valid.
+    if refresh_plain and not access_token_still_valid(row) and refresh_token_still_valid(row):
+        try:
+            bundle = await client.refresh_access_token(refresh_plain)
+            if not bundle.open_id or bundle.open_id == row.open_id:
+                access_plain = bundle.access_token
+        except Exception:  # noqa: BLE001 — erase must not fail on the provider
+            access_plain = None
+    for token in (access_plain, refresh_plain):
+        if not token:
             continue
         try:
-            token = decrypt_token(ciphertext)
-            break
-        except TokenDecryptionError:
+            if await client.revoke(token):
+                return
+        except Exception:  # noqa: BLE001 — try the other token, then give up
             continue
-    if not token:
-        return
-    try:
-        await get_tiktok_client().revoke(token)
-    except Exception:  # noqa: BLE001 — provider best-effort; erase must not fail
-        pass
 
 
 async def purge_erased_identity_rows(

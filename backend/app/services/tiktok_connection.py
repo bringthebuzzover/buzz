@@ -333,7 +333,6 @@ async def tiktok_callback(
         )
 
     profile = await tt.fetch_profile(bundle.access_token, bundle.open_id)
-
     try:
         async with db.begin_nested():
             if existing is None:
@@ -346,8 +345,11 @@ async def tiktok_callback(
             )
             _apply_profile_snapshot(existing, profile)
             await db.flush()
-    except IntegrityError as exc:
-        if "uq_org_tiktok_connections_open_id" in str(exc):
+    except Exception as exc:
+        # TikTok already issued this grant. If BUZZ cannot store it, revoke it
+        # so the user is not left with a live authorization we cannot see.
+        await _revoke_quiet(tt, bundle.access_token)
+        if isinstance(exc, IntegrityError) and "uq_org_tiktok_connections_open_id" in str(exc):
             raise BuzzAPIException(
                 errors.VALIDATION_ERROR,
                 "That TikTok account is already linked to another organization.",
@@ -415,15 +417,11 @@ async def tiktok_refresh_profile(
 
     access, refreshed = await _obtain_access_token(row, tt, db)
     if refreshed is not None:
+        # Commit the rotation before anything that can fail: TikTok already
+        # invalidated the previous refresh token.
         _apply_token_bundle(row, refreshed)
-    try:
-        profile = await tt.fetch_profile(access, row.open_id)
-    except Exception:
-        # TikTok rotated the refresh token before this call. The request
-        # session rolls back on the error, so persist the rotation now or the
-        # stored token would be the one TikTok already invalidated.
         await db.commit()
-        raise
+    profile = await tt.fetch_profile(access, row.open_id)
     _apply_profile_snapshot(row, profile)
     await db.flush()
     wire = project_tiktok_profile(row)

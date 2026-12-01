@@ -19,7 +19,7 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     op.add_column(
         "org_tiktok_connections",
-        sa.Column("avatar_url", sa.String(length=2048), nullable=True),
+        sa.Column("avatar_url", sa.Text(), nullable=True),
     )
     op.add_column(
         "org_tiktok_connections",
@@ -31,7 +31,7 @@ def upgrade() -> None:
     )
     op.add_column(
         "org_tiktok_connections",
-        sa.Column("profile_deep_link", sa.String(length=2048), nullable=True),
+        sa.Column("profile_deep_link", sa.Text(), nullable=True),
     )
     op.add_column(
         "org_tiktok_connections",

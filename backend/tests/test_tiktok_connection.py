@@ -630,3 +630,37 @@ async def test_rejected_refresh_persists_reconnect_required(
 
     profile = await app_client.get("/api/orgs/me", headers=headers)
     assert profile.json()["data"]["tiktokConnectionStatus"] == "reconnect_required"
+
+
+@pytest.mark.asyncio
+async def test_view_as_cannot_bind_or_disconnect(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """View as is read-only: it must not start or end a TikTok grant."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+
+    admin = await persist(db_session, make_user(role=PortalRole.ADMIN))
+    view_as = jwt.create_access_token(
+        user.id,
+        user.portal_role,
+        user.status,
+        token_version=user.token_version or 0,
+        impersonated_by=admin.id,
+        impersonator_token_version=admin.token_version or 0,
+    )
+    view_headers = {"Authorization": f"Bearer {view_as}"}
+
+    bind = await app_client.post("/api/auth/tiktok/bind-start", headers=view_headers)
+    assert bind.status_code in (401, 403)
+    unlink = await app_client.post("/api/orgs/me/tiktok/disconnect", headers=view_headers)
+    assert unlink.status_code in (401, 403)
+    assert await db_session.get(OrgTiktokConnection, org.id) is not None
