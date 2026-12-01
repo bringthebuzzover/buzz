@@ -827,3 +827,70 @@ async def test_unparseable_refresh_does_not_require_reconnect(
     row = await db_session.get(OrgTiktokConnection, org.id)
     await db_session.refresh(row)
     assert row.reconnect_required is False
+
+
+@pytest.mark.asyncio
+async def test_profile_fetch_gap_disconnect_does_not_overwrite_new_account(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A swap during the profile fetch must not stamp the old snapshot on the new row."""
+
+    from sqlalchemy import delete, insert
+
+    headers, org, user = await _active_org(db_session)
+    org_id = org.id
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    await _expire_access_token(db_session, org)
+    fake_tiktok.display_name = "Old Club"
+    fake_tiktok.follower_count = 9999
+    fake_tiktok.avatar_url = "https://cdn.test/old.jpg"
+
+    async def fetch_and_swap(access_token: str, open_id: str):
+        profile = await FakeTikTokClient.fetch_profile(fake_tiktok, access_token, open_id)
+        await db_session.execute(
+            delete(OrgTiktokConnection)
+            .where(OrgTiktokConnection.org_id == org.id)
+            .execution_options(synchronize_session=False)
+        )
+        await db_session.execute(
+            insert(OrgTiktokConnection).values(
+                org_id=org.id,
+                open_id="swapped-open",
+                provider_username="newclub",
+                display_name="Swapped Name",
+                avatar_url="https://cdn.test/swapped.jpg",
+                follower_count=1,
+                access_token=encrypt_token("swapped-access"),
+                refresh_token=encrypt_token("swapped-refresh"),
+                access_token_expires_at=utcnow() + timedelta(hours=2),
+                refresh_token_expires_at=utcnow() + timedelta(days=20),
+                granted_scopes="user.info.basic,user.info.profile,user.info.stats",
+            )
+        )
+        await db_session.commit()
+        return profile
+
+    fake_tiktok.fetch_profile = fetch_and_swap  # type: ignore[method-assign]
+
+    resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()["data"]
+    assert body["displayName"] == "Swapped Name"
+    assert body["followerCount"] == 1
+
+    db_session.expire_all()
+    row = await db_session.get(OrgTiktokConnection, org_id)
+    assert row is not None
+    assert row.open_id == "swapped-open"
+    assert row.display_name == "Swapped Name"
+    assert row.follower_count == 1
+    assert row.avatar_url == "https://cdn.test/swapped.jpg"
+    assert row.refresh_token is not None
+    assert decrypt_token(row.refresh_token) == "swapped-refresh"

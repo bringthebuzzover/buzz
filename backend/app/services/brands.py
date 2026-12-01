@@ -42,6 +42,7 @@ from app.services.lifecycle import (
     seat_is_live,
     seat_progress,
 )
+from app.services.posts import _source_accounts_are_stale
 from app.services.shipments import shipments_by_application_ids
 from app.services.us_regions import BEA_REGIONS, region_for_state
 
@@ -106,11 +107,14 @@ _FROZEN_POST_WIRE = {
 }
 
 
-def _brand_post_item(post: SocialPost, *, anonymize: bool) -> BrandDropPostItem:
+def _brand_post_item(
+    post: SocialPost, *, anonymize: bool, metrics_stale: bool = False
+) -> BrandDropPostItem:
     item = BrandDropPostItem.model_validate(post, from_attributes=True)
+    updates: dict[str, Any] = {"metrics_stale": metrics_stale}
     if anonymize or post.metrics_frozen_at is not None:
-        return item.model_copy(update=_FROZEN_POST_WIRE)
-    return item
+        updates.update(_FROZEN_POST_WIRE)
+    return item.model_copy(update=updates)
 
 
 def _brand_drop_fields(
@@ -171,6 +175,7 @@ async def build_brand_drop_detail(
     for app, org, org_user in rows:
         attr = await _org_attributed_totals(db, app.id)
         posts = await _application_linked_posts(db, app.id)
+        stale = await _source_accounts_are_stale(db, app.org_id, posts) if posts else {}
         erased = org_user.status == OrgUserStatus.ERASED.value
         applicants.append(
             BrandDropDetailApplicant(
@@ -204,7 +209,12 @@ async def build_brand_drop_detail(
                 attributed_likes=attr["attributed_likes"],
                 attributed_comments=attr["attributed_comments"],
                 attributed_engagement=attr["attributed_engagement"],
-                posts=[_brand_post_item(post, anonymize=erased) for post in posts],
+                posts=[
+                    _brand_post_item(
+                        post, anonymize=erased, metrics_stale=stale.get(post.id, False)
+                    )
+                    for post in posts
+                ],
             )
         )
 

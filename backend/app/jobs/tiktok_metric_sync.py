@@ -20,6 +20,7 @@ zeroing it, matching the Instagram basics rule.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -40,14 +41,10 @@ from app.models.organization import Organization
 from app.models.social_post import SocialPost
 from app.models.user import User
 from app.security.session import lock_user
-from app.security.token_crypto import TokenDecryptionError, decrypt_token, encrypt_token
+from app.security.token_crypto import TokenDecryptionError, decrypt_token
 from app.services.erased_org_participation import post_metrics_are_frozen
-from app.services.tiktok import (
-    VIDEO_SYNC_SCOPE,
-    TikTokClient,
-    TiktokVideo,
-    expiry_from_now,
-)
+from app.services.tiktok import VIDEO_SYNC_SCOPE, TikTokClient, TiktokVideo
+from app.services.tiktok_connection import _apply_token_bundle
 from app.services.tiktok_link import (
     access_token_still_valid,
     connection_needs_reconnect,
@@ -147,14 +144,9 @@ async def _usable_access_token(
 
     # Persist the rotation before anything else can fail: TikTok invalidated the
     # refresh token we just used. A body that omits refresh_token leaves the
-    # stored one live.
-    row.access_token = encrypt_token(bundle.access_token)
-    row.access_token_expires_at = expiry_from_now(bundle.expires_in)
-    if bundle.refresh_token:
-        row.refresh_token = encrypt_token(bundle.refresh_token)
-    if bundle.refresh_expires_in:
-        row.refresh_token_expires_at = expiry_from_now(bundle.refresh_expires_in)
-    row.reconnect_required = False
+    # stored one live. Returned scope replaces the stored grant, so a refresh
+    # that drops ``video.list`` is visible before this run lists videos.
+    _apply_token_bundle(row, bundle)
     await db.commit()
     return bundle.access_token, ""
 
@@ -164,6 +156,51 @@ async def _mark_reconnect(db: AsyncSession, row: OrgTiktokConnection) -> None:
 
     row.reconnect_required = True
     await db.commit()
+
+
+def _granted_scopes(row: OrgTiktokConnection) -> set[str]:
+    return {part for part in (row.granted_scopes or "").split(",") if part}
+
+
+async def _locked_sync_connection(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    *,
+    open_id: str,
+) -> tuple[OrgTiktokConnection | None, str]:
+    """Re-read the connection under its row lock.
+
+    The org list is loaded before any lock, and a refresh commits in between,
+    so the in-memory row can outlive a disconnect or account swap. Returns
+    ``(row, "")`` only when this run may still write posts for ``open_id``.
+    Missing rows, a changed ``open_id``, and ``reconnect_required`` (or any
+    other dead grant) skip as ``"token"``. A grant without ``video.list``
+    skips as ``"scope"``.
+    """
+
+    row = await db.scalar(
+        select(OrgTiktokConnection)
+        .where(OrgTiktokConnection.org_id == org_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
+    if row is None or row.open_id != open_id:
+        return None, "token"
+    if VIDEO_SYNC_SCOPE not in _granted_scopes(row):
+        return None, "scope"
+    # ``connection_needs_reconnect`` is the flag plus a grant that can no
+    # longer be refreshed. Checked after scope so an identity-only grant still
+    # reports as a scope skip.
+    if connection_needs_reconnect(row):
+        return None, "token"
+    return row, ""
+
+
+def _count_skip(stats: dict[str, Any], reason: str) -> None:
+    if reason == "scope":
+        stats["tiktok_skipped_scope"] += 1
+    else:
+        stats["tiktok_skipped_token"] += 1
 
 
 async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, Any]:
@@ -194,6 +231,9 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
 
     for connection, org in rows:
         stats["tiktok_orgs"] += 1
+        # Capture before the locked re-read. ``populate_existing`` overwrites
+        # this identity-map row, so comparing after the select would always match.
+        expected_open_id = connection.open_id
 
         # Re-check erasure under the user lock: the org can be erased after the
         # query above, and inserting then would create a fresh post for an
@@ -202,28 +242,29 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
         if user is None or user.status == OrgUserStatus.ERASED.value:
             continue
 
-        scopes = {s for s in (connection.granted_scopes or "").split(",") if s}
-        if VIDEO_SYNC_SCOPE not in scopes:
-            # Identity-only grant: nothing to sync until the org reconnects.
-            stats["tiktok_skipped_scope"] += 1
-            continue
-        if connection_needs_reconnect(connection):
-            stats["tiktok_skipped_token"] += 1
+        connection, skip = await _locked_sync_connection(db, org.id, open_id=expected_open_id)
+        if connection is None:
+            _count_skip(stats, skip)
             continue
 
-        token, reason = await _usable_access_token(db, connection, tt)
+        token, _reason = await _usable_access_token(db, connection, tt)
         if token is None:
+            # A dead grant is already committed inside ``_usable_access_token``.
+            # Writing the flag again can recreate a row a disconnect just removed.
             stats["tiktok_skipped_token"] += 1
-            if reason == "reconnect_required":
-                connection.reconnect_required = True
-                await db.commit()
             continue
 
-        # A refresh commits and drops the user lock. Take it again so an
-        # erasure that landed in that window covers every post write below.
+        # A refresh commits and drops every lock. Take them again so a
+        # disconnect, account swap, or scope change in that window cannot
+        # write posts for a connection this run no longer owns.
         user = await lock_user(db, org.user_id)
         if user is None or user.status == OrgUserStatus.ERASED.value:
             continue
+        connection, skip = await _locked_sync_connection(db, org.id, open_id=expected_open_id)
+        if connection is None:
+            _count_skip(stats, skip)
+            continue
+        locked_open_id = connection.open_id
 
         cursor: int | None = None
         seen: set[str] = set()
@@ -255,6 +296,11 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                 if existing is not None:
                     if post_metrics_are_frozen(existing):
                         continue
+                    # A post recorded for another account keeps the figures it
+                    # had. Null provenance is still refreshed: those rows predate
+                    # ``source_account`` and were never tied to a specific login.
+                    if existing.source_account not in (None, locked_open_id):
+                        continue
                     # Omitted counts keep their stored value; never zero them.
                     if video.like_count is not None:
                         existing.likes = video.like_count
@@ -281,7 +327,7 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                     org_id=org.id,
                     platform=Platform.TIKTOK.value,
                     external_id=video.id,
-                    source_account=connection.open_id,
+                    source_account=locked_open_id,
                     url=video.share_url or f"https://www.tiktok.com/video/{video.id}",
                     media_url=None,
                     thumbnail_url=video.cover_image_url,

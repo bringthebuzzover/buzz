@@ -4207,6 +4207,11 @@ export interface components {
             mediaUrl: string | null;
             /** Metricsfrozenat */
             metricsFrozenAt?: number | null;
+            /**
+             * Metricsstale
+             * @default false
+             */
+            metricsStale: boolean;
             /** Platform */
             platform: string;
             /** Postedat */
