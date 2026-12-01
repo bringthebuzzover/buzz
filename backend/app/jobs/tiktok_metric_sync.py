@@ -296,7 +296,12 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                             db, org.id, open_id=expected_open_id
                         )
                         if current is not None:
-                            current.reconnect_required = True
+                            try:
+                                current_token = decrypt_token(current.access_token)
+                            except TokenDecryptionError:
+                                current_token = None
+                            if current_token == token:
+                                current.reconnect_required = True
                     await db.commit()
                 else:
                     stats["tiktok_failures"] += 1
@@ -319,6 +324,9 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
         else:
             if cursor is not None:
                 stats["tiktok_truncated"] += 1
+
+        # An earlier run can finish fetching later and carry fresher figures.
+        fetched_at = datetime.now(timezone.utc)
 
         # A refresh or another run may have committed while we fetched. Take the
         # locks again so a disconnect, account swap, erasure, or scope change in
@@ -352,7 +360,7 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
             if existing is not None:
                 if (
                     existing.metrics_updated_at is not None
-                    and existing.metrics_updated_at >= run_started
+                    and existing.metrics_updated_at >= fetched_at
                 ):
                     continue
                 if post_metrics_are_frozen(existing):
@@ -380,7 +388,7 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                 caption = _caption(video)
                 if caption:
                     existing.caption = caption
-                existing.metrics_updated_at = run_started
+                existing.metrics_updated_at = fetched_at
                 stats["tiktok_posts_refreshed"] += 1
                 continue
 
@@ -406,7 +414,7 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                 shares=video.share_count,
                 # No unique-reach metric exists on TikTok; stay NULL.
                 views=video.view_count,
-                metrics_updated_at=run_started,
+                metrics_updated_at=fetched_at,
             )
             try:
                 async with db.begin_nested():

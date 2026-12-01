@@ -57,7 +57,7 @@ class TiktokTokenBundle:
     access_token: str
     refresh_token: str | None
     open_id: str
-    scope: tuple[str, ...]
+    scope: tuple[str, ...] | None
     expires_in: int
     refresh_expires_in: int | None
 
@@ -599,7 +599,7 @@ def _parse_token_response(
     refresh = data.get("refresh_token")
     refresh_token = str(refresh).strip() if isinstance(refresh, str) and refresh.strip() else None
     raw_scope = data.get("scope")
-    rotated_scope = _scope_tuple(raw_scope) if isinstance(raw_scope, str) else None
+    scope = _scope_tuple(raw_scope) if isinstance(raw_scope, str) else None
     refresh_expires_raw = data.get("refresh_expires_in")
     refresh_expires_in = _coerce_positive_int(refresh_expires_raw)
 
@@ -615,7 +615,7 @@ def _parse_token_response(
             raise TiktokRotatedRefreshError(
                 "TikTok token response was incomplete.",
                 rotated_refresh_token=refresh_token,
-                rotated_scope=rotated_scope,
+                rotated_scope=scope,
                 rotated_refresh_expires_in=refresh_expires_in,
                 status_code=error_status,
             )
@@ -660,7 +660,6 @@ def _parse_token_response(
             status_code=error_status,
         )
 
-    scope = _scope_tuple(str(data.get("scope") or "")) if data.get("scope") else ()
     # A refresh that narrows the grant has already rotated the refresh token.
     # Return it so the caller can persist it and force a reconnect; raising
     # here would strand a live grant that disconnect could never revoke.

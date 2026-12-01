@@ -72,7 +72,7 @@ describe("ApiPostSelector insights", () => {
 
   it.each([
     ["unlinked", "Connect TikTok on your profile to sync your videos here."],
-    ["connected", "No TikTok videos from the last 30 days were found yet."],
+    ["connected", "No TikTok videos have been synced yet."],
     ["reconnect_required", "Reconnect TikTok on your profile to sync your videos here."],
     ["disabled", "TikTok isn't connected yet."],
     [undefined, "TikTok isn't connected yet."],

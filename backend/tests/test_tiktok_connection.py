@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -17,7 +18,8 @@ from app.models.organization import Organization
 from app.models.user import User
 from app.security import jwt
 from app.security.token_crypto import decrypt_token, encrypt_token
-from app.services.tiktok_connection import tiktok_oauth_state_digest
+from app.services.tiktok import TiktokTokenBundle
+from app.services.tiktok_connection import _apply_token_bundle, tiktok_oauth_state_digest
 from app.timeutils import utcnow
 from tests.conftest import (
     FakeTikTokClient,
@@ -518,10 +520,20 @@ async def test_refresh_persists_rotated_refresh_token(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "status", "reconnect"),
+    [(errors.OAUTH_STATE_INVALID, 401, True), (errors.HTTP_ERROR, 502, False)],
+)
+@pytest.mark.parametrize("replaced", [False, True])
 async def test_rotation_survives_profile_fetch_failure(
     app_client: AsyncClient,
     db_session,
     fake_tiktok: FakeTikTokClient,
+    code,
+    status,
+    reconnect,
+    replaced,
+    monkeypatch,
 ) -> None:
     """A failed profile call must not roll back the rotated refresh token."""
 
@@ -534,17 +546,34 @@ async def test_rotation_survives_profile_fetch_failure(
     )
     await _expire_access_token(db_session, org)
     fake_tiktok.profile_fetch_error = BuzzAPIException(
-        errors.HTTP_ERROR, "TikTok profile fetch failed.", status_code=502
+        code, "TikTok profile fetch failed.", status_code=status
     )
+    if replaced:
+        from sqlalchemy import update
+
+        real_fetch = fake_tiktok.fetch_profile
+
+        async def replace_before_fetch(access_token, open_id):
+            await db_session.execute(
+                update(OrgTiktokConnection)
+                .where(OrgTiktokConnection.org_id == org.id)
+                .values(access_token=encrypt_token("replacement-access"))
+                .execution_options(synchronize_session=False)
+            )
+            await db_session.commit()
+            return await real_fetch(access_token, open_id)
+
+        monkeypatch.setattr(fake_tiktok, "fetch_profile", replace_before_fetch)
 
     resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
-    assert resp.status_code == 502
+    assert resp.status_code == status
+    assert resp.json()["error"]["code"] == code
     assert fake_tiktok.refresh_token_issued is not None
 
     row = await db_session.get(OrgTiktokConnection, org.id)
     await db_session.refresh(row)
     assert decrypt_token(row.refresh_token) == fake_tiktok.refresh_token_issued
-    assert row.reconnect_required is False
+    assert row.reconnect_required is (reconnect and not replaced)
 
 
 @pytest.mark.asyncio
@@ -775,6 +804,7 @@ async def test_refresh_without_scope_keeps_video_list(
     app_client: AsyncClient,
     db_session,
     fake_tiktok: FakeTikTokClient,
+    monkeypatch,
 ) -> None:
     headers, org, user = await _active_org(db_session)
     state = await _bind_state(app_client, headers, org, user)
@@ -789,7 +819,12 @@ async def test_refresh_without_scope_keeps_video_list(
     stored_refresh = row.refresh_token
     await db_session.flush()
     await _expire_access_token(db_session, org)
-    fake_tiktok.refresh_scope = ()
+    real_refresh = fake_tiktok.refresh_access_token
+
+    async def refresh_without_scope(refresh_token):
+        return replace(await real_refresh(refresh_token), scope=None)
+
+    monkeypatch.setattr(fake_tiktok, "refresh_access_token", refresh_without_scope)
 
     resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
     assert resp.status_code == 200
@@ -798,6 +833,24 @@ async def test_refresh_without_scope_keeps_video_list(
     assert row.granted_scopes == "user.info.basic,user.info.profile,user.info.stats,video.list"
     assert row.refresh_token != stored_refresh
     assert row.reconnect_required is False
+
+
+@pytest.mark.parametrize("reconnect", [False, True])
+def test_refresh_without_scope_preserves_reconnect_flag(reconnect) -> None:
+    row = OrgTiktokConnection(granted_scopes="user.info.basic", reconnect_required=reconnect)
+    bundle = TiktokTokenBundle(
+        access_token="new-access",
+        refresh_token="new-refresh",
+        open_id="test-open",
+        scope=None,
+        expires_in=3600,
+        refresh_expires_in=86400,
+    )
+
+    _apply_token_bundle(row, bundle)
+
+    assert row.granted_scopes == "user.info.basic"
+    assert row.reconnect_required is reconnect
 
 
 @pytest.mark.asyncio
