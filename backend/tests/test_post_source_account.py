@@ -22,6 +22,7 @@ from tests.conftest import (
     make_brand,
     make_drop,
     make_org,
+    make_post_link,
     make_social_post,
     make_suggestion,
     make_user,
@@ -164,3 +165,53 @@ async def test_link_and_confirm_carry_the_stale_flag(db_session) -> None:
     await make_suggestion(db_session, other_post, other_app)
     confirmed = await accept_suggestion(db_session, other_user, other_app.id, other_post.id)
     assert confirmed.metrics_stale is True
+
+
+@pytest.mark.asyncio
+async def test_preexisting_instagram_row_stays_null_and_not_stale(db_session) -> None:
+    """Rows from before provenance existed keep a null account and are not final."""
+
+    user = await persist(db_session, make_user())
+    org = await make_org(db_session, user, org_name="Legacy IG Org")
+    post = await make_social_post(db_session, org, likes=11, comments=2)
+    assert post.platform == Platform.INSTAGRAM.value
+    assert post.source_account is None
+
+    out = await list_org_posts(db_session, user)
+    mine = next(item for item in out if item.id == post.id)
+    assert mine.metrics_stale is False
+    stored = await db_session.get(SocialPost, post.id)
+    assert stored is not None
+    assert stored.source_account is None
+
+
+@pytest.mark.asyncio
+async def test_brand_drop_post_from_swapped_account_is_stale(db_session) -> None:
+    """Brand payloads say a swapped account's figures are final."""
+
+    from app.services.brands import build_brand_drop_detail
+
+    _user, org, post = await _org_with_post(db_session, source_account="open-old")
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="open-new",
+            access_token=encrypt_token("access"),
+            access_token_expires_at=utcnow() + timedelta(hours=1),
+        )
+    )
+    brand = await make_brand(db_session)
+    drop = await make_drop(db_session, brand)
+    application = await make_application(
+        db_session, drop, org, decision=ApplicationDecision.ACCEPTED
+    )
+    await make_post_link(db_session, post, application)
+    await db_session.flush()
+
+    detail = await build_brand_drop_detail(db_session, brand, drop)
+    applicant = next(item for item in detail.applications if item.org_id == org.id)
+    assert len(applicant.posts) == 1
+    brand_post = applicant.posts[0]
+    assert brand_post.metrics_stale is True
+    assert brand_post.likes == 500
+    assert brand_post.model_dump(by_alias=True)["metricsStale"] is True

@@ -4546,6 +4546,11 @@
             ],
             "title": "Metricsfrozenat"
           },
+          "metricsStale": {
+            "default": false,
+            "title": "Metricsstale",
+            "type": "boolean"
+          },
           "platform": {
             "title": "Platform",
             "type": "string"

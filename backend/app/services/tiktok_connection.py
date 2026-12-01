@@ -426,15 +426,40 @@ async def tiktok_refresh_profile(
         )
 
     access, refreshed = await _obtain_access_token(row, tt, db)
+    # Captured before the profile fetch. A disconnect-and-reconnect in that
+    # gap replaces this row; comparing afterwards must use the account we
+    # actually refreshed, not whatever is now stored.
+    refreshed_open_id = row.open_id
+    org_id = org.id
     if refreshed is not None:
         # Commit the rotation before anything that can fail: TikTok already
         # invalidated the previous refresh token.
         _apply_token_bundle(row, refreshed)
         await db.commit()
-    profile = await tt.fetch_profile(access, row.open_id)
-    _apply_profile_snapshot(row, profile)
+    profile = await tt.fetch_profile(access, refreshed_open_id)
+
+    # A refresh commits and drops the locks before this fetch. Re-acquire them
+    # and apply the snapshot only if this is still the account we refreshed.
+    await _lock_active_org_row(db, user.id, org_id=org_id)
+    current = await db.scalar(
+        select(OrgTiktokConnection)
+        .where(OrgTiktokConnection.org_id == org_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
+    if current is None or current.open_id != refreshed_open_id:
+        if current is None:
+            raise BuzzAPIException(
+                errors.VALIDATION_ERROR,
+                "Connect TikTok before refreshing profile.",
+                status_code=400,
+            )
+        wire = project_tiktok_profile(current)
+        assert wire is not None
+        return wire
+    _apply_profile_snapshot(current, profile)
     await db.flush()
-    wire = project_tiktok_profile(row)
+    wire = project_tiktok_profile(current)
     assert wire is not None
     return wire
 

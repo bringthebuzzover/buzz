@@ -181,18 +181,26 @@ async def test_refresh_malformed_json_does_not_leak_value_error() -> None:
 
 @pytest.mark.usefixtures("tiktok_settings")
 @pytest.mark.parametrize(
-    ("status", "expected_code"),
+    ("status", "error", "expected_code"),
     [
-        (400, errors.OAUTH_STATE_INVALID),
-        (401, errors.OAUTH_STATE_INVALID),
-        (500, errors.HTTP_ERROR),
+        (400, "invalid_grant", errors.OAUTH_STATE_INVALID),
+        (401, "access_denied", errors.OAUTH_STATE_INVALID),
+        (200, "invalid_grant", errors.OAUTH_STATE_INVALID),
+        (200, {"code": "access_denied", "message": "denied"}, errors.OAUTH_STATE_INVALID),
+        (200, "rate_limit_exceeded", errors.HTTP_ERROR),
+        (429, "rate_limit_exceeded", errors.HTTP_ERROR),
+        (400, "invalid_client", errors.HTTP_ERROR),
+        (408, "temporarily_unavailable", errors.HTTP_ERROR),
+        (500, "server_error", errors.HTTP_ERROR),
     ],
 )
-async def test_refresh_error_classification(status: int, expected_code: str) -> None:
-    """Only a provider rejection means the refresh token is dead."""
+async def test_refresh_error_classification(
+    status: int, error: str | dict[str, str], expected_code: str
+) -> None:
+    """Only invalid_grant and access_denied mean the refresh token is dead."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status, json={"error": "invalid_request"})
+        return httpx.Response(status, json={"error": error})
 
     with pytest.raises(BuzzAPIException) as exc:
         await _client(handler).refresh_access_token("rt")
@@ -224,8 +232,39 @@ async def test_revoke_interprets_status_and_body(
 
 
 @pytest.mark.usefixtures("tiktok_settings")
-async def test_refresh_non_int_expires_in_is_not_a_dead_grant() -> None:
+async def test_refresh_non_int_expires_in_is_not_a_dead_grant(db_session) -> None:
+    """A numeric-string expiry must still persist the rotated refresh token."""
+
+    from datetime import timedelta
+
+    from app.jobs.tiktok_metric_sync import sync_tiktok_metrics
+    from app.models.org_tiktok_connection import OrgTiktokConnection
+    from app.security.token_crypto import decrypt_token, encrypt_token
+    from app.services.tiktok import HttpTikTokClient
+    from app.timeutils import utcnow
+    from tests.conftest import make_org, make_user, persist
+
+    user = await persist(db_session, make_user())
+    org = await make_org(db_session, user, org_name="Refresh Expiry Org")
+    await db_session.flush()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="oid-1",
+            granted_scopes="user.info.basic,user.info.profile,user.info.stats,video.list",
+            access_token=encrypt_token("old-access"),
+            refresh_token=encrypt_token("old-refresh"),
+            access_token_expires_at=utcnow() - timedelta(minutes=5),
+            refresh_token_expires_at=utcnow() + timedelta(days=30),
+        )
+    )
+    await db_session.flush()
+
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/video/list/"):
+            return httpx.Response(
+                200, json={"data": {"videos": [], "cursor": 0, "has_more": False}}
+            )
         return httpx.Response(
             200,
             json={
@@ -234,14 +273,21 @@ async def test_refresh_non_int_expires_in_is_not_a_dead_grant() -> None:
                     "refresh_token": "new-refresh",
                     "open_id": "oid-1",
                     "expires_in": "3600",
-                    "scope": "user.info.basic,user.info.profile,user.info.stats",
+                    "refresh_expires_in": "86400",
+                    "scope": "user.info.basic,user.info.profile,user.info.stats,video.list",
                 }
             },
         )
 
-    with pytest.raises(BuzzAPIException) as exc:
-        await _client(handler).refresh_access_token("rt")
-    assert exc.value.code == errors.OAUTH_TOKEN_RESPONSE_INVALID
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        await sync_tiktok_metrics(db_session, HttpTikTokClient(http=http))
+
+    row = await db_session.get(OrgTiktokConnection, org.id)
+    assert row is not None
+    await db_session.refresh(row)
+    assert row.refresh_token is not None
+    assert decrypt_token(row.refresh_token) == "new-refresh"
+    assert row.reconnect_required is False
 
 
 @pytest.mark.usefixtures("tiktok_settings")

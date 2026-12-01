@@ -174,6 +174,75 @@ def _oauth_form(**fields: str) -> dict[str, str]:
     }
 
 
+# TikTok names these when the refresh grant itself is dead. Everything else
+# (rate limits, client config, 5xx, unreadable bodies) can be retried with the
+# tokens already stored.
+_DEAD_GRANT_ERRORS = frozenset({"invalid_grant", "access_denied"})
+
+
+def _provider_error_code(body: object) -> str | None:
+    """Return a non-ok provider error code, or ``None`` when the body is fine."""
+
+    if not isinstance(body, dict):
+        return None
+    err = body.get("error")
+    code: object
+    if isinstance(err, str):
+        code = err
+    elif isinstance(err, dict):
+        code = err.get("code") if err.get("code") is not None else err.get("error_code")
+    else:
+        return None
+    if not isinstance(code, str):
+        return None
+    stripped = code.strip().lower()
+    if not stripped or stripped == "ok":
+        return None
+    return stripped
+
+
+def _refresh_failure(code: str | None, *, status: int) -> BuzzAPIException:
+    if code in _DEAD_GRANT_ERRORS:
+        logger.warning("tiktok token_refresh rejected status=%s error=%s", status, code)
+        return BuzzAPIException(
+            errors.OAUTH_STATE_INVALID,
+            "TikTok authorization expired; reconnect TikTok.",
+            status_code=401,
+        )
+    logger.warning("tiktok token_refresh transient status=%s error=%s", status, code or "")
+    return BuzzAPIException(
+        errors.HTTP_ERROR,
+        "TikTok is unavailable. Try again shortly.",
+        status_code=502,
+    )
+
+
+def _coerce_positive_int(value: object) -> int | None:
+    """A positive int, or a base-10 integer string. Anything else is ``None``."""
+
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, float):
+        if not value.is_integer():
+            return None
+        parsed = int(value)
+    elif isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return None
+        try:
+            parsed = int(stripped)
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed <= 0:
+        return None
+    return parsed
+
+
 def _provider_error_code_ok(code: object) -> bool:
     return isinstance(code, str) and code.strip().lower() == "ok"
 
@@ -386,46 +455,27 @@ class HttpTikTokClient:
                     refresh_token=refresh_token,
                 ),
             )
-            resp.raise_for_status()
-            body = resp.json()
-        except httpx.HTTPStatusError as exc:
-            # A 4xx means TikTok refused the grant: the refresh token is dead
-            # and only a new authorization fixes it. 5xx is a provider blip.
-            status = exc.response.status_code
-            logger.warning("tiktok token_refresh rejected status=%s", status)
-            if 400 <= status < 500:
-                raise BuzzAPIException(
-                    errors.OAUTH_STATE_INVALID,
-                    "TikTok authorization expired; reconnect TikTok.",
-                    status_code=401,
-                ) from exc
+        except httpx.HTTPError as exc:
+            # The request never completed. The grant may still be fine.
+            logger.warning("tiktok token_refresh transport error type=%s", type(exc).__name__)
             raise BuzzAPIException(
                 errors.HTTP_ERROR,
                 "TikTok is unavailable. Try again shortly.",
                 status_code=502,
             ) from exc
-        except (httpx.HTTPError, ValueError) as exc:
-            # Transport failure or an unreadable body: the grant may still be
-            # fine, so do not force the org to reauthorize.
-            logger.warning("tiktok token_refresh transient error type=%s", type(exc).__name__)
-            raise BuzzAPIException(
-                errors.HTTP_ERROR,
-                "TikTok is unavailable. Try again shortly.",
-                status_code=502,
-            ) from exc
-        if not isinstance(body, dict):
-            raise BuzzAPIException(
-                errors.HTTP_ERROR,
-                "TikTok is unavailable. Try again shortly.",
-                status_code=502,
-            )
-        if _body_has_provider_error(body):
-            logger.warning("tiktok token_refresh provider error")
-            raise BuzzAPIException(
-                errors.OAUTH_STATE_INVALID,
-                "TikTok authorization expired; reconnect TikTok.",
-                status_code=401,
-            )
+        try:
+            parsed = resp.json()
+        except ValueError:
+            parsed = None
+        body = parsed if isinstance(parsed, dict) else None
+        code = _provider_error_code(body)
+        # Classify from the body. A 4xx is not itself proof the grant is dead:
+        # rate limits and client-config errors must leave the stored tokens usable.
+        failed = resp.status_code < 200 or resp.status_code >= 300
+        if body is not None and _body_has_provider_error(body):
+            failed = True
+        if failed or body is None:
+            raise _refresh_failure(code, status=resp.status_code)
         return _parse_token_response(body, initial_grant=False, error_status=401)
 
     async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:
@@ -526,14 +576,6 @@ def _parse_token_response(
         )
     open_id = open_id.strip()
 
-    expires_raw = data.get("expires_in")
-    if not isinstance(expires_raw, int) or expires_raw <= 0:
-        raise BuzzAPIException(
-            errors.OAUTH_TOKEN_RESPONSE_INVALID,
-            "TikTok token response was incomplete.",
-            status_code=error_status,
-        )
-
     refresh = data.get("refresh_token")
     refresh_token = str(refresh).strip() if isinstance(refresh, str) and refresh.strip() else None
     if initial_grant and not refresh_token:
@@ -543,17 +585,31 @@ def _parse_token_response(
             status_code=error_status,
         )
 
-    refresh_expires = data.get("refresh_expires_in")
-    refresh_expires_in: int | None = None
-    if refresh_expires is not None:
-        if not isinstance(refresh_expires, int) or refresh_expires <= 0:
+    # Once both tokens are present, a non-integer expiry must not discard the
+    # rotated refresh token. Callers persist that token before anything else.
+    expires_in = _coerce_positive_int(data.get("expires_in"))
+    refresh_expires_raw = data.get("refresh_expires_in")
+    refresh_expires_in = (
+        _coerce_positive_int(refresh_expires_raw) if refresh_expires_raw is not None else None
+    )
+    rotatable = refresh_token is not None and not initial_grant
+    if expires_in is None:
+        if rotatable:
+            expires_in = 0
+        else:
             raise BuzzAPIException(
                 errors.OAUTH_TOKEN_RESPONSE_INVALID,
                 "TikTok token response was incomplete.",
                 status_code=error_status,
             )
-        refresh_expires_in = refresh_expires
-    elif initial_grant:
+    if refresh_expires_raw is None:
+        if initial_grant:
+            raise BuzzAPIException(
+                errors.OAUTH_TOKEN_RESPONSE_INVALID,
+                "TikTok token response was incomplete.",
+                status_code=error_status,
+            )
+    elif refresh_expires_in is None and not rotatable:
         raise BuzzAPIException(
             errors.OAUTH_TOKEN_RESPONSE_INVALID,
             "TikTok token response was incomplete.",
@@ -575,7 +631,7 @@ def _parse_token_response(
         refresh_token=refresh_token,
         open_id=open_id,
         scope=scope,
-        expires_in=expires_raw,
+        expires_in=expires_in,
         refresh_expires_in=refresh_expires_in,
     )
 

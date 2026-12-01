@@ -498,3 +498,147 @@ async def test_unparseable_refresh_does_not_require_reconnect(
     await db_session.refresh(connection)
     assert connection.reconnect_required is False
     assert connection.granted_scopes == "user.info.basic,video.list"
+
+
+@pytest.mark.asyncio
+async def test_disconnect_before_write_leaves_posts_unchanged(
+    db_session, fake_tiktok: FakeTikTokClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A connection deleted after the org query must not insert or refresh posts."""
+
+    from sqlalchemy import delete
+
+    from app.jobs import tiktok_metric_sync as job
+
+    org = await _connected_org(db_session)
+    org_id = org.id
+    kept = SocialPost(
+        org_id=org.id,
+        platform=Platform.TIKTOK.value,
+        external_id="v-keep",
+        source_account=f"open-{org.id}",
+        url="https://www.tiktok.com/@club/video/v-keep",
+        caption="keep me",
+        media_type="VIDEO",
+        media_product_type="FEED",
+        posted_at=datetime.now(timezone.utc) - timedelta(days=1),
+        likes=15,
+        comments=1,
+    )
+    db_session.add(kept)
+    await db_session.flush()
+    fake_tiktok.videos = [_video("v-keep", likes=999), _video("v-new")]
+
+    real_lock = job.lock_user
+
+    async def lock_and_disconnect(db, user_id):
+        user = await real_lock(db, user_id)
+        await db.execute(delete(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org_id))
+        await db.flush()
+        return user
+
+    monkeypatch.setattr(job, "lock_user", lock_and_disconnect)
+
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+    db_session.expire_all()
+
+    posts = list(await db_session.scalars(select(SocialPost).where(SocialPost.org_id == org_id)))
+    assert stats["tiktok_posts_discovered"] == 0
+    assert stats["tiktok_posts_refreshed"] == 0
+    assert fake_tiktok.list_videos_calls == 0
+    assert len(posts) == 1
+    assert posts[0].external_id == "v-keep"
+    assert posts[0].likes == 15
+
+
+@pytest.mark.asyncio
+async def test_does_not_overwrite_metrics_from_another_source_account(
+    db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    org = await _connected_org(db_session)
+    org_id = org.id
+    connection = await db_session.get(OrgTiktokConnection, org_id)
+    assert connection is not None
+    locked_open_id = connection.open_id
+    other = SocialPost(
+        org_id=org.id,
+        platform=Platform.TIKTOK.value,
+        external_id="v-old",
+        source_account="someone-else",
+        url="https://www.tiktok.com/@club/video/v-old",
+        caption="other account",
+        media_type="VIDEO",
+        media_product_type="FEED",
+        posted_at=datetime.now(timezone.utc) - timedelta(days=1),
+        likes=15,
+        comments=1,
+    )
+    db_session.add(other)
+    await db_session.flush()
+    fake_tiktok.videos = [_video("v-old", likes=999), _video("v-new")]
+
+    await sync_tiktok_metrics(db_session, fake_tiktok)
+    db_session.expire_all()
+
+    posts = {
+        post.external_id: post
+        for post in await db_session.scalars(select(SocialPost).where(SocialPost.org_id == org_id))
+    }
+    assert posts["v-old"].likes == 15
+    assert posts["v-old"].source_account == "someone-else"
+    assert posts["v-new"].source_account == locked_open_id
+
+
+@pytest.mark.asyncio
+async def test_legacy_post_without_source_account_still_refreshes(
+    db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    org = await _connected_org(db_session)
+    legacy = SocialPost(
+        org_id=org.id,
+        platform=Platform.TIKTOK.value,
+        external_id="v1",
+        source_account=None,
+        url="https://www.tiktok.com/@club/video/v1",
+        caption="legacy",
+        media_type="VIDEO",
+        media_product_type="FEED",
+        posted_at=datetime.now(timezone.utc) - timedelta(days=1),
+        likes=15,
+        comments=1,
+    )
+    db_session.add(legacy)
+    await db_session.flush()
+    fake_tiktok.videos = [_video("v1", likes=99)]
+
+    await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    await db_session.refresh(legacy)
+    assert legacy.likes == 99
+    assert legacy.source_account is None
+
+
+@pytest.mark.asyncio
+async def test_refresh_without_video_list_updates_scope_and_skips(
+    db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    """A refresh that drops video.list must be stored and must not list videos."""
+
+    org = await _connected_org(db_session)
+    connection = await db_session.get(OrgTiktokConnection, org.id)
+    assert connection is not None
+    connection.access_token_expires_at = utcnow() - timedelta(minutes=5)
+    await db_session.flush()
+    fake_tiktok.open_id = connection.open_id
+    fake_tiktok.refresh_scope = ("user.info.basic", "user.info.profile", "user.info.stats")
+    fake_tiktok.videos = [_video("v1")]
+
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    await db_session.refresh(connection)
+    assert connection.granted_scopes == "user.info.basic,user.info.profile,user.info.stats"
+    assert connection.reconnect_required is False
+    assert stats["tiktok_skipped_scope"] == 1
+    assert stats["tiktok_posts_discovered"] == 0
+    assert fake_tiktok.refresh_calls == 1
+    assert fake_tiktok.list_videos_calls == 0

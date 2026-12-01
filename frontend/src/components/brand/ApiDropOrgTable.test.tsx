@@ -45,6 +45,7 @@ const linkedPost: BrandDropPost = {
   postedAt: 1,
   likes: 410,
   comments: 22,
+  metricsStale: false,
   platform: "instagram",
   reach: 900,
   views: null,
