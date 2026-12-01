@@ -60,8 +60,8 @@ export default function TikTokConnectModal({
   tiktokProfile: TiktokProfile | null | undefined;
   effectiveHandle: string | null;
   initialDraftHandle: string;
-  /** Persists the typed handle on the profile form; resolved after the modal. */
-  onSaveDraftHandle: (value: string) => void;
+  /** Persists the typed handle before leaving for TikTok. */
+  onSaveDraftHandle: (value: string) => Promise<void>;
   initialError: string | null;
   onClose: () => void;
 }) {
@@ -92,8 +92,8 @@ export default function TikTokConnectModal({
 
   const onContinue = async () => {
     setError(null);
-    onSaveDraftHandle(handle.trim());
     try {
+      await onSaveDraftHandle(handle.trim());
       const { authorizeUrl } = await bindStart.mutateAsync();
       // Full-page redirect to TikTok; the app returns to /org/profile.
       window.location.href = authorizeUrl;

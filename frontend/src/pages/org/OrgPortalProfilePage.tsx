@@ -371,7 +371,15 @@ export default function OrgPortalProfilePage() {
           tiktokProfile={data.tiktokProfile}
           effectiveHandle={data.tiktokHandle}
           initialDraftHandle={tiktokHandle}
-          onSaveDraftHandle={setTiktokHandle}
+          onSaveDraftHandle={async (value) => {
+            setTiktokHandle(value);
+            if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
+              const nextTiktok = value.trim() || null;
+              if (nextTiktok !== (data.tiktokHandle ?? null)) {
+                await update.mutateAsync({ tiktokHandle: nextTiktok });
+              }
+            }
+          }}
           initialError={tiktokError}
           onClose={() => setTiktokModal(null)}
         />

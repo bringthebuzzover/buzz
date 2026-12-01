@@ -1,4 +1,5 @@
 import { act } from "react";
+import { ApiError } from "../../api/errors";
 import type { components } from "../../api/generated/schema";
 import { renderWithProviders } from "../../testUtils";
 import type { TiktokConnectionStatus } from "../../types/orgTikTok";
@@ -33,6 +34,7 @@ const mockProfile: MockOrgProfile = {
 };
 
 const mockUpdate = { mutateAsync: jest.fn(), isPending: false };
+const mockBindStart = { mutateAsync: jest.fn(), isPending: false };
 const mockAuthUser: { impersonatedBy?: string } = {};
 const mockUseOrgProfile = jest.fn(() => ({
   data: mockProfile,
@@ -74,7 +76,7 @@ jest.mock("../../components/org/OrgShippingAddressPanel", () => ({
 }));
 
 jest.mock("../../api/hooks/useTikTokHooks", () => ({
-  useTikTokBindStart: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useTikTokBindStart: () => mockBindStart,
   useTikTokDisconnect: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useTikTokRefreshProfile: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
@@ -90,7 +92,27 @@ function setInputValue(input: HTMLInputElement, value: string) {
 }
 
 describe("OrgPortalProfilePage TikTok", () => {
+  const originalLocation = window.location;
+
+  beforeAll(() => {
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { href: "" },
+    });
+  });
+
+  afterAll(() => {
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: originalLocation,
+    });
+  });
+
   beforeEach(() => {
+    window.location.href = "";
+    mockBindStart.mutateAsync.mockReset().mockResolvedValue({
+      authorizeUrl: "https://www.tiktok.com/authorize",
+    });
     mockUpdate.mutateAsync.mockReset().mockResolvedValue(mockProfile);
     mockUseOrgProfile.mockImplementation(() => ({
       data: mockProfile,
@@ -145,6 +167,62 @@ describe("OrgPortalProfilePage TikTok", () => {
     expect(container.querySelector('[data-testid="org-tiktok-linked-handle"]')?.textContent).toBe(
       "@provider_user",
     );
+  });
+
+  it.each([
+    ["  next_handle  ", "next_handle"],
+    ["   ", null],
+  ])("persists draft %p before starting OAuth", async (draft, expected) => {
+    let finishSave!: () => void;
+    mockUpdate.mutateAsync.mockReturnValue(new Promise<void>((resolve) => {
+      finishSave = resolve;
+    }));
+    renderWithProviders(<OrgPortalProfilePage />, {
+      route: "/org/profile?tiktokError=Try again",
+    });
+    const input = document.querySelector('[data-testid="tiktok-connect-handle"]') as HTMLInputElement;
+    act(() => setInputValue(input, draft));
+    await act(async () => {
+      (document.querySelector('[data-testid="tiktok-connect-continue"]') as HTMLButtonElement).click();
+    });
+
+    expect(mockUpdate.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mutateAsync).toHaveBeenCalledWith({ tiktokHandle: expected });
+    expect(mockBindStart.mutateAsync).not.toHaveBeenCalled();
+    expect(window.location.href).toBe("");
+
+    await act(async () => finishSave());
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(window.location.href).toBe("https://www.tiktok.com/authorize");
+  });
+
+  it("starts OAuth without saving an unchanged draft", async () => {
+    renderWithProviders(<OrgPortalProfilePage />, {
+      route: "/org/profile?tiktokError=Try again",
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="tiktok-connect-continue"]') as HTMLButtonElement).click();
+    });
+    expect(mockUpdate.mutateAsync).not.toHaveBeenCalled();
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(window.location.href).toBe("https://www.tiktok.com/authorize");
+  });
+
+  it("shows a failed draft save without starting OAuth or redirecting", async () => {
+    mockUpdate.mutateAsync.mockRejectedValue(new ApiError("UNAVAILABLE", "Save failed.", 503));
+    renderWithProviders(<OrgPortalProfilePage />, {
+      route: "/org/profile?tiktokError=Try again",
+    });
+    const input = document.querySelector('[data-testid="tiktok-connect-handle"]') as HTMLInputElement;
+    act(() => setInputValue(input, "next_handle"));
+    await act(async () => {
+      (document.querySelector('[data-testid="tiktok-connect-continue"]') as HTMLButtonElement).click();
+    });
+    expect(mockUpdate.mutateAsync).toHaveBeenCalledWith({ tiktokHandle: "next_handle" });
+    expect(document.querySelector('[data-testid="tiktok-connect-error"]')?.textContent).toContain("Save failed.");
+    expect(input.value).toBe("next_handle");
+    expect(mockBindStart.mutateAsync).not.toHaveBeenCalled();
+    expect(window.location.href).toBe("");
   });
 
   it("omits tiktokHandle from PATCH when linked", async () => {
