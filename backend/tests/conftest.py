@@ -325,6 +325,11 @@ class FakeTikTokClient:
         self.revoke_error: BaseException | None = None
         self.exchange_error: BuzzAPIException | None = None
         self.profile_fetch_calls = 0
+        self.profile_fetch_error: BaseException | None = None
+        self.refresh_calls = 0
+        self.refresh_token_issued: str | None = None
+        self.refresh_expires_in: int | None = 86400
+        self.refresh_error: BuzzAPIException | None = None
 
     def build_authorize_url(self, state: str) -> str:
         return f"https://www.tiktok.com/v2/auth/authorize/?state={state}"
@@ -348,6 +353,8 @@ class FakeTikTokClient:
 
     async def fetch_profile(self, access_token: str, open_id: str) -> TiktokProfile:
         self.profile_fetch_calls += 1
+        if self.profile_fetch_error is not None:
+            raise self.profile_fetch_error
         return TiktokProfile(
             open_id=open_id,
             username=self.username,
@@ -363,9 +370,16 @@ class FakeTikTokClient:
         )
 
     async def refresh_access_token(self, refresh_token: str) -> TiktokTokenBundle:
+        self.refresh_calls += 1
+        if self.refresh_error is not None:
+            raise self.refresh_error
+        # Real TikTok rotates the refresh token on every refresh, so the fake
+        # must too; otherwise a rotated-token regression would pass here.
+        issued = f"{refresh_token}-rotated-{self.refresh_calls}"
+        self.refresh_token_issued = issued
         return TiktokTokenBundle(
             access_token="fake-tt-access-refreshed",
-            refresh_token=refresh_token,
+            refresh_token=issued,
             open_id=self.open_id,
             scope=(
                 "user.info.basic",
@@ -373,7 +387,7 @@ class FakeTikTokClient:
                 "user.info.stats",
             ),
             expires_in=3600,
-            refresh_expires_in=86400,
+            refresh_expires_in=self.refresh_expires_in,
         )
 
     async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:

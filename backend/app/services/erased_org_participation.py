@@ -118,6 +118,7 @@ def freeze_statements() -> list[str]:
             "university = '', "
             "follower_count = NULL, "
             "tiktok_handle = NULL, "
+            "tiktok_oauth_pending_digest = NULL, "
             "member_count = NULL, "
             "category = NULL, "
             "city = NULL, "
@@ -175,6 +176,7 @@ def freeze_statements() -> list[str]:
         f"DELETE FROM org_apply_prefills WHERE used_by_user_id IN ({users})",
         f"DELETE FROM email_verification_tokens WHERE user_id IN ({users})",
         f"DELETE FROM password_reset_tokens WHERE user_id IN ({users})",
+        f"DELETE FROM org_tiktok_connections WHERE org_id IN ({orgs})",
     ]
 
 
@@ -233,6 +235,38 @@ async def freeze_org_campaign_metrics(
     await db.flush()
 
 
+async def _revoke_tiktok_before_delete(db: AsyncSession, org_id: UUID) -> None:
+    """Best-effort provider revoke so erase does not leave a live grant.
+
+    BUZZ deletes the ciphertext in the same step, so this must run first; a
+    re-erase cannot heal a grant whose tokens are already gone.
+    """
+
+    from app.security.token_crypto import TokenDecryptionError, decrypt_token
+    from app.services.tiktok import get_tiktok_client, tiktok_configured
+
+    if not tiktok_configured():
+        return
+    row = await db.get(OrgTiktokConnection, org_id)
+    if row is None:
+        return
+    token: str | None = None
+    for ciphertext in (row.access_token, row.refresh_token):
+        if not ciphertext:
+            continue
+        try:
+            token = decrypt_token(ciphertext)
+            break
+        except TokenDecryptionError:
+            continue
+    if not token:
+        return
+    try:
+        await get_tiktok_client().revoke(token)
+    except Exception:  # noqa: BLE001 — provider best-effort; erase must not fail
+        pass
+
+
 async def purge_erased_identity_rows(
     db: AsyncSession,
     *,
@@ -271,6 +305,7 @@ async def purge_erased_identity_rows(
     await db.execute(delete(OrgIgChangeRequest).where(or_(*change_filters)))
     if org is not None:
         org.tiktok_oauth_pending_digest = None
+        await _revoke_tiktok_before_delete(db, org.id)
         await db.execute(delete(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id))
 
     # Claimed-by-this-user, plus unclaimed drafts whose email or handle is

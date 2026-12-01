@@ -16,7 +16,7 @@ from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.models.user import User
 from app.security import jwt
-from app.security.token_crypto import encrypt_token
+from app.security.token_crypto import decrypt_token, encrypt_token
 from app.services.tiktok_connection import tiktok_oauth_state_digest
 from app.timeutils import utcnow
 from tests.conftest import (
@@ -481,3 +481,152 @@ async def test_refresh_profile_rejects_view_as(
         headers={"Authorization": f"Bearer {view_as}"},
     )
     assert resp.status_code == 403
+
+
+async def _expire_access_token(db_session, org: Organization) -> None:
+    row = await db_session.get(OrgTiktokConnection, org.id)
+    assert row is not None
+    row.access_token_expires_at = utcnow() - timedelta(minutes=1)
+    await db_session.flush()
+
+
+@pytest.mark.asyncio
+async def test_refresh_persists_rotated_refresh_token(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """TikTok invalidates the old refresh token, so the new one must be stored."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    await _expire_access_token(db_session, org)
+
+    resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert resp.status_code == 200
+    assert fake_tiktok.refresh_calls == 1
+
+    row = await db_session.get(OrgTiktokConnection, org.id)
+    await db_session.refresh(row)
+    assert fake_tiktok.refresh_token_issued is not None
+    assert decrypt_token(row.refresh_token) == fake_tiktok.refresh_token_issued
+
+
+@pytest.mark.asyncio
+async def test_rotation_survives_profile_fetch_failure(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A failed profile call must not roll back the rotated refresh token."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    await _expire_access_token(db_session, org)
+    fake_tiktok.profile_fetch_error = BuzzAPIException(
+        errors.HTTP_ERROR, "TikTok profile fetch failed.", status_code=502
+    )
+
+    resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert resp.status_code == 502
+    assert fake_tiktok.refresh_token_issued is not None
+
+    row = await db_session.get(OrgTiktokConnection, org.id)
+    await db_session.refresh(row)
+    assert decrypt_token(row.refresh_token) == fake_tiktok.refresh_token_issued
+    assert row.reconnect_required is False
+
+
+@pytest.mark.asyncio
+async def test_dead_refresh_token_marks_reconnect_required(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A rejected refresh must persist the reconnect flag, not roll it back."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    await _expire_access_token(db_session, org)
+    fake_tiktok.refresh_error = BuzzAPIException(
+        errors.OAUTH_STATE_INVALID, "TikTok authorization expired.", status_code=401
+    )
+
+    resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_refresh_without_expiry_keeps_stored_deadline(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A refresh that omits ``refresh_expires_in`` must not erase the deadline."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    row = await db_session.get(OrgTiktokConnection, org.id)
+    original_deadline = row.refresh_token_expires_at
+    assert original_deadline is not None
+
+    await _expire_access_token(db_session, org)
+    fake_tiktok.refresh_expires_in = None
+
+    resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert resp.status_code == 200
+
+    await db_session.refresh(row)
+    assert row.refresh_token_expires_at is not None
+    assert row.refresh_token_expires_at == original_deadline
+
+
+@pytest.mark.asyncio
+async def test_rejected_refresh_persists_reconnect_required(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A 401 from TikTok must leave the row flagged, not silently connected."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    await _expire_access_token(db_session, org)
+    fake_tiktok.refresh_error = BuzzAPIException(
+        errors.OAUTH_STATE_INVALID, "TikTok authorization expired.", status_code=401
+    )
+
+    resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert resp.status_code == 401
+
+    row = await db_session.get(OrgTiktokConnection, org.id)
+    await db_session.refresh(row)
+    assert row.reconnect_required is True
+
+    profile = await app_client.get("/api/orgs/me", headers=headers)
+    assert profile.json()["data"]["tiktokConnectionStatus"] == "reconnect_required"
