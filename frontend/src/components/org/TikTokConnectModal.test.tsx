@@ -62,7 +62,7 @@ describe("TikTokConnectModal", () => {
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     expect(button.disabled).toBe(true);
-    expect(cancel.disabled).toBe(true);
+    expect(cancel.disabled).toBe(false);
     act(() => {
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
@@ -75,6 +75,62 @@ describe("TikTokConnectModal", () => {
     expect(onSaveDraftHandle).toHaveBeenCalledTimes(1);
     expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
     expect(window.location.href).toBe("https://www.tiktok.com/authorize");
+  });
+
+  it.each([
+    ["save", "close"], ["save", "animated-close"], ["save", "escape"], ["save", "cancel"], ["save", "unmount"],
+    ["bind", "close"], ["bind", "animated-close"], ["bind", "escape"], ["bind", "cancel"], ["bind", "unmount"],
+  ])("abandons a pending %s on %s", async (pendingStep, dismissal) => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const onSaveDraftHandle = jest.fn(() => pendingStep === "save" ? pending : Promise.resolve());
+    if (pendingStep === "bind") {
+      mockBindStart.mutateAsync.mockImplementation(async () => {
+        await pending;
+        return { authorizeUrl: "https://www.tiktok.com/authorize" };
+      });
+    }
+    const onClose = jest.fn();
+    const { unmount } = renderWithProviders(
+      <TikTokConnectModal
+        initialStage="handle"
+        hasConnection={false}
+        tiktokProfile={null}
+        effectiveHandle={null}
+        initialDraftHandle="test_org"
+        onSaveDraftHandle={onSaveDraftHandle}
+        initialError={null}
+        onClose={onClose}
+      />,
+    );
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
+    });
+    if (dismissal === "unmount") {
+      unmount();
+    } else if (dismissal === "animated-close") {
+      const nodeEnv = process.env.NODE_ENV;
+      Object.defineProperty(process.env, "NODE_ENV", { value: "development" });
+      try {
+        act(() => document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
+      } finally {
+        Object.defineProperty(process.env, "NODE_ENV", { value: nodeEnv });
+      }
+    } else {
+      act(() => {
+        if (dismissal === "escape") {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        } else {
+          document.querySelector<HTMLButtonElement>(dismissal === "cancel"
+            ? '[data-testid="tiktok-connect-cancel"]' : '[aria-label="Close"]')!.click();
+        }
+      });
+    }
+    expect(onClose).toHaveBeenCalledTimes(["unmount", "animated-close"].includes(dismissal) ? 0 : 1);
+    await act(async () => finish());
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(pendingStep === "save" ? 0 : 1);
+    expect(window.location.href).toBe("");
+    unmount();
   });
 
   it("reconnects without offering or saving a fallback handle", async () => {
