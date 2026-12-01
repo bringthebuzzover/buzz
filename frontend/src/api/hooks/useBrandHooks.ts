@@ -158,8 +158,21 @@ export function useBrandAggregate() {
   });
 }
 
-export function useEngagementSeries(bucketCount = 12, windowDays = 14) {
+export type BrandTopRegion = components["schemas"]["BrandTopRegion"];
+
+export function useBrandTopRegions() {
   const { status } = useAuth();
+  return useQuery({
+    queryKey: ["brand-top-regions"],
+    queryFn: async () => {
+      const { data } = await apiFetch<BrandTopRegion[]>("/api/brands/me/top-regions");
+      return data;
+    },
+    enabled: status === "authenticated",
+  });
+}
+
+export function useEngagementSeries(bucketCount = 12, windowDays = 14) {  const { status } = useAuth();
   return useQuery({
     queryKey: ["engagement-series", bucketCount, windowDays],
     queryFn: async () => {

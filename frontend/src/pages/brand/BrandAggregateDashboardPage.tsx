@@ -10,6 +10,7 @@ import { Link, useLocation } from "react-router-dom";
 import AggregateTotalsCards from "../../components/brand/AggregateTotalsCards";
 import ApiCompareDropsTable from "../../components/brand/ApiCompareDropsTable";
 import EngagementOverTimeChart from "../../components/brand/EngagementOverTimeChart";
+import TopRegionsPanel from "../../components/brand/TopRegionsPanel";
 import {
   DEFAULT_ENGAGEMENT_RANGE,
   ENGAGEMENT_RANGES,
@@ -19,6 +20,7 @@ import {
   useBrandAggregate,
   useBrandDropRequests,
   useBrandDrops,
+  useBrandTopRegions,
   useEngagementSeries,
   type BrandDropItem,
   type BrandDropRequest,
@@ -35,7 +37,7 @@ import { QueryStatePanel, StatePanel } from "../../components/ui/StatePanel";
 import { Table, TBody, THead, Td, Th, Tr } from "../../components/ui/Table";
 import { quietLinkClass } from "../../components/ui/navItem";
 import { useMdUp } from "../../hooks/useMdUp";
-import { SURFACE, STACK, TEXT } from "../../theme/tokens";
+import { GAP, SURFACE, STACK, TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
 
 function DashboardHeader() {
@@ -205,6 +207,7 @@ function mapEngagementSeries(points: EngagementPoint[]) {
 
 function ApiDashboard() {
   const location = useLocation();
+  const mdUp = useMdUp();
   const ticketSubmitted = Boolean(
     (location.state as { ticketSubmitted?: boolean } | null)?.ticketSubmitted,
   );
@@ -227,6 +230,13 @@ function ApiDashboard() {
     isFetching: seriesFetching,
     isError: seriesError,
   } = useEngagementSeries(seriesPreset.bucketCount, seriesPreset.days);
+  // Regions are chart-adjacent and independent: their failure must not take
+  // down the dashboard, same rule the engagement series follows.
+  const {
+    data: topRegions,
+    isLoading: regionsLoading,
+    isError: regionsError,
+  } = useBrandTopRegions();
 
   // Engagement series is chart-only — don't fail the whole dashboard if it errors.
   const isLoading = aggLoading || dropsLoading || requestsLoading;
@@ -275,18 +285,32 @@ function ApiDashboard() {
       ) : (
         <>
           <AggregateTotalsCards metrics={mapAggregate(agg)} />
-          {seriesError ? (
-            <StatePanel>Engagement over time is temporarily unavailable.</StatePanel>
-          ) : seriesLoading ? (
-            <StatePanel>Loading engagement chart…</StatePanel>
-          ) : (
-            <EngagementOverTimeChart
-              points={mapEngagementSeries(series ?? [])}
-              range={range}
-              onRangeChange={setRange}
-              isFetching={seriesFetching}
+          <div
+            className={cn(
+              GAP.default,
+              mdUp
+                ? "grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-stretch"
+                : "flex flex-col",
+            )}
+          >
+            {seriesError ? (
+              <StatePanel>Engagement over time is temporarily unavailable.</StatePanel>
+            ) : seriesLoading ? (
+              <StatePanel>Loading engagement chart…</StatePanel>
+            ) : (
+              <EngagementOverTimeChart
+                points={mapEngagementSeries(series ?? [])}
+                range={range}
+                onRangeChange={setRange}
+                isFetching={seriesFetching}
+              />
+            )}
+            <TopRegionsPanel
+              regions={topRegions ?? []}
+              loading={regionsLoading}
+              error={regionsError}
             />
-          )}
+          </div>
           <ApiCompareDropsTable drops={items} />
         </>
       )}

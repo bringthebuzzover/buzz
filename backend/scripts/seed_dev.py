@@ -243,6 +243,19 @@ def _build_seed_rows() -> dict[str, list[Base]]:
         edu_email="pending-org@stanford.edu",
         email_verified_at=now,
     )
+    org_user_east = User(
+        id=_uuid(12),
+        portal_role=PortalRole.ORG.value,
+        status=OrgUserStatus.ACTIVE.value,
+        instagram_user_id="ig_seed_org_east",
+        instagram_username="nyurowing",
+        instagram_access_token=encrypt_token("seed-long-lived-token-east"),
+        instagram_token_issued_at=now,
+        instagram_token_expires_at=now + timedelta(days=60),
+        instagram_token_refreshed_at=now,
+        edu_email="rowing@nyu.edu",
+        email_verified_at=now,
+    )
     # Just completed Instagram OAuth but has not submitted a profile yet
     # (buzz-ops engineering/architecture.md §3.4 Phase 1 end state). No ``organizations`` row.
     org_user_onboarding = User(
@@ -318,6 +331,27 @@ def _build_seed_rows() -> dict[str, list[Base]]:
         city="Stanford",
         state="CA",
         claimed_instagram_username="stanfordhackers",
+    )
+    # A second active org in another BEA region, so the top-regions panel has a
+    # ranking to show instead of a single row.
+    org_east = Organization(
+        id=_uuid(13),
+        user_id=org_user_east.id,
+        org_name="NYU Rowing Team",
+        university="New York University",
+        follower_count=3100,
+        member_count=64,
+        category=OrgCategory.SPORTS.value,
+        city="New York",
+        state="NY",
+        contact_name="Jordan Ellis",
+        delivery_address="70 Washington Square S, New York, NY 10012",
+        shipping_line1="70 Washington Square S",
+        shipping_city="New York",
+        shipping_state="NY",
+        shipping_postal_code="10012",
+        approved_at=now,
+        claimed_instagram_username="nyurowing",
     )
 
     # --- Brands ------------------------------------------------------------
@@ -494,6 +528,17 @@ def _build_seed_rows() -> dict[str, list[Base]]:
         decision_at=now - timedelta(days=6),
         decision_sent_at=now - timedelta(days=6),
     )
+    app_accepted_east = DropApplication(
+        id=_uuid(42),
+        drop_id=drop_shipped.id,
+        org_id=org_east.id,
+        decision=ApplicationDecision.ACCEPTED.value,
+        pitch="Manhattan rowing team, 3k engaged followers.",
+        allocated_units=20,
+        applied_at=now - timedelta(days=24),
+        decision_at=now - timedelta(days=6),
+        decision_sent_at=now - timedelta(days=6),
+    )
     app_accepted_finished = DropApplication(
         id=_uuid(41),
         drop_id=drop_finished.id,
@@ -618,6 +663,25 @@ def _build_seed_rows() -> dict[str, list[Base]]:
         follows=3,
         metrics_updated_at=now,
     )
+    post_east = SocialPost(
+        id=_uuid(55),
+        org_id=org_east.id,
+        platform=Platform.INSTAGRAM.value,
+        external_id="ig_seed_east_1",
+        url="https://instagram.com/p/seed5",
+        caption="Game day essentials unlocked — hoodies from @northwindapparel",
+        media_type=SocialMediaType.IMAGE.value,
+        media_product_type=SocialMediaProductType.FEED.value,
+        posted_at=now - timedelta(days=8),
+        likes=640,
+        comments=41,
+        reach=3300,
+        views=7200,
+        saved=18,
+        shares=6,
+        total_interactions=71,
+        metrics_updated_at=now,
+    )
     post_unlinked = SocialPost(
         id=_uuid(52),
         org_id=org_active.id,
@@ -661,6 +725,13 @@ def _build_seed_rows() -> dict[str, list[Base]]:
         source=PostLinkSource.ORG_MANUAL.value,
         linked_at=now - timedelta(days=62),
     )
+    link_east = PostCampaignLink(
+        id=_uuid(64),
+        post_id=post_east.id,
+        application_id=app_accepted_east.id,
+        source=PostLinkSource.ORG_MANUAL.value,
+        linked_at=now - timedelta(days=6),
+    )
     suggestion = PostCampaignSuggestion(
         id=_uuid(70),
         post_id=post_unlinked.id,
@@ -691,13 +762,14 @@ def _build_seed_rows() -> dict[str, list[Base]]:
             org_user_active,
             org_user_pending,
             org_user_onboarding,
+            org_user_east,
             brand_user_1,
             brand_user_2,
             brand_user_saie,
             brand_user_david,
             brand_user_bloom,
         ],
-        "organizations": [org_active, org_pending],
+        "organizations": [org_active, org_pending, org_east],
         "brands": [brand_a, brand_b, brand_saie, brand_david, brand_bloom],
         "drop_requests": [request_e2e],
         "drops": [
@@ -714,6 +786,7 @@ def _build_seed_rows() -> dict[str, list[Base]]:
             app_accepted_finished,
             app_applied_review,
             app_saie,
+            app_accepted_east,
         ],
         "drop_apply_intents": [intent_pending_org],
         "drop_application_shipments": [
@@ -735,6 +808,7 @@ def _build_seed_rows() -> dict[str, list[Base]]:
             post_feed,
             post_reels_month,
             post_feed_quarter,
+            post_east,
             post_unlinked,
         ],
         "post_campaign_links": [
@@ -742,6 +816,7 @@ def _build_seed_rows() -> dict[str, list[Base]]:
             link_feed,
             link_reels_month,
             link_feed_quarter,
+            link_east,
         ],
         "post_campaign_suggestions": [suggestion],
         "drop_tracker_events": [tracker_brief],

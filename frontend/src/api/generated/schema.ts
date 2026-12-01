@@ -1853,6 +1853,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/brands/me/top-regions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Top Regions
+         * @description Reach and engagement by BEA region, across every drop in the report.
+         *
+         *     Returns every bucket with both metrics so the client can switch the ranking
+         *     without a round trip; the list is at most nine rows.
+         */
+        get: operations["get_top_regions_api_brands_me_top_regions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/campaigns": {
         parameters: {
             query?: never;
@@ -4296,6 +4319,24 @@ export interface components {
             token: string;
         };
         /**
+         * BrandTopRegion
+         * @description Share of a brand's reported activity from one BEA region (§8.1).
+         *
+         *     ``region`` is ``None`` for participants whose state is unknown (erased orgs
+         *     and rows from before ship-to was collected); the client labels that bucket
+         *     rather than hiding the activity.
+         */
+        BrandTopRegion: {
+            /** Engagement */
+            engagement: number;
+            /** Postcount */
+            postCount: number;
+            /** Reach */
+            reach: number;
+            /** Region */
+            region: string | null;
+        };
+        /**
          * CampaignAggregateResponse
          * @description Per-campaign rollup (ports ``computeCampaignAggregate``, architecture §7.3).
          *
@@ -5115,6 +5156,16 @@ export interface components {
         DataResponse_list_BrandDropRequestResponse__: {
             /** Data */
             data?: components["schemas"]["BrandDropRequestResponse"][] | null;
+            error?: components["schemas"]["ErrorDetail"] | null;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** DataResponse[list[BrandTopRegion]] */
+        DataResponse_list_BrandTopRegion__: {
+            /** Data */
+            data?: components["schemas"]["BrandTopRegion"][] | null;
             error?: components["schemas"]["ErrorDetail"] | null;
             /** Meta */
             meta?: {
@@ -9642,6 +9693,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataResponse_BrandIgChangeRequestResponse_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
+    get_top_regions_api_brands_me_top_regions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_list_BrandTopRegion__"];
                 };
             };
             /** @description Unprocessable Entity */

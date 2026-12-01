@@ -357,3 +357,17 @@ class EngagementSeriesPoint(CamelModel):
     timestamp: int
     engagement: int
     reach: int
+
+
+class BrandTopRegion(CamelModel):
+    """Share of a brand's reported activity from one BEA region (§8.1).
+
+    ``region`` is ``None`` for participants whose state is unknown (erased orgs
+    and rows from before ship-to was collected); the client labels that bucket
+    rather than hiding the activity.
+    """
+
+    region: str | None
+    reach: int
+    engagement: int
+    post_count: int

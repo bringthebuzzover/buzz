@@ -811,3 +811,180 @@ class TestEngagementSeries:
         # (not a single-cliff of 0…0,12).
         assert any(e < 12 for e in engagements[:-1])
         assert any(e > 0 for e in engagements[:-1])
+
+
+class TestTopRegions:
+    """Reach/engagement grouped by the participating org's BEA region."""
+
+    async def _brand_with_posts(
+        self,
+        db_session,
+        *,
+        states: list[str | None],
+        reach: list[int | None],
+        likes: int = 10,
+        comments: int = 2,
+    ):
+        from tests.conftest import make_post_link, make_social_post
+
+        _, brand, headers = await _brand_ctx(db_session)
+        drop = await make_drop(db_session, brand)
+        for state, post_reach in zip(states, reach, strict=True):
+            org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+            org = await make_org(db_session, org_user)
+            org.shipping_state = state
+            org.state = state
+            await db_session.flush()
+            app = await make_application(
+                db_session, drop, org, decision=ApplicationDecision.ACCEPTED
+            )
+            post = await make_social_post(
+                db_session, org, likes=likes, comments=comments, reach=post_reach
+            )
+            await make_post_link(db_session, post, app)
+        return brand, headers
+
+    async def test_always_returns_all_eight_bea_regions(self, app_client: AsyncClient, db_session):
+        """The panel keeps a fixed length, so empty regions come back as zeros."""
+        _, headers = await self._brand_with_posts(db_session, states=["CA"], reach=[300])
+        res = await app_client.get("/api/brands/me/top-regions", headers=headers)
+        assert res.status_code == 200
+        data = res.json()["data"]
+        assert [row["region"] for row in data] == [
+            "New England",
+            "Mid East",
+            "Great Lakes",
+            "Plains",
+            "Southeast",
+            "Southwest",
+            "Rocky Mountains",
+            "Far West",
+        ]
+        far_west = next(row for row in data if row["region"] == "Far West")
+        assert far_west == {"region": "Far West", "reach": 300, "engagement": 12, "postCount": 1}
+        # Every other region is present and zeroed rather than omitted.
+        for row in data:
+            if row["region"] != "Far West":
+                assert row["reach"] == 0
+                assert row["postCount"] == 0
+
+    async def test_groups_two_states_into_one_region(self, app_client: AsyncClient, db_session):
+        """CA and WA both live in Far West, so they roll up into one row."""
+        _, headers = await self._brand_with_posts(db_session, states=["CA", "WA"], reach=[300, 200])
+        res = await app_client.get("/api/brands/me/top-regions", headers=headers)
+        data = res.json()["data"]
+        far_west = next(row for row in data if row["region"] == "Far West")
+        assert far_west["reach"] == 500
+        assert far_west["engagement"] == 24
+        assert far_west["postCount"] == 2
+
+    async def test_distinct_regions_carry_their_own_totals(
+        self, app_client: AsyncClient, db_session
+    ):
+        """Order is the fixed BEA order; the client ranks by value."""
+        _, headers = await self._brand_with_posts(db_session, states=["NY", "CA"], reach=[100, 900])
+        res = await app_client.get("/api/brands/me/top-regions", headers=headers)
+        by_name = {row["region"]: row["reach"] for row in res.json()["data"]}
+        assert by_name["Far West"] == 900
+        assert by_name["Mid East"] == 100
+
+    async def test_unknown_state_appends_after_the_eight(self, app_client: AsyncClient, db_session):
+        """An erased or legacy org has no state; its activity still counts."""
+        _, headers = await self._brand_with_posts(
+            db_session, states=["CA", None], reach=[100, 5000]
+        )
+        res = await app_client.get("/api/brands/me/top-regions", headers=headers)
+        data = res.json()["data"]
+        assert len(data) == 9
+        assert data[-1]["region"] is None
+        assert data[-1]["reach"] == 5000
+
+    async def test_null_reach_keeps_the_row(self, app_client: AsyncClient, db_session):
+        _, headers = await self._brand_with_posts(db_session, states=["TX"], reach=[None])
+        res = await app_client.get("/api/brands/me/top-regions", headers=headers)
+        southwest = next(row for row in res.json()["data"] if row["region"] == "Southwest")
+        assert southwest["reach"] == 0
+        assert southwest["engagement"] == 12
+        assert southwest["postCount"] == 1
+
+    async def test_sum_matches_brand_aggregate(self, app_client: AsyncClient, db_session):
+        """The panel total must agree with the KPI tiles above it."""
+        _, headers = await self._brand_with_posts(
+            db_session, states=["CA", "NY", None], reach=[400, 250, None]
+        )
+        regions = (await app_client.get("/api/brands/me/top-regions", headers=headers)).json()[
+            "data"
+        ]
+        agg = (await app_client.get("/api/brands/me/aggregate", headers=headers)).json()["data"]
+        assert sum(row["reach"] for row in regions) == agg["totalReach"]
+        assert sum(row["engagement"] for row in regions) == agg["totalEngagement"]
+        assert sum(row["postCount"] for row in regions) == agg["totalPosts"]
+
+    async def test_excludes_drafts_hidden_drops_and_unlinked_posts(
+        self, app_client: AsyncClient, db_session
+    ):
+        from tests.conftest import make_post_link, make_social_post
+
+        _, brand, headers = await _brand_ctx(db_session)
+        draft = await make_drop(db_session, brand, published_at=None)
+        hidden = await make_drop(db_session, brand)
+        hidden.hidden_at = hidden.published_at
+        await db_session.flush()
+
+        for drop in (draft, hidden):
+            org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+            org = await make_org(db_session, org_user)
+            org.shipping_state = "CA"
+            await db_session.flush()
+            app = await make_application(
+                db_session, drop, org, decision=ApplicationDecision.ACCEPTED
+            )
+            post = await make_social_post(db_session, org, reach=777)
+            await make_post_link(db_session, post, app)
+
+        # A post from another brand's org that was never linked in.
+        orphan_org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        orphan_org = await make_org(db_session, orphan_org_user)
+        orphan_org.shipping_state = "NY"
+        await db_session.flush()
+        await make_social_post(db_session, orphan_org, reach=999)
+
+        # Draft and hidden drops contribute nothing, so every region is zero.
+        res = await app_client.get("/api/brands/me/top-regions", headers=headers)
+        data = res.json()["data"]
+        assert len(data) == 8
+        assert all(row["postCount"] == 0 and row["reach"] == 0 for row in data)
+
+    async def test_other_brands_data_is_excluded(self, app_client: AsyncClient, db_session):
+        """Two brands in one test: each sees only its own participants.
+
+        ``_brand_ctx`` pins the company email, so the second context is built by
+        hand (``make_brand`` defaults to a unique one).
+        """
+        other_user = await persist(db_session, make_user(role=PortalRole.BRAND))
+        other_brand = await make_brand(db_session)
+        other_brand.user_id = other_user.id
+        await db_session.flush()
+        other_headers = {"Authorization": f"Bearer {mint_access_token(other_user)}"}
+
+        org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, org_user)
+        org.shipping_state = "CA"
+        await db_session.flush()
+        other_drop = await make_drop(db_session, other_brand)
+        app = await make_application(
+            db_session, other_drop, org, decision=ApplicationDecision.ACCEPTED
+        )
+        post = await make_social_post(db_session, org, reach=800)
+        await make_post_link(db_session, post, app)
+
+        _, _, headers = await _brand_ctx(db_session)
+        res = await app_client.get("/api/brands/me/top-regions", headers=headers)
+        assert res.status_code == 200
+        mine = res.json()["data"]
+        assert len(mine) == 8
+        assert all(row["reach"] == 0 for row in mine)
+
+        other = await app_client.get("/api/brands/me/top-regions", headers=other_headers)
+        far_west = next(row for row in other.json()["data"] if row["region"] == "Far West")
+        assert far_west["reach"] == 800

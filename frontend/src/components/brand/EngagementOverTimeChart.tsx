@@ -245,7 +245,7 @@ export default function EngagementOverTimeChart({
   );
 
   return (
-    <Card kind="panel" pad="card">
+    <Card kind="panel" pad="card" className="flex h-full flex-col">
       {header}
 
       <div
@@ -270,7 +270,7 @@ export default function EngagementOverTimeChart({
         </span>
       </div>
 
-      <div className="relative">
+      <div className="relative flex flex-1 flex-col justify-center">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
