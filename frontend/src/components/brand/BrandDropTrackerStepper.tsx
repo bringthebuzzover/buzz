@@ -1,6 +1,6 @@
 /**
  * Read-only drop progress. Pen `Stepper / Step`: a 4px bar per stage, yellow
- * once the drop reaches it. Per-org tracking lists live on the org rows below.
+ * once the drop reaches it.
  */
 import {
   DRAFT_NOT_PUBLISHED,
@@ -27,7 +27,6 @@ export default function BrandDropTrackerStepper({
 }) {
   // Draft and canceled are not in the published order (-1), so nothing is lit.
   const currentIdx = PUBLISHED_STAGES.indexOf(currentStage);
-  const live = currentStage === "live" || currentStage === "wrapped";
 
   return (
     <Card kind="panel" pad="card" className="flex flex-col gap-5">
@@ -67,11 +66,6 @@ export default function BrandDropTrackerStepper({
       ) : null}
       {currentStage === "canceled" ? (
         <Notice>BUZZ canceled this drop. Nothing more happens on it.</Notice>
-      ) : null}
-      {live ? (
-        <Notice tone="accent">
-          Tracking numbers are listed on each accepted organization below.
-        </Notice>
       ) : null}
     </Card>
   );
