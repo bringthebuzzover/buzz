@@ -32,18 +32,6 @@ export default function PostCard({
 }) {
   const showThumb = !hideEmptyThumb || displayableImageSrc(thumb) != null;
   return (
-<<<<<<< HEAD
-    <li className={cn(SURFACE.tile, PAD.default, "flex flex-wrap items-start gap-4")}>
-      {showThumb ? (
-        <RemoteImage
-          src={thumb}
-          label="Post"
-          alt=""
-          fallback="placeholder"
-          className="h-[120px] w-24 shrink-0 rounded-buzzCard object-cover"
-        />
-      ) : null}
-=======
     <li
       className={cn(
         SURFACE.tile,
@@ -51,27 +39,24 @@ export default function PostCard({
         "group flex flex-wrap items-start gap-4 transition-colors hover:border-line",
       )}
     >
-      <RemoteImage
-        src={thumb}
-        label="Post"
-        alt=""
-        fallback="placeholder"
-        className="h-[120px] w-24 shrink-0 rounded-buzzCard border border-line object-cover"
-      />
->>>>>>> 7f2f4a7 (style(posts): dates on every post row and tighter caption safety)
+      {showThumb ? (
+        <RemoteImage
+          src={thumb}
+          label="Post"
+          alt=""
+          fallback="placeholder"
+          className="h-[120px] w-24 shrink-0 rounded-buzzCard border border-line object-cover"
+        />
+      ) : null}
       <div className="min-w-0 flex-1 basis-56">
         <div className={cn(TEXT.body, "line-clamp-2 font-medium text-primary")}>
           {caption}
         </div>
-<<<<<<< HEAD
         {meta != null ? (
-          <p className="mt-1 flex items-center gap-1.5 text-xs text-quiet">{meta}</p>
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-quiet">
+            {meta}
+          </p>
         ) : null}
-=======
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-quiet">
-          {meta}
-        </p>
->>>>>>> 7f2f4a7 (style(posts): dates on every post row and tighter caption safety)
         <PostInsights post={post} />
       </div>
       {aside}
