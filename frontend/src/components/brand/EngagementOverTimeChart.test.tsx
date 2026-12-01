@@ -93,6 +93,29 @@ it("exposes every point to assistive tech through a table", () => {
   expect(rows[2].textContent).toContain("5,000");
 });
 
+it("omits the year from the range label within one calendar year", () => {
+  const { container } = render();
+  const description = container.querySelector("h3")?.nextElementSibling;
+  // Month-day only; a year here would be noise on a 10-day window.
+  expect(description?.textContent).toContain("Cumulative total,");
+  expect(description?.textContent).toContain("→");
+  expect(description?.textContent).not.toMatch(/20\d\d/);
+});
+
+it("adds the year to the range label when the window crosses one", () => {
+  // A 365-day window ends in the same month it starts, so without the year the
+  // header reads "Dec 1 → Nov 30" — backwards. This is the Year preset.
+  // Both endpoints must carry a year; the exact days are timezone-dependent.
+  const crossYear: EngagementTimeSeriesPoint[] = [
+    { timestamp: Date.UTC(2025, 11, 1), engagement: 100, reach: 900 },
+    { timestamp: Date.UTC(2026, 5, 15), engagement: 500, reach: 4000 },
+    { timestamp: Date.UTC(2026, 10, 30), engagement: 873, reach: 5000 },
+  ];
+  const { container } = render(crossYear);
+  const description = container.querySelector("h3")?.nextElementSibling?.textContent ?? "";
+  expect(description).toMatch(/2025 → .*2026/);
+});
+
 it("shows both series values in the hover tooltip", () => {
   const { container } = render();
   act(() => {

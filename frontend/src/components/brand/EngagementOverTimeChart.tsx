@@ -51,6 +51,19 @@ function formatDate(ms: number): string {
   });
 }
 
+/**
+ * Axis and header label. The year view spans 365 days, so a bare "Dec 27 →
+ * Nov 27" reads backwards; add the year only when the span crosses one.
+ * Same-month spans (Week, Month) stay terse.
+ */
+function formatRangeDate(ms: number, withYear: boolean): string {
+  return new Date(ms).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(withYear ? { year: "numeric" as const } : {}),
+  });
+}
+
 function niceMax(maxValue: number): number {
   if (maxValue <= 0) return 10;
   const exponent = Math.floor(Math.log10(maxValue));
@@ -99,6 +112,11 @@ export default function EngagementOverTimeChart({
     const reachYs = points.map((p) => yFor(p.reach, reachMax));
     const engagementLine = buildPath(xs, engagementYs);
     const areaPath = `${engagementLine} L ${xs[xs.length - 1]} ${PADDING.top + INNER_HEIGHT} L ${xs[0]} ${PADDING.top + INNER_HEIGHT} Z`;
+    // A window longer than a calendar year can't be labelled "Dec 27 → Nov 27"
+    // without reading backwards, so those labels carry the year.
+    const spansYears =
+      new Date(points[0].timestamp).getFullYear() !==
+      new Date(points[points.length - 1].timestamp).getFullYear();
     return {
       xs,
       engagementYs,
@@ -108,6 +126,7 @@ export default function EngagementOverTimeChart({
       areaPath,
       engagementMax,
       reachMax,
+      spansYears,
     };
   }, [points]);
 
@@ -128,7 +147,10 @@ export default function EngagementOverTimeChart({
       title="Engagement and reach over time"
       description={
         chart
-          ? `Cumulative total, ${formatDate(points[0].timestamp)} → ${formatDate(points[points.length - 1].timestamp)}`
+          ? `Cumulative total, ${formatRangeDate(points[0].timestamp, chart.spansYears)} → ${formatRangeDate(
+              points[points.length - 1].timestamp,
+              chart.spansYears,
+            )}`
           : "Cumulative total to date"
       }
       actions={
@@ -250,7 +272,7 @@ export default function EngagementOverTimeChart({
               className="fill-quiet"
               style={{ fontSize: 11 }}
             >
-              {formatDate(points[index].timestamp)}
+              {formatRangeDate(points[index].timestamp, chart.spansYears)}
             </text>
           ))}
 
