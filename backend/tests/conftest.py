@@ -8,8 +8,9 @@ back on teardown — see ``db_session`` below.
 The constraint tests in ``test_constraints.py`` need to flush/commit and
 then catch ``IntegrityError`` from a second statement. We use SQLAlchemy's
 standard "join an external transaction" recipe so the session runs inside
-a SAVEPOINT that is automatically restarted after each commit; that way a
-failing commit only burns the savepoint, never the outer transaction.
+a SAVEPOINT managed by ``join_transaction_mode="create_savepoint"``; new
+session transactions get new savepoints, and a failing commit never ends
+the outer transaction.
 
 We deliberately do NOT use a session-scoped async engine. pytest-asyncio
 1.x creates one event loop per test, so a session-scoped async fixture
@@ -27,14 +28,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient, Cookies
-from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.orm import Session, SessionTransaction
 
 from app.config import settings
 from app.deps.db import get_db
@@ -137,25 +136,18 @@ async def engine() -> AsyncIterator[AsyncEngine]:
 async def db_session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     """Per-test ``AsyncSession`` rolled back at teardown.
 
-    Implements the standard "join an external transaction" pattern so
-    tests can ``commit()`` mid-body (the constraint tests do this) without
-    leaking state to neighbouring tests.
+    SQLAlchemy manages session SAVEPOINTs via ``create_savepoint`` inside
+    an external transaction, so tests can commit or roll back mid-body
+    without ending the outer transaction or leaking state to other tests.
     """
 
     connection = await engine.connect()
     outer_txn = await connection.begin()
 
-    session_factory = async_sessionmaker(bind=connection, expire_on_commit=False)
+    session_factory = async_sessionmaker(
+        bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
+    )
     session = session_factory()
-    await session.begin_nested()
-
-    @event.listens_for(session.sync_session, "after_transaction_end")
-    def _restart_savepoint(sync_session: Session, transaction: SessionTransaction) -> None:
-        # When the SAVEPOINT used by the session ends (either normal commit
-        # or rollback after IntegrityError), open a fresh one so subsequent
-        # session operations stay isolated from the outer transaction.
-        if transaction.nested and transaction.parent is not None and not transaction.parent.nested:
-            sync_session.begin_nested()
 
     try:
         yield session

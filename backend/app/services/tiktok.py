@@ -29,6 +29,19 @@ _PROFILE_FIELDS = (
 _FORM_HEADERS = {"Content-Type": "application/x-www-form-urlencoded"}
 
 
+class TiktokRotatedRefreshError(BuzzAPIException):
+    """An incomplete refresh body that still rotated the refresh token.
+
+    TikTok invalidated the token that was sent, so callers must persist
+    ``rotated_refresh_token`` before reporting the failure. It is not put in
+    ``details`` because the API error handler echoes ``details`` to clients.
+    """
+
+    def __init__(self, message: str, *, rotated_refresh_token: str, status_code: int) -> None:
+        super().__init__(errors.OAUTH_TOKEN_RESPONSE_INVALID, message, status_code=status_code)
+        self.rotated_refresh_token = rotated_refresh_token
+
+
 @dataclass(frozen=True)
 class TiktokTokenBundle:
     access_token: str
@@ -560,15 +573,25 @@ def _parse_token_response(
             "TikTok token response was invalid.",
             status_code=error_status,
         )
+    # Read first: a refresh body that rotated the token but is otherwise
+    # incomplete must still hand the new token back to the caller.
+    refresh = data.get("refresh_token")
+    refresh_token = str(refresh).strip() if isinstance(refresh, str) and refresh.strip() else None
+
     access = data.get("access_token")
-    if not isinstance(access, str) or not access.strip():
-        raise BuzzAPIException(
-            errors.OAUTH_TOKEN_RESPONSE_INVALID,
-            "TikTok token response was incomplete.",
-            status_code=error_status,
-        )
     open_id = data.get("open_id")
-    if not isinstance(open_id, str) or not open_id.strip():
+    if (
+        not isinstance(access, str)
+        or not access.strip()
+        or not isinstance(open_id, str)
+        or not open_id.strip()
+    ):
+        if refresh_token and not initial_grant:
+            raise TiktokRotatedRefreshError(
+                "TikTok token response was incomplete.",
+                rotated_refresh_token=refresh_token,
+                status_code=error_status,
+            )
         raise BuzzAPIException(
             errors.OAUTH_TOKEN_RESPONSE_INVALID,
             "TikTok token response was incomplete.",
@@ -576,8 +599,6 @@ def _parse_token_response(
         )
     open_id = open_id.strip()
 
-    refresh = data.get("refresh_token")
-    refresh_token = str(refresh).strip() if isinstance(refresh, str) and refresh.strip() else None
     if initial_grant and not refresh_token:
         raise BuzzAPIException(
             errors.OAUTH_TOKEN_RESPONSE_INVALID,
@@ -617,14 +638,17 @@ def _parse_token_response(
         )
 
     scope = _scope_tuple(str(data.get("scope") or "")) if data.get("scope") else ()
-    if scope:
+    # A refresh that narrows the grant has already rotated the refresh token.
+    # Return it so the caller can persist it and force a reconnect; raising
+    # here would strand a live grant that disconnect could never revoke.
+    if initial_grant:
+        if not scope:
+            raise BuzzAPIException(
+                errors.OAUTH_TOKEN_RESPONSE_INVALID,
+                "TikTok did not return the required permissions.",
+                status_code=error_status,
+            )
         _require_scopes(scope)
-    elif initial_grant:
-        raise BuzzAPIException(
-            errors.OAUTH_TOKEN_RESPONSE_INVALID,
-            "TikTok did not return the required permissions.",
-            status_code=error_status,
-        )
 
     return TiktokTokenBundle(
         access_token=access,
