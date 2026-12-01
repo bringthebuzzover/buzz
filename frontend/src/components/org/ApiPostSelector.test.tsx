@@ -1,7 +1,9 @@
 /**
  * Linked posts card shows stored Instagram insights next to likes and comments.
  */
+import { act } from "react";
 import { renderToString } from "react-dom/server";
+import { renderWithProviders } from "../../testUtils";
 import ApiPostSelector from "./ApiPostSelector";
 import type { PostItem } from "../../api/hooks/useOrgHooks";
 
@@ -44,6 +46,9 @@ function post(overrides: Partial<PostItem> = {}): PostItem {
 }
 
 const mockPosts = jest.fn();
+const mockProfile = jest.fn(
+  (): { data: undefined | { tiktokConnectionStatus: string } } => ({ data: undefined }),
+);
 
 jest.mock("../../api/hooks/useOrgHooks", () => ({
   useOrgPosts: () => mockPosts(),
@@ -53,11 +58,34 @@ jest.mock("../../api/hooks/useOrgHooks", () => ({
   useUnlinkPost: () => ({ mutate: jest.fn(), isPending: false, error: null }),
   useAcceptSuggestion: () => ({ mutate: jest.fn(), isPending: false, error: null }),
   useDismissSuggestion: () => ({ mutate: jest.fn(), isPending: false, error: null }),
-  useOrgProfile: () => ({ data: undefined }),
+  useOrgProfile: () => mockProfile(),
 }));
 
 
 describe("ApiPostSelector insights", () => {
+  beforeEach(() => {
+    mockProfile.mockReturnValue({ data: undefined });
+  });
+
+  it.each([
+    ["unlinked", "Connect TikTok on your profile to sync your videos here."],
+    ["connected", "No TikTok videos from the last 30 days were found yet."],
+    ["reconnect_required", "No TikTok videos from the last 30 days were found yet."],
+  ])("shows the TikTok empty state for %s accounts", (status, message) => {
+    mockPosts.mockReturnValue({ isLoading: false, data: [] });
+    mockProfile.mockReturnValue({ data: { tiktokConnectionStatus: status } });
+    const { container } = renderWithProviders(
+      <ApiPostSelector applicationId={APPLICATION_ID} readOnly />,
+    );
+    // Native React DOM harness; Testing Library is not installed.
+    // eslint-disable-next-line testing-library/no-container
+    const tab = container.querySelector<HTMLButtonElement>('[data-testid="tab-tiktok"]');
+    act(() => tab!.click());
+    const text = container.textContent ?? "";
+    expect(text).toContain(message);
+    expect(text.includes("Connect TikTok")).toBe(status === "unlinked");
+  });
+
   it("shows Views, Shares and Reach on the linked post", () => {
     mockPosts.mockReturnValue({
       isLoading: false,
