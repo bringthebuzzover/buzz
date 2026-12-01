@@ -48,6 +48,7 @@ export function OrgTracking({ shipments }: { shipments: Shipment[] }) {
                       href={shipment.trackUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-testid={`track-link-${shipment.id}`}
                       className={cn(
                         "underline decoration-buzz-paper30 underline-offset-4 transition hover:decoration-primary",
                         focusRingClass,
