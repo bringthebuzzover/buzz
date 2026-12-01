@@ -25,6 +25,7 @@ import {
 import { Button, ErrorBanner } from "../forms/controls";
 import PostCard from "../posts/PostCard";
 import { formatInsightCount } from "../posts/insightMetrics";
+import { relativePostTime } from "../../utils/relativePostTime";
 import { Card, CardHeader } from "../ui/Card";
 import { Chip } from "../ui/Chip";
 import { Tabs } from "../ui/Tabs";
@@ -112,7 +113,7 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
                   className="h-14 w-14 shrink-0 rounded-buzzCard object-cover"
                 />
                 <div className="min-w-0 flex-1 basis-40">
-                  <p className={cn(TEXT.body, "truncate font-medium text-primary")}>
+                  <p className={cn(TEXT.body, "line-clamp-2 font-medium text-primary")}>
                     {s.caption || "(no caption)"}
                   </p>
                   <p className="mt-1 text-xs text-quiet">
@@ -193,11 +194,16 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
                   meta={
                     <>
                       <PlatformIcon platform={post.platform} />
-                      {`${formatInsightCount(post.likes)} likes · ${formatInsightCount(post.comments)} comments`}
+                      <span>{`${formatInsightCount(post.likes)} likes · ${formatInsightCount(post.comments)} comments`}</span>
+                      <span aria-hidden>·</span>
+                      <span>{relativePostTime(post.postedAt)}</span>
                       {post.metricsStale ? (
-                        <span data-testid="post-stale-marker">
-                          · Final figures (account no longer connected)
-                        </span>
+                        <>
+                          <span aria-hidden>·</span>
+                          <span data-testid="post-stale-marker">
+                            Final figures (account no longer connected)
+                          </span>
+                        </>
                       ) : null}
                     </>
                   }
