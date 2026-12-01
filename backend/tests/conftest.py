@@ -330,6 +330,9 @@ class FakeTikTokClient:
         self.refresh_token_issued: str | None = None
         self.refresh_expires_in: int | None = 86400
         self.refresh_error: BuzzAPIException | None = None
+        self.videos: list[object] = []
+        self.list_videos_calls = 0
+        self.list_videos_error: BaseException | None = None
 
     def build_authorize_url(self, state: str) -> str:
         return f"https://www.tiktok.com/v2/auth/authorize/?state={state}"
@@ -389,6 +392,18 @@ class FakeTikTokClient:
             expires_in=3600,
             refresh_expires_in=self.refresh_expires_in,
         )
+
+    async def list_videos(
+        self,
+        access_token: str,
+        *,
+        cursor: int | None = None,
+        max_count: int = 20,
+    ) -> tuple[list[object], int | None]:
+        self.list_videos_calls += 1
+        if self.list_videos_error is not None:
+            raise self.list_videos_error
+        return list(self.videos), None
 
     async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:
         self.revoke_calls.append(token)

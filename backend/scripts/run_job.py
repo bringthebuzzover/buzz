@@ -20,12 +20,16 @@ import asyncio
 import json
 import logging
 import sys
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 _BACKEND_ROOT = Path(__file__).resolve().parent.parent
 if str(_BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(_BACKEND_ROOT))
+
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 from app.deps.db import async_session_factory  # noqa: E402
 from app.jobs.autolink_scan import scan_autolink  # noqa: E402
@@ -38,19 +42,48 @@ from app.jobs.names import (  # noqa: E402
     JOB_TOKEN_REFRESH,
 )
 from app.jobs.notify_reminders import send_due_reminders  # noqa: E402
+from app.jobs.tiktok_metric_sync import sync_tiktok_metrics  # noqa: E402
 from app.jobs.token_cleanup import cleanup_tokens  # noqa: E402
 from app.jobs.token_refresh import refresh_due_tokens  # noqa: E402
 from app.models.job_run import JobRun  # noqa: E402
-from app.services.instagram import close_instagram_client, get_instagram_client  # noqa: E402
+from app.services.instagram import (  # noqa: E402
+    InstagramClient,
+    close_instagram_client,
+    get_instagram_client,
+)
+from app.services.tiktok import (  # noqa: E402
+    TikTokClient,
+    close_tiktok_client,
+    get_tiktok_client,
+)
 
-# job name -> (callable, needs_instagram_client)
-_JOBS = {
+# job name -> (callable, needs_instagram_client). Kept a 2-tuple: existing tests
+# replace entries with their own (callable, bool) pairs.
+_JOBS: dict[str, tuple[Callable[..., Awaitable[dict[str, Any]]], bool]] = {
     JOB_NOTIFY_REMINDERS: (send_due_reminders, False),
     JOB_TOKEN_CLEANUP: (cleanup_tokens, False),
     JOB_AUTOLINK_SCAN: (scan_autolink, False),
     JOB_TOKEN_REFRESH: (refresh_due_tokens, True),
     JOB_METRIC_SYNC: (sync_metrics, True),
 }
+
+# Jobs that also need a TikTok client. Kept separate so _JOBS stays a 2-tuple.
+_NEEDS_TIKTOK = frozenset({JOB_METRIC_SYNC})
+
+
+async def _run_metric_sync(
+    db: AsyncSession, ig: InstagramClient, tt: TikTokClient
+) -> dict[str, Any]:
+    """Instagram pass, then the TikTok pass.
+
+    Each pass isolates its own per-org failures, so one platform being down
+    still refreshes the other. The TikTok summary is merged into the same
+    ``job_runs`` row.
+    """
+
+    summary = await sync_metrics(db, ig)
+    summary.update(await sync_tiktok_metrics(db, tt))
+    return summary
 
 
 async def _persist_failure_run(name: str, started: datetime) -> None:
@@ -68,15 +101,21 @@ async def _persist_failure_run(name: str, started: datetime) -> None:
         await db.commit()
 
 
-async def _run(name: str) -> dict:
+async def _run(name: str) -> dict[str, Any]:
     fn, needs_ig = _JOBS[name]
+    needs_tt = name in _NEEDS_TIKTOK
     started = datetime.now(timezone.utc)
     async with async_session_factory() as db:
         run = JobRun(job=name, started_at=started, ok=False)
         db.add(run)
         await db.flush()
         try:
-            result = await (fn(db, get_instagram_client()) if needs_ig else fn(db))
+            if name == JOB_METRIC_SYNC and needs_ig:
+                result = await _run_metric_sync(db, get_instagram_client(), get_tiktok_client())
+            elif needs_ig:
+                result = await fn(db, get_instagram_client())
+            else:
+                result = await fn(db)
             run.ok = True
             run.summary = result
             run.finished_at = datetime.now(timezone.utc)
@@ -92,6 +131,8 @@ async def _run(name: str) -> dict:
         finally:
             if needs_ig:
                 await close_instagram_client()
+            if needs_tt:
+                await close_tiktok_client()
 
 
 def main() -> None:
