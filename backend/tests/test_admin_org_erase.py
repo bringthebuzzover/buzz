@@ -1246,3 +1246,52 @@ async def test_erase_removes_tiktok_connection_and_stays_idempotent(
     db_session.expire_all()
     assert await db_session.get(OrgTiktokConnection, org_id) is None
     assert revokes == ["erase-access"]
+
+
+@pytest.mark.asyncio
+async def test_erase_revokes_with_refresh_token_when_access_expired(
+    db_session, monkeypatch
+) -> None:
+    """An expired access token must not make erase skip the revoke."""
+
+    from app.models.org_tiktok_connection import OrgTiktokConnection
+    from app.security.token_crypto import encrypt_token
+    from app.services.admin_erase import erase_org_user
+    from app.timeutils import utcnow
+
+    monkeypatch.setattr(
+        "app.services.admin_erase.send_org_erased_email", AsyncMock(return_value=True)
+    )
+    revokes: list[str] = []
+
+    class _FakeTT:
+        async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:
+            revokes.append(token)
+            return True
+
+        async def refresh_access_token(self, refresh_token: str):
+            raise AssertionError("erase must not rotate the refresh token")
+
+    monkeypatch.setattr("app.services.tiktok.get_tiktok_client", lambda: _FakeTT())
+    monkeypatch.setattr("app.config.settings.TIKTOK_CLIENT_KEY", "k")
+    monkeypatch.setattr("app.config.settings.TIKTOK_CLIENT_SECRET", "s")
+    monkeypatch.setattr(
+        "app.config.settings.TIKTOK_REDIRECT_URI", "https://test/api/auth/tiktok/callback"
+    )
+
+    user, org, *_ = await _seed_erasable_org(db_session)
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="erase-expired-id",
+            access_token=encrypt_token("expired-access"),
+            refresh_token=encrypt_token("live-refresh"),
+            access_token_expires_at=utcnow() - timedelta(hours=1),
+            refresh_token_expires_at=utcnow() + timedelta(days=30),
+        )
+    )
+    await db_session.flush()
+    user_id = user.id
+
+    await erase_org_user(db_session, user_id, "@CampusGreeks")
+    assert revokes == ["live-refresh"]

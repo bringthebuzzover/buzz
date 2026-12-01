@@ -198,10 +198,11 @@ async def _obtain_access_token(
         )
     try:
         bundle = await tt.refresh_access_token(refresh_plain)
-    except BuzzAPIException:
-        # The provider rejected the stored refresh token: it is dead, so the
-        # org must reconnect. Persist that before the request rolls back.
-        await _expire()
+    except BuzzAPIException as exc:
+        # Only a provider rejection means the grant is dead. A transient
+        # outage must leave the stored tokens usable.
+        if exc.code == errors.OAUTH_STATE_INVALID:
+            await _expire()
         raise
     if bundle.open_id != row.open_id:
         await _expire()
@@ -332,7 +333,13 @@ async def tiktok_callback(
             status_code=409,
         )
 
-    profile = await tt.fetch_profile(bundle.access_token, bundle.open_id)
+    try:
+        profile = await tt.fetch_profile(bundle.access_token, bundle.open_id)
+    except BuzzAPIException:
+        # Tokens exist at TikTok even though the profile call failed. Revoke
+        # them so the failed connect leaves no live grant.
+        await _revoke_quiet(tt, bundle.access_token)
+        raise
     try:
         async with db.begin_nested():
             if existing is None:
@@ -359,24 +366,23 @@ async def tiktok_callback(
 
 
 async def _token_for_disconnect_revoke(row: OrgTiktokConnection, tt: TikTokClient) -> str | None:
+    """Pick a token for revoke without refreshing.
+
+    Refreshing here would rotate the refresh token and then throw it away with
+    the row. TikTok accepts the stored refresh token for revoke, so prefer a
+    live access token and fall back to the refresh token.
+    """
+
+    del tt  # Kept in the signature so callers do not branch on the fake.
     access = _decrypt_access_quiet(row)
     if access and access_token_still_valid(row):
         return access
-    refresh_plain: str | None = None
     if row.refresh_token:
         try:
-            refresh_plain = decrypt_token(row.refresh_token)
+            return decrypt_token(row.refresh_token)
         except TokenDecryptionError:
-            pass
-    if refresh_plain and refresh_token_still_valid(row):
-        try:
-            bundle = await tt.refresh_access_token(refresh_plain)
-        except BuzzAPIException:
-            return access
-        if bundle.open_id and bundle.open_id != row.open_id:
-            return access
-        return bundle.access_token
-    return access
+            return None
+    return None
 
 
 async def tiktok_refresh_profile(
@@ -445,7 +451,9 @@ async def tiktok_disconnect(
     if row is None:
         clear_tiktok_oauth_pending(org)
         await db.flush()
-        return True
+        # Nothing left to revoke, and reporting a revoke would hide the
+        # finish-in-TikTok notice from a user whose token we could not cancel.
+        return False
 
     revoked = False
     if tiktok_configured():

@@ -37,7 +37,7 @@ from app.models.social_post import SocialPost
 from app.models.user import User
 from app.models.verification_token import EmailVerificationToken
 from app.services.instagram import canonical_instagram_handle
-from app.services.tiktok_link import access_token_still_valid, refresh_token_still_valid
+from app.services.tiktok_link import access_token_still_valid
 
 TOMBSTONE_ORG_NAME = "Deleted organization"
 
@@ -258,25 +258,22 @@ async def _revoke_tiktok_before_delete(db: AsyncSession, org_id: UUID) -> None:
         except TokenDecryptionError:
             return None
 
-    refresh_plain = _plain(row.refresh_token)
-    access_plain = _plain(row.access_token)
     client = get_tiktok_client()
-    # Revoke with a token that is still usable. An expired access token is
-    # rejected by TikTok, so refresh first while the refresh token is valid.
-    if refresh_plain and not access_token_still_valid(row) and refresh_token_still_valid(row):
-        try:
-            bundle = await client.refresh_access_token(refresh_plain)
-            if not bundle.open_id or bundle.open_id == row.open_id:
-                access_plain = bundle.access_token
-        except Exception:  # noqa: BLE001 — erase must not fail on the provider
-            access_plain = None
-    for token in (access_plain, refresh_plain):
+    # Never refresh here: TikTok rotates the refresh token and the row is
+    # deleted next, which would strand a live grant. Revoke with whichever
+    # stored token is most likely to work.
+    tokens = []
+    if access_token_still_valid(row):
+        tokens.append(_plain(row.access_token))
+    tokens.append(_plain(row.refresh_token))
+    tokens.append(_plain(row.access_token))
+    for token in tokens:
         if not token:
             continue
         try:
             if await client.revoke(token):
                 return
-        except Exception:  # noqa: BLE001 — try the other token, then give up
+        except Exception:  # noqa: BLE001 — try the next token, then give up
             continue
 
 

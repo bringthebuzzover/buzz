@@ -774,13 +774,15 @@ async def get_org_detail(db: AsyncSession, user_id: UUID) -> dict[str, Any]:
     tiktok_connection = None
     if org is not None and not erased:
         from app.services.tiktok_link import (
-            effective_tiktok_handle,
             get_connection_for_org,
             project_tiktok_profile,
         )
 
         tiktok_connection = await get_connection_for_org(db, org.id)
-        tiktok_effective = effective_tiktok_handle(org, tiktok_connection)
+        # The typed handle is the manual fallback. Keep showing the stored
+        # value so an admin can see what reappears after disconnect; the
+        # linked username is on ``tiktok_profile.handle``.
+        tiktok_effective = org.tiktok_handle
         tiktok_profile_wire = project_tiktok_profile(tiktok_connection)
     else:
         tiktok_effective = None

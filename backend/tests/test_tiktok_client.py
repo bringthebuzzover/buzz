@@ -173,8 +173,30 @@ async def test_refresh_malformed_json_does_not_leak_value_error() -> None:
 
     with pytest.raises(BuzzAPIException) as exc:
         await _client(handler).refresh_access_token("rt")
-    assert exc.value.code == errors.OAUTH_STATE_INVALID
+    # Unreadable response is a transient provider problem, not proof the grant
+    # is dead, so it must not force the org to reconnect.
+    assert exc.value.code == errors.HTTP_ERROR
     assert exc.value.code != errors.INSTAGRAM_TOKEN_EXPIRED
+
+
+@pytest.mark.usefixtures("tiktok_settings")
+@pytest.mark.parametrize(
+    ("status", "expected_code"),
+    [
+        (400, errors.OAUTH_STATE_INVALID),
+        (401, errors.OAUTH_STATE_INVALID),
+        (500, errors.HTTP_ERROR),
+    ],
+)
+async def test_refresh_error_classification(status: int, expected_code: str) -> None:
+    """Only a provider rejection means the refresh token is dead."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"error": "invalid_request"})
+
+    with pytest.raises(BuzzAPIException) as exc:
+        await _client(handler).refresh_access_token("rt")
+    assert exc.value.code == expected_code
 
 
 @pytest.mark.usefixtures("tiktok_settings")
