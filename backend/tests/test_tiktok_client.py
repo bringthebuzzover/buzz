@@ -162,7 +162,7 @@ async def test_refresh_requires_open_id() -> None:
 
     with pytest.raises(BuzzAPIException) as exc:
         await _client(handler).refresh_access_token("rt")
-    assert exc.value.code == errors.OAUTH_STATE_INVALID
+    assert exc.value.code == errors.OAUTH_TOKEN_RESPONSE_INVALID
     assert exc.value.status_code == 401
 
 
@@ -221,6 +221,60 @@ async def test_revoke_interprets_status_and_body(
 
     ok = await _client(handler).revoke("secret-token")
     assert ok is expected
+
+
+@pytest.mark.usefixtures("tiktok_settings")
+async def test_refresh_non_int_expires_in_is_not_a_dead_grant() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "access_token": "new-access",
+                    "refresh_token": "new-refresh",
+                    "open_id": "oid-1",
+                    "expires_in": "3600",
+                    "scope": "user.info.basic,user.info.profile,user.info.stats",
+                }
+            },
+        )
+
+    with pytest.raises(BuzzAPIException) as exc:
+        await _client(handler).refresh_access_token("rt")
+    assert exc.value.code == errors.OAUTH_TOKEN_RESPONSE_INVALID
+
+
+@pytest.mark.usefixtures("tiktok_settings")
+async def test_refresh_without_scope_leaves_scope_empty() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "access_token": "new-access",
+                    "refresh_token": "new-refresh",
+                    "open_id": "oid-1",
+                    "expires_in": 3600,
+                }
+            },
+        )
+
+    bundle = await _client(handler).refresh_access_token("rt")
+    assert bundle.scope == ()
+    assert bundle.refresh_token == "new-refresh"
+
+
+@pytest.mark.usefixtures("tiktok_settings")
+def test_authorize_url_requests_video_list(monkeypatch) -> None:
+    from app.config import Settings
+    from app.services.tiktok import HttpTikTokClient
+
+    default = Settings.model_fields["TIKTOK_SCOPES"].default
+    assert "video.list" in default.split(",")
+    monkeypatch.setattr("app.services.tiktok.settings.TIKTOK_SCOPES", default)
+    url = HttpTikTokClient().build_authorize_url("oauth-state")
+    assert "video.list" in url
+    assert "user.info.basic" in url
 
 
 def test_tiktok_configured_rejects_redirect_with_query(tiktok_settings, monkeypatch) -> None:

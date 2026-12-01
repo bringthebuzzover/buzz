@@ -11,15 +11,19 @@ from datetime import timedelta
 
 import pytest
 
-from app.models.enums import Platform
+from app.models.enums import ApplicationDecision, Platform
 from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.social_post import SocialPost
 from app.security.token_crypto import encrypt_token
-from app.services.posts import list_org_posts
+from app.services.posts import accept_suggestion, link_post, list_org_posts
 from app.timeutils import utcnow
 from tests.conftest import (
+    make_application,
+    make_brand,
+    make_drop,
     make_org,
     make_social_post,
+    make_suggestion,
     make_user,
     persist,
 )
@@ -125,15 +129,38 @@ async def test_unknown_provenance_is_not_called_stale(db_session) -> None:
 
 
 @pytest.mark.asyncio
-async def test_no_connection_is_not_labelled_stale(db_session) -> None:
-    """Without a live account we cannot prove the post is orphaned, so no label.
+async def test_disconnect_labels_a_recorded_account_final(db_session) -> None:
+    """A recorded account is final once disconnected; unknown provenance is not."""
 
-    A post linked before the org ever connected has simply not synced yet; the
-    "final figures" badge would be a false claim.
-    """
-
-    user, org, post = await _org_with_post(db_session, source_account="open-gone")
+    user, org, recorded = await _org_with_post(db_session, source_account="open-gone")
+    unknown = await make_social_post(db_session, org, likes=3, comments=1)
+    unknown.platform = Platform.TIKTOK.value
+    unknown.external_id = "tt-unknown"
+    unknown.source_account = None
+    await db_session.flush()
 
     out = await list_org_posts(db_session, user)
-    mine = next(p for p in out if p.id == post.id)
-    assert mine.metrics_stale is False
+    by_id = {post.id: post for post in out}
+    assert by_id[recorded.id].metrics_stale is True
+    assert by_id[unknown.id].metrics_stale is False
+
+
+@pytest.mark.asyncio
+async def test_link_and_confirm_carry_the_stale_flag(db_session) -> None:
+    user, org, post = await _org_with_post(db_session, source_account="open-gone")
+    brand = await make_brand(db_session)
+    drop = await make_drop(db_session, brand)
+    application = await make_application(
+        db_session, drop, org, decision=ApplicationDecision.ACCEPTED
+    )
+    linked = await link_post(db_session, user, application.id, post.id)
+    assert linked.metrics_stale is True
+
+    other_user, other_org, other_post = await _org_with_post(db_session, source_account="open-gone")
+    other_drop = await make_drop(db_session, brand, title="Other drop")
+    other_app = await make_application(
+        db_session, other_drop, other_org, decision=ApplicationDecision.ACCEPTED
+    )
+    await make_suggestion(db_session, other_post, other_app)
+    confirmed = await accept_suggestion(db_session, other_user, other_app.id, other_post.id)
+    assert confirmed.metrics_stale is True
