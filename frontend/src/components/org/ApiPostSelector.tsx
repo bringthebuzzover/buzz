@@ -35,7 +35,7 @@ import { RemoteImage } from "../ui/RemoteImage";
 import { TEXT } from "../../theme/tokens";
 import { quietLinkClass } from "../ui/navItem";
 import { cn } from "../../theme/cn";
-import { canTikTokConnect, normalizeTiktokConnectionStatus } from "../../types/orgTikTok";
+import { normalizeTiktokConnectionStatus } from "../../types/orgTikTok";
 
 type Props = {
   applicationId: string;
@@ -81,6 +81,12 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
   const instagramPosts = (posts ?? []).filter((p: PostItem) => p.platform === "instagram");
   const tiktokPosts = (posts ?? []).filter((p: PostItem) => p.platform === "tiktok");
   const platformPosts = platformTab === "instagram" ? instagramPosts : tiktokPosts;
+  const tiktokEmptyMessage = {
+    unlinked: "Connect TikTok on your profile to sync your videos here.",
+    connected: "No TikTok videos from the last 30 days were found yet.",
+    reconnect_required: "Reconnect TikTok on your profile to sync your videos here.",
+    disabled: "TikTok isn't connected yet.",
+  }[normalizeTiktokConnectionStatus(profile?.tiktokConnectionStatus)];
 
   const busy =
     link.isPending ||
@@ -206,9 +212,7 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
         ) : platformPosts.length === 0 ? (
           <CompactEmptyState>
             {platformTab === "tiktok"
-              ? canTikTokConnect(normalizeTiktokConnectionStatus(profile?.tiktokConnectionStatus))
-                ? "Connect TikTok on your profile to sync your videos here."
-                : "No TikTok videos from the last 30 days were found yet."
+              ? tiktokEmptyMessage
               : "No Instagram posts found for your account yet."}
           </CompactEmptyState>
         ) : (

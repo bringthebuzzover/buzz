@@ -41,7 +41,7 @@ from app.models.organization import Organization
 from app.models.social_post import SocialPost
 from app.models.user import User
 from app.security.session import lock_user
-from app.security.token_crypto import TokenDecryptionError, decrypt_token, encrypt_token
+from app.security.token_crypto import TokenDecryptionError, decrypt_token
 from app.services.erased_org_participation import post_metrics_are_frozen
 from app.services.tiktok import (
     VIDEO_SYNC_SCOPE,
@@ -49,7 +49,7 @@ from app.services.tiktok import (
     TiktokRotatedRefreshError,
     TiktokVideo,
 )
-from app.services.tiktok_connection import _apply_token_bundle
+from app.services.tiktok_connection import _apply_rotated_refresh, _apply_token_bundle
 from app.services.tiktok_link import (
     access_token_still_valid,
     connection_needs_reconnect,
@@ -90,10 +90,9 @@ async def _usable_access_token(
 
     Takes the row lock before refreshing: TikTok invalidates a refresh token on
     use, so two concurrent refreshes would leave one writer holding a dead
-    token. ``reconnect_required`` is committed before raising so the org is not
-    told it is connected with credentials that can never work again. A usable
-    token is never returned with the lock still held: the caller lists videos
-    next.
+    token. ``reconnect_required`` is committed before returning so the org is not
+    told it is connected with credentials that can never work again. Every
+    return ends the transaction, releasing locks before the caller lists videos.
     """
 
     try:
@@ -101,6 +100,7 @@ async def _usable_access_token(
     except TokenDecryptionError:
         access = None
     if access and access_token_still_valid(row):
+        await db.commit()
         return access, ""
 
     locked = await db.scalar(
@@ -110,6 +110,7 @@ async def _usable_access_token(
         .with_for_update()
     )
     if locked is None:
+        await db.commit()
         return None, "reconnect_required"
     row = locked
 
@@ -137,8 +138,7 @@ async def _usable_access_token(
         # TikTok rotated the token even though the rest of the body was
         # unusable; the one we sent is dead, so keep the new one.
         if isinstance(exc, TiktokRotatedRefreshError):
-            row.refresh_token = encrypt_token(exc.rotated_refresh_token)
-            await db.commit()
+            _apply_rotated_refresh(row, exc)
         # Only a provider rejection proves the grant is dead. An unparseable
         # body (OAUTH_TOKEN_RESPONSE_INVALID), a transport error, or a server
         # error must leave the stored tokens usable for a retry.
@@ -146,9 +146,11 @@ async def _usable_access_token(
             await _mark_reconnect(db, row)
             return None, "reconnect_required"
         logger.warning("tiktok metric sync refresh failed org_id=%s", row.org_id)
+        await db.commit()
         return None, "refresh_failed"
     except Exception:  # noqa: BLE001 — one org must not fail the batch
         logger.warning("tiktok metric sync refresh failed org_id=%s", row.org_id)
+        await db.commit()
         return None, "refresh_failed"
 
     if bundle.open_id != row.open_id:
@@ -224,8 +226,8 @@ def _count_skip(stats: dict[str, Any], reason: str) -> None:
 async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, Any]:
     """Discover and refresh TikTok posts for every connected, active org."""
 
-    now = datetime.now(timezone.utc)
-    window_start = now - _WINDOW
+    run_started = datetime.now(timezone.utc)
+    window_start = run_started - _WINDOW
     stats: dict[str, Any] = dict.fromkeys(
         (
             "tiktok_orgs",
@@ -260,11 +262,13 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
         # erased org whose frozen snapshot is already final.
         user = await lock_user(db, org.user_id)
         if user is None or user.status == OrgUserStatus.ERASED.value:
+            await db.commit()
             continue
 
         connection, skip = await _locked_sync_connection(db, org.id, open_id=expected_open_id)
         if connection is None:
             _count_skip(stats, skip)
+            await db.commit()
             continue
 
         token, reason = await _usable_access_token(db, connection, tt)
@@ -283,9 +287,19 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
         for _page in range(_MAX_PAGES):
             try:
                 videos, cursor = await tt.list_videos(token, cursor=cursor)
-            except Exception:  # noqa: BLE001 — one org must not fail the batch
+            except Exception as exc:  # noqa: BLE001 — one org must not fail the batch
                 logger.warning("tiktok video list failed org_id=%s", org.id)
-                stats["tiktok_failures"] += 1
+                if isinstance(exc, BuzzAPIException) and exc.code == errors.OAUTH_STATE_INVALID:
+                    user = await lock_user(db, org.user_id)
+                    if user is not None and user.status != OrgUserStatus.ERASED.value:
+                        current, _skip = await _locked_sync_connection(
+                            db, org.id, open_id=expected_open_id
+                        )
+                        if current is not None:
+                            current.reconnect_required = True
+                    await db.commit()
+                else:
+                    stats["tiktok_failures"] += 1
                 break
 
             for video in videos:
@@ -311,10 +325,12 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
         # that window cannot write posts for a connection this run no longer owns.
         user = await lock_user(db, org.user_id)
         if user is None or user.status == OrgUserStatus.ERASED.value:
+            await db.commit()
             continue
         connection, skip = await _locked_sync_connection(db, org.id, open_id=expected_open_id)
         if connection is None:
             _count_skip(stats, skip)
+            await db.commit()
             continue
         locked_open_id = connection.open_id
 
@@ -334,6 +350,11 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                 .with_for_update()
             )
             if existing is not None:
+                if (
+                    existing.metrics_updated_at is not None
+                    and existing.metrics_updated_at >= run_started
+                ):
+                    continue
                 if post_metrics_are_frozen(existing):
                     continue
                 # A post recorded for another account keeps the figures it
@@ -359,7 +380,7 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                 caption = _caption(video)
                 if caption:
                     existing.caption = caption
-                existing.metrics_updated_at = now
+                existing.metrics_updated_at = run_started
                 stats["tiktok_posts_refreshed"] += 1
                 continue
 
@@ -385,7 +406,7 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                 shares=video.share_count,
                 # No unique-reach metric exists on TikTok; stay NULL.
                 views=video.view_count,
-                metrics_updated_at=now,
+                metrics_updated_at=run_started,
             )
             try:
                 async with db.begin_nested():

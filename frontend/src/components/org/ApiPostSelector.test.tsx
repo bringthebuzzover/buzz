@@ -5,7 +5,7 @@ import { act } from "react";
 import { renderToString } from "react-dom/server";
 import { renderWithProviders } from "../../testUtils";
 import ApiPostSelector from "./ApiPostSelector";
-import type { PostItem } from "../../api/hooks/useOrgHooks";
+import type { PostItem, Suggestion } from "../../api/hooks/useOrgHooks";
 
 const APPLICATION_ID = "app-1";
 
@@ -46,6 +46,8 @@ function post(overrides: Partial<PostItem> = {}): PostItem {
 }
 
 const mockPosts = jest.fn();
+const mockSuggestions = jest.fn<{ data: Suggestion[] }, []>();
+const mockLink = jest.fn();
 const mockProfile = jest.fn(
   (): { data: undefined | { tiktokConnectionStatus: string } } => ({ data: undefined }),
 );
@@ -53,27 +55,32 @@ const mockProfile = jest.fn(
 jest.mock("../../api/hooks/useOrgHooks", () => ({
   useOrgPosts: () => mockPosts(),
   useRefreshOrgPosts: () => ({ mutate: jest.fn(), isPending: false }),
-  useSuggestions: () => ({ data: [] }),
-  useLinkPost: () => ({ mutate: jest.fn(), isPending: false, error: null }),
+  useSuggestions: () => mockSuggestions(),
+  useLinkPost: () => ({ mutate: mockLink, isPending: false, error: null }),
   useUnlinkPost: () => ({ mutate: jest.fn(), isPending: false, error: null }),
   useAcceptSuggestion: () => ({ mutate: jest.fn(), isPending: false, error: null }),
   useDismissSuggestion: () => ({ mutate: jest.fn(), isPending: false, error: null }),
   useOrgProfile: () => mockProfile(),
 }));
 
-
 describe("ApiPostSelector insights", () => {
   beforeEach(() => {
     mockProfile.mockReturnValue({ data: undefined });
+    mockSuggestions.mockReturnValue({ data: [] });
+    mockLink.mockClear();
   });
 
   it.each([
     ["unlinked", "Connect TikTok on your profile to sync your videos here."],
     ["connected", "No TikTok videos from the last 30 days were found yet."],
-    ["reconnect_required", "No TikTok videos from the last 30 days were found yet."],
+    ["reconnect_required", "Reconnect TikTok on your profile to sync your videos here."],
+    ["disabled", "TikTok isn't connected yet."],
+    [undefined, "TikTok isn't connected yet."],
   ])("shows the TikTok empty state for %s accounts", (status, message) => {
     mockPosts.mockReturnValue({ isLoading: false, data: [] });
-    mockProfile.mockReturnValue({ data: { tiktokConnectionStatus: status } });
+    mockProfile.mockReturnValue({
+      data: status === undefined ? undefined : { tiktokConnectionStatus: status },
+    });
     const { container } = renderWithProviders(
       <ApiPostSelector applicationId={APPLICATION_ID} readOnly />,
     );
@@ -123,17 +130,56 @@ describe("ApiPostSelector insights", () => {
           caption: "TikTok drop video",
           reach: null,
           saved: null,
+          linkedApplicationId: null,
         }),
       ],
     });
-    const view = renderToString(
-      <ApiPostSelector applicationId={APPLICATION_ID} readOnly />,
+    mockSuggestions.mockReturnValue({
+      data: [
+        {
+          postId: "tt-suggestion",
+          platform: "tiktok",
+          url: "https://www.tiktok.com/@example/video/1",
+          caption: "Suggested TikTok video",
+          likes: 20,
+          comments: 2,
+          matchReason: "caption_match",
+          matchEvidence: "campaign",
+          postedAt: 1,
+          thumbnailUrl: null,
+          metricsStale: true,
+        },
+      ],
+    });
+    const { container } = renderWithProviders(
+      <ApiPostSelector applicationId={APPLICATION_ID} />,
     );
+    const view = container.textContent ?? "";
     // Both platforms get a tab; Instagram is the default view.
     expect(view).toContain("Instagram");
     expect(view).toContain("TikTok");
     expect(view).toContain("Instagram drop reel");
     expect(view).not.toContain("TikTok drop video");
+
+    // eslint-disable-next-line testing-library/no-container
+    const tab = container.querySelector<HTMLButtonElement>('[data-testid="tab-tiktok"]');
+    act(() => tab!.click());
+    expect(container.textContent).toContain("TikTok drop video");
+    expect(container.textContent).not.toContain("Instagram drop reel");
+    // eslint-disable-next-line testing-library/no-container
+    const link = container.querySelector<HTMLButtonElement>(
+      '[data-testid="post-list-tiktok"] button',
+    );
+    expect(link?.textContent).toBe("Link");
+    act(() => link!.click());
+    expect(mockLink).toHaveBeenCalledWith("tt-1");
+
+    // eslint-disable-next-line testing-library/no-container
+    const marker = container.querySelector('[data-testid="suggestion-stale-marker"]');
+    expect(marker?.textContent).toBe("Final figures (account no longer connected)");
+    const suggestionRow = marker?.closest("li");
+    expect(suggestionRow?.textContent).toContain("TikTok");
+    expect(suggestionRow?.querySelector("svg.lucide-music-2")).not.toBeNull();
   });
 
   it("labels a post from a replaced account as final", () => {

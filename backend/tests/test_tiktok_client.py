@@ -7,7 +7,7 @@ import pytest
 
 from app import errors
 from app.exceptions import BuzzAPIException
-from app.services.tiktok import HttpTikTokClient, tiktok_configured
+from app.services.tiktok import HttpTikTokClient, TiktokRotatedRefreshError, tiktok_configured
 
 _TOKEN_OK = {
     "data": {
@@ -19,6 +19,60 @@ _TOKEN_OK = {
         "refresh_expires_in": 86400,
     }
 }
+
+
+@pytest.mark.usefixtures("tiktok_settings")
+@pytest.mark.parametrize(
+    ("metadata", "scope", "expiry"),
+    [
+        (
+            {"scope": "user.info.basic,video.list", "refresh_expires_in": "86400"},
+            ("user.info.basic", "video.list"),
+            86400,
+        ),
+        ({"scope": "", "refresh_expires_in": 3600}, (), 3600),
+        ({}, None, None),
+        ({"scope": 123, "refresh_expires_in": -1}, None, None),
+    ],
+)
+async def test_partial_rotation_keeps_independently_valid_metadata(metadata, scope, expiry) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"refresh_token": "rotated-refresh", **metadata})
+
+    with pytest.raises(TiktokRotatedRefreshError) as exc:
+        await _client(handler).refresh_access_token("rt")
+    assert exc.value.rotated_refresh_token == "rotated-refresh"
+    assert exc.value.rotated_scope == scope
+    assert exc.value.rotated_refresh_expires_in == expiry
+    assert exc.value.details is None
+    assert exc.value.code == errors.OAUTH_TOKEN_RESPONSE_INVALID
+
+
+@pytest.mark.usefixtures("tiktok_settings")
+@pytest.mark.parametrize("status", [200, 401])
+@pytest.mark.parametrize("operation", ["profile", "videos"])
+@pytest.mark.parametrize(
+    "code",
+    [
+        "access_token_invalid",
+        "scope_not_authorized",
+        "scope_permission_missed",
+        "permission_denied",
+    ],
+)
+async def test_read_authorization_errors_request_reconnect(status, operation, code) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"error": {"code": code}})
+
+    client = _client(handler)
+    with pytest.raises(BuzzAPIException) as exc:
+        if operation == "profile":
+            await client.fetch_profile("tok", "oid-1")
+        else:
+            await client.list_videos("tok")
+    assert exc.value.code == errors.OAUTH_STATE_INVALID
+    assert exc.value.status_code == 401
+    assert "reconnect TikTok" in exc.value.message
 
 
 def _client(handler) -> HttpTikTokClient:
