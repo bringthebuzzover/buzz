@@ -10917,6 +10917,11 @@
             ],
             "title": "Mediaurl"
           },
+          "metricsStale": {
+            "default": false,
+            "title": "Metricsstale",
+            "type": "boolean"
+          },
           "metricsUpdatedAt": {
             "anyOf": [
               {

@@ -8,6 +8,7 @@
  *
  * `readOnly` (links closed after the wrap grace period) hides all mutating affordances.
  */
+import { useState } from "react";
 import { Camera, Music2 } from "lucide-react";
 import IgPreviousAccountBanner from "./IgPreviousAccountBanner";
 import {
@@ -26,6 +27,7 @@ import PostCard from "../posts/PostCard";
 import { formatInsightCount } from "../posts/insightMetrics";
 import { Card, CardHeader } from "../ui/Card";
 import { Chip } from "../ui/Chip";
+import { Tabs } from "../ui/Tabs";
 import { CompactEmptyState, Loader } from "../ui/EmptyState";
 import { RemoteImage } from "../ui/RemoteImage";
 import { TEXT } from "../../theme/tokens";
@@ -36,6 +38,13 @@ type Props = {
   applicationId: string;
   readOnly?: boolean;
 };
+
+type PlatformTab = "instagram" | "tiktok";
+
+const PLATFORM_TABS = [
+  { id: "instagram" as const, label: "Instagram" },
+  { id: "tiktok" as const, label: "TikTok" },
+];
 
 /** Pen row and card actions: 36px pills. */
 const pillClass = "h-9 px-4";
@@ -53,6 +62,14 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
   const unlink = useUnlinkPost(applicationId);
   const accept = useAcceptSuggestion(applicationId);
   const dismiss = useDismissSuggestion(applicationId);
+
+  // Instagram and TikTok are listed separately: the two platforms report
+  // different metrics, so mixing them in one list invites comparing a TikTok
+  // view count with Instagram reach.
+  const [platformTab, setPlatformTab] = useState<PlatformTab>("instagram");
+  const instagramPosts = (posts ?? []).filter((p: PostItem) => p.platform === "instagram");
+  const tiktokPosts = (posts ?? []).filter((p: PostItem) => p.platform === "tiktok");
+  const platformPosts = platformTab === "instagram" ? instagramPosts : tiktokPosts;
 
   const busy =
     link.isPending ||
@@ -146,13 +163,25 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
           }
         />
 
+        <Tabs
+          label="Post platform"
+          tabs={PLATFORM_TABS}
+          value={platformTab}
+          onChange={setPlatformTab}
+          className="mb-5"
+        />
+
         {isLoading ? (
           <Loader label="Loading your posts…" className="py-8" />
-        ) : !posts || posts.length === 0 ? (
-          <CompactEmptyState>No posts found for your account yet.</CompactEmptyState>
+        ) : platformPosts.length === 0 ? (
+          <CompactEmptyState>
+            {platformTab === "tiktok"
+              ? "No TikTok posts yet. Connect TikTok on your profile and BUZZ will sync your videos here."
+              : "No Instagram posts found for your account yet."}
+          </CompactEmptyState>
         ) : (
-          <ul className="flex flex-col gap-3">
-            {posts.map((post: PostItem) => {
+          <ul className="flex flex-col gap-3" data-testid={`post-list-${platformTab}`}>
+            {platformPosts.map((post: PostItem) => {
               const linkedHere = post.linkedApplicationId === applicationId;
               const conflict = post.linkedApplicationId != null && !linkedHere;
               return (
@@ -165,6 +194,11 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
                     <>
                       <PlatformIcon platform={post.platform} />
                       {`${formatInsightCount(post.likes)} likes · ${formatInsightCount(post.comments)} comments`}
+                      {post.metricsStale ? (
+                        <span data-testid="post-stale-marker">
+                          · Final figures (account no longer connected)
+                        </span>
+                      ) : null}
                     </>
                   }
                   aside={

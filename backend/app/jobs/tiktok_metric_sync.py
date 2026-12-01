@@ -271,6 +271,7 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                     org_id=org.id,
                     platform=Platform.TIKTOK.value,
                     external_id=video.id,
+                    source_account=connection.open_id,
                     url=video.share_url or f"https://www.tiktok.com/video/{video.id}",
                     media_url=None,
                     thumbnail_url=video.cover_image_url,
