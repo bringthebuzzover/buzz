@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { BadgeCheck, Link2, RefreshCw, Unlink } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
-import { useTikTokBindStart, useTikTokDisconnect } from "../../api/hooks/useTikTokHooks";
+import { useTikTokDisconnect } from "../../api/hooks/useTikTokHooks";
 import type { components } from "../../api/generated/schema";
 import { ApiError } from "../../api/errors";
-import { ErrorBanner, Notice, TextField } from "../forms/controls";
+import { ErrorBanner, Notice } from "../forms/controls";
 import { Card } from "../ui/Card";
 import { entityLinkClass, quietLinkClass } from "../ui/navItem";
 import { TEXT } from "../../theme/tokens";
@@ -19,61 +19,47 @@ import {
 
 type TiktokProfile = components["schemas"]["OrgTiktokProfileResponse"];
 
+/**
+ * TikTok identity on Org Profile. Deliberately the same shape as the Instagram
+ * and School email cards: one label, one value, one quiet action pinned to the
+ * bottom — so the three stay the same height in every state.
+ *
+ * Connecting is not done here. The action opens ``TikTokConnectModal``, which
+ * owns the handle prompt, the OAuth round trip, and the success/failure result.
+ */
 export default function OrgTikTokConnectionSection({
   status,
   effectiveHandle,
-  tiktokProfile,
-  draftHandle,
-  onDraftHandleChange,
-  profileFormId,
+  onConnect,
 }: {
   status: TiktokConnectionStatus;
   effectiveHandle: string | null;
-  tiktokProfile: TiktokProfile | null | undefined;
-  draftHandle: string;
-  onDraftHandleChange: (value: string) => void;
-  /** Associates the optional handle field with the profile save form when rendered outside it. */
-  profileFormId?: string;
+  /** Opens the connect modal. Reconnect reuses the same flow. */
+  onConnect: () => void;
+  /** Accepted for call-site symmetry with the other identity cards. */
+  tiktokProfile?: TiktokProfile | null | undefined;
 }) {
   const { user } = useAuth();
   const viewingAs = Boolean(user?.impersonatedBy);
-  const bindStart = useTikTokBindStart();
   const disconnect = useTikTokDisconnect();
   const [actionError, setActionError] = useState<string | null>(null);
-  const [localDisconnectNotice, setLocalDisconnectNotice] = useState(false);
+  const [finishInTikTok, setFinishInTikTok] = useState(false);
 
   const linked = isTikTokLinkedStatus(status);
   const showConnect = canTikTokConnect(status) && !viewingAs;
   const showReconnect = status === "reconnect_required" && !viewingAs;
   const showDisconnect = linked && !viewingAs;
-  const actionPending = bindStart.isPending || disconnect.isPending;
 
   const profileUrl = linked ? tiktokProfileUrl(effectiveHandle) : null;
   const handleDisplay = atTikTokHandle(effectiveHandle);
-  const verified = Boolean(tiktokProfile?.isVerified);
-
-  const onConnect = async () => {
-    setActionError(null);
-    try {
-      const { authorizeUrl } = await bindStart.mutateAsync();
-      window.location.href = authorizeUrl;
-    } catch (err) {
-      setActionError(
-        err instanceof ApiError
-          ? err.message
-          : "Could not start TikTok connect. Please try again.",
-      );
-    }
-  };
+  const verified = Boolean(status === "connected" && effectiveHandle);
 
   const onDisconnect = async () => {
     setActionError(null);
-    setLocalDisconnectNotice(false);
+    setFinishInTikTok(false);
     try {
       const { revoked } = await disconnect.mutateAsync();
-      if (!revoked) {
-        setLocalDisconnectNotice(true);
-      }
+      if (!revoked) setFinishInTikTok(true);
     } catch (err) {
       setActionError(
         err instanceof ApiError
@@ -87,21 +73,13 @@ export default function OrgTikTokConnectionSection({
     <Card
       kind="panel"
       pad="card"
-      className="flex h-full min-h-[13.25rem] flex-col gap-5"
+      className="flex h-full flex-col gap-4"
       data-testid="org-tiktok-section"
     >
       <h2 className={TEXT.h3}>TikTok identity</h2>
 
-      {status === "reconnect_required" ? (
-        <div data-testid="org-tiktok-reconnect-notice">
-          <Notice tone="accent">
-            TikTok authorization expired. Reconnect to link this account again.
-          </Notice>
-        </div>
-      ) : null}
-
       {linked ? (
-        <div data-testid="org-tiktok-linked-profile">
+        <div>
           <p className="text-xs text-quiet">Handle</p>
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-primary">
             {profileUrl ? (
@@ -121,28 +99,28 @@ export default function OrgTikTokConnectionSection({
               <BadgeCheck
                 size={16}
                 className="shrink-0 text-accent"
-                aria-label="Verified on TikTok"
+                aria-label="Connected on TikTok"
                 data-testid="org-tiktok-verified"
               />
             ) : null}
           </p>
         </div>
       ) : (
-        <TextField
-          id="org-profile-tiktok"
-          form={profileFormId}
-          label={
-            <>
-              Handle{" "}
-              <span className="font-normal text-quiet">(optional — saved with profile)</span>
-            </>
-          }
-          value={draftHandle}
-          onChange={(e) => onDraftHandleChange(e.target.value)}
-          placeholder="@yourorg"
-          data-testid="org-tiktok-draft-handle"
-        />
+        <div>
+          <p className="text-xs text-quiet">Handle</p>
+          <p className="mt-1 text-sm text-primary" data-testid="org-tiktok-none">
+            Not connected
+          </p>
+        </div>
       )}
+
+      {status === "reconnect_required" ? (
+        <div data-testid="org-tiktok-reconnect-notice">
+          <Notice tone="accent">
+            TikTok authorization expired. Reconnect to link this account again.
+          </Notice>
+        </div>
+      ) : null}
 
       {viewingAs ? (
         <p className="text-sm text-quiet" data-testid="org-tiktok-view-as">
@@ -151,12 +129,12 @@ export default function OrgTikTokConnectionSection({
         </p>
       ) : null}
 
-      {localDisconnectNotice ? (
+      {finishInTikTok ? (
         <div data-testid="org-tiktok-finish-in-app">
           <Notice tone="accent">
-            BUZZ stopped using your TikTok account. To finish disconnecting,
-            open TikTok → Settings and privacy → Security and permissions →
-            Apps and services permissions, find BUZZ, and remove access.
+            BUZZ stopped using your TikTok account. To finish disconnecting, open
+            TikTok → Settings and privacy → Security and permissions → Apps and
+            services permissions, find BUZZ, and remove access.
           </Notice>
         </div>
       ) : null}
@@ -168,31 +146,29 @@ export default function OrgTikTokConnectionSection({
           {showConnect ? (
             <button
               type="button"
-              disabled={actionPending}
-              onClick={() => void onConnect()}
+              onClick={onConnect}
               className={cn(quietLinkClass, "self-start")}
               data-testid="org-tiktok-connect"
             >
               <Link2 size={14} aria-hidden />
-              {bindStart.isPending ? "Starting…" : "Connect TikTok"}
+              Connect TikTok
             </button>
           ) : null}
           {showReconnect ? (
             <button
               type="button"
-              disabled={actionPending}
-              onClick={() => void onConnect()}
+              onClick={onConnect}
               className={cn(quietLinkClass, "self-start")}
               data-testid="org-tiktok-reconnect"
             >
               <RefreshCw size={14} aria-hidden />
-              {bindStart.isPending ? "Starting…" : "Reconnect TikTok"}
+              Reconnect TikTok
             </button>
           ) : null}
           {showDisconnect ? (
             <button
               type="button"
-              disabled={actionPending}
+              disabled={disconnect.isPending}
               onClick={() => void onDisconnect()}
               className={cn(quietLinkClass, "self-start")}
               data-testid="org-tiktok-disconnect"

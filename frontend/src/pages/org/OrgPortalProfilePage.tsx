@@ -7,6 +7,7 @@
  * Other fields PATCH via `/api/orgs/me`.
  */
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { userFacingApiError } from "../../api/userFacingError";
 import {
@@ -45,6 +46,10 @@ import {
   unwrapParsed,
 } from "../../utils/formValidation";
 import OrgTikTokConnectionSection from "../../components/org/OrgTikTokConnectionSection";
+import TikTokConnectModal, {
+  tiktokStageFromStatus,
+  type TikTokModalStage,
+} from "../../components/org/TikTokConnectModal";
 import { isTikTokLinkedStatus } from "../../types/orgTikTok";
 
 export default function OrgPortalProfilePage() {
@@ -65,6 +70,13 @@ export default function OrgPortalProfilePage() {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+  // TikTok connect lives in a modal. It reopens after the OAuth redirect when
+  // the callback sends us back with a result, so the user sees the outcome
+  // where they started rather than a separate screen.
+  const [tiktokModal, setTiktokModal] = useState<TikTokModalStage | null>(null);
+  // The modal clears the marker itself; the page only reads it.
+  const [searchParams] = useSearchParams();
+  const tiktokError = searchParams.get("tiktokError");
 
   useEffect(() => {
     if (!data) return;
@@ -85,6 +97,14 @@ export default function OrgPortalProfilePage() {
       placeId: "",
     });
   }, [data]);
+
+  useEffect(() => {
+    if (!data || tiktokModal !== null) return;
+    // Resume the connect modal after the OAuth redirect: a success marker shows
+    // the result card, an error marker shows the failure inside the same modal.
+    const stage = tiktokStageFromStatus(searchParams.get("tiktok"), Boolean(tiktokError));
+    if (stage) setTiktokModal(stage);
+  }, [data, searchParams, tiktokError, tiktokModal]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,12 +253,10 @@ export default function OrgPortalProfilePage() {
             <OrgTikTokConnectionSection
               status={data.tiktokConnectionStatus}
               effectiveHandle={data.tiktokHandle}
-              tiktokProfile={data.tiktokProfile}
-              draftHandle={tiktokHandle}
-              onDraftHandleChange={setTiktokHandle}
-              profileFormId="org-profile-form"
+              onConnect={() => setTiktokModal("handle")}
             />
-          </div>        </div>
+          </div>
+        </div>
         <IgPreviousAccountBanner />
 
         <form
@@ -346,6 +364,18 @@ export default function OrgPortalProfilePage() {
           ) : null}
         </form>
       </div>
+
+      {tiktokModal ? (
+        <TikTokConnectModal
+          initialStage={tiktokModal}
+          tiktokProfile={data.tiktokProfile}
+          effectiveHandle={data.tiktokHandle}
+          initialDraftHandle={tiktokHandle}
+          onSaveDraftHandle={setTiktokHandle}
+          initialError={tiktokError}
+          onClose={() => setTiktokModal(null)}
+        />
+      ) : null}
     </PageShell>
   );
 }

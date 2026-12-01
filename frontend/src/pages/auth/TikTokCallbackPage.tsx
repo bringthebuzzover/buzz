@@ -17,7 +17,7 @@ import type { components } from "../../api/generated/schema";
 
 type CallbackUi =
   | { kind: "exchanging" }
-  | { kind: "error"; title: string; body: string };
+  | { kind: "error"; title: string; body: string; retryTo?: string };
 
 type CapturedOAuth =
   | { kind: "exchange"; code: string; state: string }
@@ -143,7 +143,9 @@ export default function TikTokCallbackPage() {
         );
         if (!mountedRef.current) return;
         void queryClient.invalidateQueries({ queryKey: ["org-profile"] });
-        navigate(PROFILE_PATH, { replace: true });
+        // Land back with a marker so Org Profile reopens the connect modal on
+        // its success card instead of dropping the user on a bare page.
+        navigate(`${PROFILE_PATH}?tiktok=connected`, { replace: true });
       } catch (err) {
         if (!mountedRef.current) return;
         const mapped = userFacingApiError(
@@ -161,6 +163,7 @@ export default function TikTokCallbackPage() {
           kind: "error",
           title: "TikTok didn't connect",
           body: bodyText,
+          retryTo: `${PROFILE_PATH}?tiktokError=${encodeURIComponent(bodyText)}`,
         });
       }
     };
@@ -174,6 +177,23 @@ export default function TikTokCallbackPage() {
 
   if (ui.kind === "exchanging") {
     return <MotionSafeExchanging />;
+  }
+
+  // The failure is reported inside the connect modal on Org Profile, so this
+  // screen is a one-frame passthrough: if the redirect has not happened yet,
+  // show it as a fallback link rather than a dead end.
+  if (ui.retryTo) {
+    return (
+      <AuthShell align="center" className="max-w-2xl items-center text-center">
+        <h1 className={cn(TEXT.h1, "mb-4 text-balance text-buzz-danger")}>
+          {ui.title}
+        </h1>
+        <p className="mb-6 max-w-md text-sm font-medium text-buzz-inkMuted">
+          {ui.body}
+        </p>
+        <LinkButton to={ui.retryTo}>Back to profile</LinkButton>
+      </AuthShell>
+    );
   }
 
   return (
