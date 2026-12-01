@@ -93,6 +93,19 @@ async def test_exchange_code_success() -> None:
 
 
 @pytest.mark.usefixtures("tiktok_settings")
+@pytest.mark.parametrize("metadata", [{}, {"scope": ""}])
+async def test_initial_grant_requires_scope(metadata) -> None:
+    data = {key: value for key, value in _TOKEN_OK["data"].items() if key != "scope"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": {**data, **metadata}})
+
+    with pytest.raises(BuzzAPIException) as exc:
+        await _client(handler).exchange_code("auth-code")
+    assert exc.value.code == errors.OAUTH_TOKEN_RESPONSE_INVALID
+
+
+@pytest.mark.usefixtures("tiktok_settings")
 async def test_exchange_code_malformed_json_raises_buzz_api() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -286,7 +299,10 @@ async def test_revoke_interprets_status_and_body(
 
 
 @pytest.mark.usefixtures("tiktok_settings")
-async def test_refresh_non_int_expires_in_is_not_a_dead_grant(db_session) -> None:
+@pytest.mark.parametrize(
+    "scope", [None, "", "user.info.basic,user.info.profile,user.info.stats,video.list"]
+)
+async def test_refresh_non_int_expires_in_is_not_a_dead_grant(db_session, scope) -> None:
     """A numeric-string expiry must still persist the rotated refresh token."""
 
     from datetime import timedelta
@@ -328,7 +344,7 @@ async def test_refresh_non_int_expires_in_is_not_a_dead_grant(db_session) -> Non
                     "open_id": "oid-1",
                     "expires_in": "3600",
                     "refresh_expires_in": "86400",
-                    "scope": "user.info.basic,user.info.profile,user.info.stats,video.list",
+                    **({"scope": scope} if scope is not None else {}),
                 }
             },
         )
@@ -341,11 +357,18 @@ async def test_refresh_non_int_expires_in_is_not_a_dead_grant(db_session) -> Non
     await db_session.refresh(row)
     assert row.refresh_token is not None
     assert decrypt_token(row.refresh_token) == "new-refresh"
-    assert row.reconnect_required is False
+    assert decrypt_token(row.access_token) == "new-access"
+    assert row.granted_scopes == (
+        "user.info.basic,user.info.profile,user.info.stats,video.list"
+        if scope is None
+        else scope or None
+    )
+    assert row.reconnect_required is (scope == "")
 
 
 @pytest.mark.usefixtures("tiktok_settings")
-async def test_refresh_without_scope_leaves_scope_empty() -> None:
+@pytest.mark.parametrize(("metadata", "scope"), [({}, None), ({"scope": ""}, ())])
+async def test_refresh_distinguishes_omitted_and_empty_scope(metadata, scope) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -355,12 +378,13 @@ async def test_refresh_without_scope_leaves_scope_empty() -> None:
                     "refresh_token": "new-refresh",
                     "open_id": "oid-1",
                     "expires_in": 3600,
+                    **metadata,
                 }
             },
         )
 
     bundle = await _client(handler).refresh_access_token("rt")
-    assert bundle.scope == ()
+    assert bundle.scope == scope
     assert bundle.refresh_token == "new-refresh"
 
 

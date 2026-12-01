@@ -105,7 +105,7 @@ async def _lock_active_org_row(
     return locked_user, org
 
 
-def _store_scopes(scopes: tuple[str, ...]) -> str | None:
+def _store_scopes(scopes: tuple[str, ...] | None) -> str | None:
     if not scopes:
         return None
     return ",".join(scopes)
@@ -148,8 +148,9 @@ def _apply_rotated_refresh(row: OrgTiktokConnection, exc: TiktokRotatedRefreshEr
 
 def _apply_token_bundle(row: OrgTiktokConnection, bundle: TiktokTokenBundle) -> None:
     # A refresh body that omits ``scope`` did not revoke the stored grant.
-    if bundle.scope:
+    if bundle.scope is not None:
         row.granted_scopes = _store_scopes(bundle.scope)
+        row.reconnect_required = not EXPECTED_TIKTOK_SCOPES.issubset(bundle.scope)
     row.access_token = encrypt_token(bundle.access_token)
     # A refresh body that omits ``refresh_token`` leaves the stored one live.
     if bundle.refresh_token:
@@ -159,11 +160,6 @@ def _apply_token_bundle(row: OrgTiktokConnection, bundle: TiktokTokenBundle) -> 
     # deadline instead of erasing it, which would force a false reconnect.
     if bundle.refresh_expires_in:
         row.refresh_token_expires_at = expiry_from_now(bundle.refresh_expires_in)
-    # A refresh that narrows the grant below the required scopes keeps the
-    # rotated tokens, so disconnect can still revoke, but forces a reconnect.
-    row.reconnect_required = bool(bundle.scope) and not EXPECTED_TIKTOK_SCOPES.issubset(
-        bundle.scope
-    )
 
 
 def _apply_profile_snapshot(row: OrgTiktokConnection, profile: TiktokProfile) -> None:
@@ -464,7 +460,21 @@ async def tiktok_refresh_profile(
                 "TikTok authorization expired; reconnect TikTok.",
                 status_code=401,
             )
-    profile = await tt.fetch_profile(access, refreshed_open_id)
+    try:
+        profile = await tt.fetch_profile(access, refreshed_open_id)
+    except BuzzAPIException as exc:
+        if exc.code == errors.OAUTH_STATE_INVALID:
+            await _lock_active_org_row(db, user.id, org_id=org_id)
+            current = await db.scalar(
+                select(OrgTiktokConnection)
+                .where(OrgTiktokConnection.org_id == org_id)
+                .execution_options(populate_existing=True)
+                .with_for_update()
+            )
+            if current is not None and _decrypt_access_quiet(current) == access:
+                current.reconnect_required = True
+            await db.commit()
+        raise
 
     # A refresh commits and drops the locks before this fetch. Re-acquire them
     # and apply the snapshot only if this is still the account we refreshed.

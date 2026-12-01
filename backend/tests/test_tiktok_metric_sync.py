@@ -112,9 +112,11 @@ async def test_refreshes_existing_video_without_duplicating(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("sync_offset", [timedelta(), timedelta(seconds=1)])
-async def test_older_snapshot_does_not_overwrite_newer_metrics(
-    db_session, fake_tiktok: FakeTikTokClient, monkeypatch, sync_offset
+@pytest.mark.parametrize(
+    "stamp_offset", [-1, 0, 1], ids=["fetched-later", "equal", "fetched-earlier"]
+)
+async def test_fetch_time_orders_metric_snapshots(
+    db_session, fake_tiktok: FakeTikTokClient, monkeypatch, stamp_offset
 ) -> None:
     from app.jobs import tiktok_metric_sync as job
 
@@ -124,32 +126,34 @@ async def test_older_snapshot_does_not_overwrite_newer_metrics(
     post = await db_session.scalar(select(SocialPost).where(SocialPost.org_id == org.id))
     real_list = fake_tiktok.list_videos
     run_started = utcnow()
+    fetched_at = run_started + timedelta(seconds=2)
+    stored_at = fetched_at + timedelta(seconds=stamp_offset)
+    fetch_finished = False
 
     class RunClock(datetime):
         @classmethod
         def now(cls, tz=None):
-            return run_started
+            return fetched_at if fetch_finished else run_started
 
     monkeypatch.setattr(job, "datetime", RunClock)
-    newer_updated_at = None
 
     async def list_then_commit_newer_metrics(*args, **kwargs):
-        nonlocal newer_updated_at
+        nonlocal fetch_finished
         snapshot = await real_list(*args, **kwargs)
-        # A later run commits lower counts while this run is fetching.
+        # A run started later commits lower counts while this run is fetching.
         post.likes = 100
-        newer_updated_at = run_started + sync_offset
-        post.metrics_updated_at = newer_updated_at
+        post.metrics_updated_at = stored_at
         await db_session.commit()
+        fetch_finished = True
         return snapshot
 
     monkeypatch.setattr(fake_tiktok, "list_videos", list_then_commit_newer_metrics)
     stats = await sync_tiktok_metrics(db_session, fake_tiktok)
 
     await db_session.refresh(post)
-    assert post.likes == 100
-    assert post.metrics_updated_at == newer_updated_at
-    assert stats["tiktok_posts_refreshed"] == 0
+    assert post.likes == (200 if stamp_offset < 0 else 100)
+    assert post.metrics_updated_at == max(fetched_at, stored_at)
+    assert stats["tiktok_posts_refreshed"] == int(stamp_offset < 0)
 
 
 @pytest.mark.asyncio
@@ -187,6 +191,36 @@ async def test_video_list_error_marks_only_authorization_failures_for_reconnect(
     assert connection.reconnect_required is reconnect
     assert stats["tiktok_failures"] == int(not reconnect)
     assert stats["tiktok_skipped_token"] == int(reconnect)
+
+
+@pytest.mark.asyncio
+async def test_video_auth_failure_does_not_flag_replaced_grant(
+    db_session, fake_tiktok: FakeTikTokClient, monkeypatch
+) -> None:
+    from sqlalchemy import update
+
+    org = await _connected_org(db_session)
+    connection = await db_session.get(OrgTiktokConnection, org.id)
+
+    async def replace_grant_then_reject(access_token, **kwargs):
+        assert access_token == "access"
+        await db_session.execute(
+            update(OrgTiktokConnection)
+            .where(OrgTiktokConnection.org_id == org.id)
+            .values(access_token=encrypt_token("replacement-access"))
+            .execution_options(synchronize_session=False)
+        )
+        await db_session.commit()
+        raise BuzzAPIException(errors.OAUTH_STATE_INVALID, "expired", status_code=401)
+
+    monkeypatch.setattr(fake_tiktok, "list_videos", replace_grant_then_reject)
+
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    await db_session.refresh(connection)
+    assert connection.reconnect_required is False
+    assert stats["tiktok_failures"] == 0
+    assert stats["tiktok_skipped_token"] == 0
 
 
 @pytest.mark.asyncio
