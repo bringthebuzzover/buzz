@@ -132,7 +132,9 @@ export function useSubmitOrgShippingChangeRequest() {
   });
 }
 
-export function useUpdateOrgProfile() {
+export function useUpdateOrgProfile(
+  onSaved?: (profile: OrgProfile, payload: OrgProfileUpdate) => void,
+) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: OrgProfileUpdate) => {
@@ -143,8 +145,9 @@ export function useUpdateOrgProfile() {
       });
       return data;
     },
-    onSuccess: (data) => {
-      queryClient.setQueryData(["org-profile"], data);
+    onSuccess: (data, payload) => {
+      const profile = queryClient.setQueryData(["org-profile"], data);
+      onSaved?.(profile, payload);
     },
   });
 }

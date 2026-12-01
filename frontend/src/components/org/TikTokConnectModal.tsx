@@ -80,6 +80,12 @@ export default function TikTokConnectModal({
   const [submitting, setSubmitting] = useState(false);
   // Block queued submits before React renders the pending state.
   const submittingRef = useRef(false);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    cancelledRef.current = false;
+    return () => { cancelledRef.current = true; };
+  }, []);
 
   // Clear the resume marker so a refresh or Back does not reopen the modal.
   useEffect(() => {
@@ -96,16 +102,19 @@ export default function TikTokConnectModal({
   const profileUrl = tiktokProfileUrl(effectiveHandle);
 
   const onContinue = async () => {
-    if (submittingRef.current) return;
+    if (submittingRef.current || cancelledRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
       if (!hasConnection) await onSaveDraftHandle(handle.trim());
+      if (cancelledRef.current) return;
       const { authorizeUrl } = await bindStart.mutateAsync();
+      if (cancelledRef.current) return;
       // Full-page redirect to TikTok; the app returns to /org/profile.
       window.location.href = authorizeUrl;
     } catch (err) {
+      if (cancelledRef.current) return;
       setError(
         err instanceof ApiError
           ? err.message
@@ -113,11 +122,12 @@ export default function TikTokConnectModal({
       );
     } finally {
       submittingRef.current = false;
-      setSubmitting(false);
+      if (!cancelledRef.current) setSubmitting(false);
     }
   };
 
   const close = () => {
+    cancelledRef.current = true;
     onClose();
     if (searchParams.toString() === "") {
       navigate(PROFILE_PATH, { replace: true });
@@ -224,6 +234,7 @@ export default function TikTokConnectModal({
   return (
     <Modal
       onClose={close}
+      onCloseStart={() => { cancelledRef.current = true; }}
       title="Connect TikTok"
       description={
         hasConnection
@@ -270,7 +281,6 @@ export default function TikTokConnectModal({
 
         <ModalActions
           onCancel={close}
-          cancelDisabled={submitting || bindStart.isPending}
           cancelTestId="tiktok-connect-cancel"
         >
           <Button

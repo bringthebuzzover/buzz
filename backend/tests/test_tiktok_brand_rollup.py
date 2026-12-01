@@ -7,6 +7,7 @@ has to be discoverable, suggested by autolink, and countable once confirmed.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -34,7 +35,7 @@ from tests.conftest import (
     persist,
 )
 
-BRAND_HANDLE = "nike"
+BRAND_HANDLE = "testbrand"
 
 
 async def _org_with_tiktok(db_session):
@@ -58,8 +59,9 @@ async def _org_with_tiktok(db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("clear_caption", [False, True], ids=["mentioned", "cleared"])
 async def test_synced_video_is_suggested_for_the_campaign(
-    db_session, fake_tiktok: FakeTikTokClient
+    db_session, fake_tiktok: FakeTikTokClient, clear_caption: bool
 ) -> None:
     org, _user = await _org_with_tiktok(db_session)
     brand = await make_brand(db_session)
@@ -92,13 +94,20 @@ async def test_synced_video_is_suggested_for_the_campaign(
         )
     )
     assert post is not None
+    assert post.caption == f"Loving the @{BRAND_HANDLE} drop #buzz"
+
+    if clear_caption:
+        fake_tiktok.videos = [replace(fake_tiktok.videos[0], title="", video_description="")]
+        await sync_tiktok_metrics(db_session, fake_tiktok)
+        await db_session.refresh(post)
+        assert post.caption == ""
 
     await scan_autolink(db_session, drop_id=drop.id)
 
     suggestion = await db_session.scalar(
         select(PostCampaignSuggestion).where(PostCampaignSuggestion.post_id == post.id)
     )
-    assert suggestion is not None, "a TikTok post must be suggestable exactly like an Instagram one"
+    assert (suggestion is None) is clear_caption
 
 
 @pytest.mark.asyncio

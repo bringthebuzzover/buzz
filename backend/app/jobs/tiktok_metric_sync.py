@@ -286,8 +286,8 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
         cursor: int | None = None
         for _page in range(_MAX_PAGES):
             try:
+                request_started_at = datetime.now(timezone.utc)
                 videos, cursor = await tt.list_videos(token, cursor=cursor)
-                page_fetched_at = datetime.now(timezone.utc)
             except Exception as exc:  # noqa: BLE001 — one org must not fail the batch
                 logger.warning("tiktok video list failed org_id=%s", org.id)
                 if isinstance(exc, BuzzAPIException) and exc.code == errors.OAUTH_STATE_INVALID:
@@ -311,7 +311,7 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
             for video in videos:
                 if video.id and video.id not in seen:
                     seen.add(video.id)
-                    fetched.append((video, page_fetched_at))
+                    fetched.append((video, request_started_at))
 
             # Newest-first: a page entirely older than the window has nothing
             # newer behind it. ``_MAX_PAGES`` remains the hard cap.
@@ -340,8 +340,8 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
             continue
         locked_open_id = connection.open_id
 
-        # Each video's figures are only as fresh as the page they came from.
-        for video, page_fetched_at in fetched:
+        # Order snapshots by when the read was issued, before any response delay.
+        for video, request_started_at in fetched:
             posted = video.create_time
             if posted is None or posted < window_start:
                 continue
@@ -359,7 +359,7 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
             if existing is not None:
                 if (
                     existing.metrics_updated_at is not None
-                    and existing.metrics_updated_at >= page_fetched_at
+                    and existing.metrics_updated_at >= request_started_at
                 ):
                     continue
                 if post_metrics_are_frozen(existing):
@@ -382,12 +382,8 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                     existing.thumbnail_url = video.cover_image_url
                 if video.share_url:
                     existing.url = video.share_url
-                # A creator can add a brand mention after posting; keep the
-                # caption current or autolink can never see it.
-                caption = _caption(video)
-                if caption:
-                    existing.caption = caption
-                existing.metrics_updated_at = page_fetched_at
+                existing.caption = _caption(video)
+                existing.metrics_updated_at = request_started_at
                 stats["tiktok_posts_refreshed"] += 1
                 continue
 
@@ -413,7 +409,7 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                 shares=video.share_count,
                 # No unique-reach metric exists on TikTok; stay NULL.
                 views=video.view_count,
-                metrics_updated_at=page_fetched_at,
+                metrics_updated_at=request_started_at,
             )
             try:
                 async with db.begin_nested():

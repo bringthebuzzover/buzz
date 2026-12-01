@@ -1,4 +1,6 @@
+/* eslint-disable testing-library/no-container, testing-library/render-result-naming-convention -- shared React DOM render harness. */
 import { act } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/generated/schema";
 import { renderWithProviders } from "../../testUtils";
@@ -34,6 +36,8 @@ const mockProfile: MockOrgProfile = {
 };
 
 const mockUpdate = { mutateAsync: jest.fn(), isPending: false };
+const mockUseUpdateOrgProfile = jest.fn();
+const mockApiFetch = jest.fn();
 const mockBindStart = { mutateAsync: jest.fn(), isPending: false };
 const mockAuthUser: { impersonatedBy?: string } = {};
 const mockUseOrgProfile = jest.fn(() => ({
@@ -53,9 +57,14 @@ jest.mock("../../contexts/AuthContext", () => ({
 
 jest.mock("../../api/hooks/useOrgHooks", () => ({
   useOrgProfile: () => mockUseOrgProfile(),
-  useUpdateOrgProfile: () => mockUpdate,
+  useUpdateOrgProfile: (...args: unknown[]) => mockUseUpdateOrgProfile(...args),
   useOrgIgChangeRequestState: () => ({ data: { pending: null }, isPending: false }),
   useSubmitIgChangeRequest: () => ({ mutateAsync: jest.fn(), isPending: false }),
+}));
+
+jest.mock("../../api/client", () => ({
+  ...jest.requireActual("../../api/client"),
+  apiFetch: (...args: unknown[]) => mockApiFetch(...args),
 }));
 
 jest.mock("../../components/org/EduEmailRotatePanel", () => ({
@@ -114,6 +123,8 @@ describe("OrgPortalProfilePage TikTok", () => {
       authorizeUrl: "https://www.tiktok.com/authorize",
     });
     mockUpdate.mutateAsync.mockReset().mockResolvedValue(mockProfile);
+    mockUseUpdateOrgProfile.mockImplementation(() => mockUpdate);
+    mockApiFetch.mockReset();
     mockUseOrgProfile.mockImplementation(() => ({
       data: mockProfile,
       isLoading: false,
@@ -265,6 +276,77 @@ describe("OrgPortalProfilePage TikTok", () => {
     });
     const payload = mockUpdate.mutateAsync.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(payload).not.toHaveProperty("tiktokHandle");
+  });
+
+  it.each([false, true])("keeps unsaved profile edits after handle save and OAuth failure (overlap: %s)", async (overlap) => {
+    const hooks = jest.requireActual("../../api/hooks/useOrgHooks");
+    mockUseOrgProfile.mockImplementation(hooks.useOrgProfile);
+    mockUseUpdateOrgProfile.mockImplementation(hooks.useUpdateOrgProfile);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+    });
+    queryClient.setQueryData(["org-profile"], { ...mockProfile });
+    const saves: Array<() => void> = [];
+    mockApiFetch.mockImplementation((_path: string, init: RequestInit) => new Promise((resolve) => {
+      saves.push(() => resolve({ data: { ...mockProfile, ...JSON.parse(init.body as string) } }));
+    }));
+    mockBindStart.mutateAsync.mockRejectedValue(new ApiError("UNAVAILABLE", "Connect failed.", 503));
+    const { container, unmount } = renderWithProviders(
+      <QueryClientProvider client={queryClient}><OrgPortalProfilePage /></QueryClientProvider>,
+      { route: "/org/profile" },
+    );
+    const orgName = container.querySelector<HTMLInputElement>("#org-profile-org-name")!;
+    const contactName = container.querySelector<HTMLInputElement>("#org-profile-contact-name")!;
+    act(() => {
+      setInputValue(orgName, "Edited Org");
+      setInputValue(contactName, "Edited Officer");
+      container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-connect"]')!.click();
+    });
+    act(() => setInputValue(
+      document.querySelector<HTMLInputElement>('[data-testid="tiktok-connect-handle"]')!,
+      "next_handle",
+    ));
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
+    });
+    if (overlap) {
+      act(() => document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-connect"]')!.click());
+      act(() => setInputValue(
+        document.querySelector<HTMLInputElement>('[data-testid="tiktok-connect-handle"]')!,
+        "other_handle",
+      ));
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
+      });
+    }
+    expect(saves).toHaveLength(overlap ? 2 : 1);
+    await act(async () => {
+      saves[0]();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(orgName.value).toBe("Edited Org");
+    expect(contactName.value).toBe("Edited Officer");
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(overlap ? 0 : 1);
+    if (overlap) {
+      await act(async () => {
+        saves[1]();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(document.querySelector('[data-testid="tiktok-connect-error"]')?.textContent).toContain("Connect failed.");
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(orgName.value).toBe("Edited Org");
+    expect(contactName.value).toBe("Edited Officer");
+    expect(queryClient.getQueryData(["org-profile"])).toMatchObject({ tiktokHandle: overlap ? "other_handle" : "next_handle" });
+    expect(mockApiFetch).toHaveBeenCalledWith("/api/orgs/me", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ tiktokHandle: "next_handle" }),
+    }));
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(window.location.href).toBe("");
+    unmount();
+    queryClient.clear();
   });
 
   it("suppresses TikTok connect while viewing as", () => {

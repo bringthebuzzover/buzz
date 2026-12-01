@@ -6,7 +6,7 @@
  * pending-swap APIs (not PATCH). Follower count is Graph-owned (read-only).
  * Other fields PATCH via `/api/orgs/me`.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { userFacingApiError } from "../../api/userFacingError";
@@ -54,7 +54,12 @@ import { isTikTokLinkedStatus } from "../../types/orgTikTok";
 
 export default function OrgPortalProfilePage() {
   const { data, isLoading, error: loadError } = useOrgProfile();
-  const update = useUpdateOrgProfile();
+  const handleOnlyProfile = useRef<typeof data>();
+  const update = useUpdateOrgProfile((profile, payload) => {
+    if (Object.keys(payload).length === 1 && "tiktokHandle" in payload) {
+      handleOnlyProfile.current = profile;
+    }
+  });
   const queryClient = useQueryClient();
   const hasExistingAddress = Boolean(
     data?.shippingLine1 || data?.deliveryAddress?.trim(),
@@ -79,7 +84,7 @@ export default function OrgPortalProfilePage() {
   const tiktokError = searchParams.get("tiktokError");
 
   useEffect(() => {
-    if (!data) return;
+    if (!data || data === handleOnlyProfile.current) return;
     setOrgName(data.orgName);
     setUniversity(data.university);
     if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
