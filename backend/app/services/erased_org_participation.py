@@ -118,7 +118,6 @@ def freeze_statements() -> list[str]:
             "university = '', "
             "follower_count = NULL, "
             "tiktok_handle = NULL, "
-            "tiktok_oauth_pending_digest = NULL, "
             "member_count = NULL, "
             "category = NULL, "
             "city = NULL, "
@@ -176,7 +175,6 @@ def freeze_statements() -> list[str]:
         f"DELETE FROM org_apply_prefills WHERE used_by_user_id IN ({users})",
         f"DELETE FROM email_verification_tokens WHERE user_id IN ({users})",
         f"DELETE FROM password_reset_tokens WHERE user_id IN ({users})",
-        f"DELETE FROM org_tiktok_connections WHERE org_id IN ({orgs})",
     ]
 
 

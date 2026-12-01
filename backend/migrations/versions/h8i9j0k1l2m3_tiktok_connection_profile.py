@@ -57,6 +57,14 @@ def upgrade() -> None:
         "org_tiktok_connections",
         sa.Column("profile_synced_at", sa.DateTime(timezone=True), nullable=True),
     )
+    # Erased orgs keep their row; clear any connection left by an older pass.
+    op.execute(
+        sa.text(
+            "DELETE FROM org_tiktok_connections WHERE org_id IN ("
+            "SELECT o.id FROM organizations o JOIN users u ON u.id = o.user_id "
+            "WHERE u.portal_role = 'org' AND u.status = 'erased')"
+        )
+    )
 
 
 def downgrade() -> None:
