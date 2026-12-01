@@ -79,7 +79,7 @@ export function SegmentedControl<T extends string>({
               "rounded-full px-3 py-1.5 text-sm font-normal transition",
               focusRingClass,
               selected
-                ? "bg-primary text-on-accent"
+                ? "bg-accent text-on-accent"
                 : "text-muted hover:text-primary",
               disabled && "cursor-not-allowed opacity-60",
             )}
