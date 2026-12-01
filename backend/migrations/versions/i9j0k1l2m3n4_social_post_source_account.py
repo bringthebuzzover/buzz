@@ -1,7 +1,8 @@
 """social_posts.source_account — which connected account produced a post.
 
-Null means "recorded before this column existed"; the UI treats null as not
-comparable rather than stale, so an upgrade never labels old posts as orphaned.
+Null means the account is unknown. Existing rows stay null: the org's current
+Instagram id does not prove which account produced a historical post, and the
+UI treats null as not comparable rather than stale.
 """
 
 from typing import Sequence, Union
@@ -19,17 +20,6 @@ def upgrade() -> None:
     op.add_column(
         "social_posts",
         sa.Column("source_account", sa.String(length=255), nullable=True),
-    )
-    # Backfill from what we can still prove: an Instagram post's Graph user id
-    # lives on the owning user. TikTok history predating this column stays null,
-    # which reads as "unknown", never as stale.
-    op.execute(
-        sa.text(
-            "UPDATE social_posts AS p SET source_account = u.instagram_user_id "
-            "FROM organizations o JOIN users u ON u.id = o.user_id "
-            "WHERE p.org_id = o.id AND p.platform = 'instagram' "
-            "AND u.instagram_user_id IS NOT NULL"
-        )
     )
 
 

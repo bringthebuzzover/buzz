@@ -75,15 +75,11 @@ async def _source_accounts_are_stale(
 ) -> dict[uuid.UUID, bool]:
     """Map post id → whether its metrics can no longer be refreshed.
 
-    A post is stale once it provably came from an account the org has since
-    disconnected or replaced. Its stored figures stay exactly as they were: this
-    only drives the label, never a recalculation, so swapping accounts cannot
-    rewrite history.
-
-    Two cases deliberately read as *not* stale, because a label would be
-    misleading: ``source_account`` null (recorded before provenance existed) and
-    no account connected at all (a post linked before the org ever connected has
-    simply not been synced yet).
+    A post is stale when ``source_account`` was recorded and it differs from
+    the live account. A missing live account counts as different, so
+    disconnecting labels the post final. ``source_account`` null stays
+    unknown and is never stale. The flag only labels; it does not rewrite
+    stored figures.
     """
 
     current = {
@@ -93,10 +89,15 @@ async def _source_accounts_are_stale(
     stale: dict[uuid.UUID, bool] = {}
     for post in posts:
         live = current.get(post.platform)
-        stale[post.id] = (
-            bool(post.source_account) and live is not None and live != post.source_account
-        )
+        stale[post.id] = post.source_account is not None and post.source_account != live
     return stale
+
+
+async def _metrics_stale(db: AsyncSession, post: SocialPost) -> bool:
+    """Whether this post's response should say its figures are final."""
+
+    stale = await _source_accounts_are_stale(db, post.org_id, [post])
+    return stale.get(post.id, False)
 
 
 def _reject_if_story(post: SocialPost) -> None:
@@ -321,6 +322,7 @@ async def link_post(
         raise BuzzAPIException(errors.NOT_FOUND, "Post not found.", status_code=404)
     _reject_if_story(post)
     _reject_if_metrics_frozen(post)
+    metrics_stale = await _metrics_stale(db, post)
 
     existing = await db.scalar(select(PostCampaignLink).where(PostCampaignLink.post_id == post_id))
     if existing is not None:
@@ -331,6 +333,7 @@ async def link_post(
                 post,
                 linked_application_id=application.id,
                 linked_drop_id=application.drop_id,
+                metrics_stale=metrics_stale,
             )
         raise BuzzAPIException(
             errors.POST_ALREADY_LINKED,
@@ -361,6 +364,7 @@ async def link_post(
         post,
         linked_application_id=application.id,
         linked_drop_id=application.drop_id,
+        metrics_stale=metrics_stale,
     )
 
 
@@ -526,6 +530,7 @@ async def accept_suggestion(
             ),
         )
 
+    metrics_stale = await _metrics_stale(db, post)
     existing = await db.scalar(select(PostCampaignLink).where(PostCampaignLink.post_id == post_id))
     if existing is not None:
         if existing.application_id == application.id:
@@ -539,6 +544,7 @@ async def accept_suggestion(
                 post,
                 linked_application_id=application.id,
                 linked_drop_id=application.drop_id,
+                metrics_stale=metrics_stale,
             )
         raise await _dismiss_for_error(
             db,
@@ -576,6 +582,7 @@ async def accept_suggestion(
                 post,
                 linked_application_id=application.id,
                 linked_drop_id=application.drop_id,
+                metrics_stale=metrics_stale,
             )
         raise await _dismiss_for_error(
             db,
@@ -595,6 +602,7 @@ async def accept_suggestion(
         post,
         linked_application_id=application.id,
         linked_drop_id=application.drop_id,
+        metrics_stale=metrics_stale,
     )
 
 

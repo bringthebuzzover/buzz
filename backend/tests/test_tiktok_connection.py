@@ -768,3 +768,62 @@ async def test_unconfigured_with_expired_grant_reports_reconnect(
     )
     assert resp.status_code == 200
     assert resp.json()["data"]["tiktokConnectionStatus"] == "reconnect_required"
+
+
+@pytest.mark.asyncio
+async def test_refresh_without_scope_keeps_video_list(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    row = await db_session.get(OrgTiktokConnection, org.id)
+    assert row is not None
+    row.granted_scopes = "user.info.basic,user.info.profile,user.info.stats,video.list"
+    stored_refresh = row.refresh_token
+    await db_session.flush()
+    await _expire_access_token(db_session, org)
+    fake_tiktok.refresh_scope = ()
+
+    resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert resp.status_code == 200
+
+    await db_session.refresh(row)
+    assert row.granted_scopes == "user.info.basic,user.info.profile,user.info.stats,video.list"
+    assert row.refresh_token != stored_refresh
+    assert row.reconnect_required is False
+
+
+@pytest.mark.asyncio
+async def test_unparseable_refresh_does_not_require_reconnect(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    await _expire_access_token(db_session, org)
+    fake_tiktok.refresh_error = BuzzAPIException(
+        errors.OAUTH_TOKEN_RESPONSE_INVALID,
+        "TikTok token response was incomplete.",
+        status_code=401,
+    )
+
+    resp = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == errors.OAUTH_TOKEN_RESPONSE_INVALID
+
+    row = await db_session.get(OrgTiktokConnection, org.id)
+    await db_session.refresh(row)
+    assert row.reconnect_required is False

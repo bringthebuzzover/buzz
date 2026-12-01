@@ -151,7 +151,7 @@ TABLES: dict[str, TableSpec] = {
     ),
     "social_posts": TableSpec(
         SocialPost,
-        hidden=frozenset(),
+        hidden=frozenset({"source_account"}),
         patchable=frozenset(),
         filterable=frozenset({"id", "org_id", "platform", "external_id"}),
     ),

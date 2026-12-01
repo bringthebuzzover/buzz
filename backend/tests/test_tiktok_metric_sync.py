@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -321,3 +322,179 @@ async def test_frozen_post_is_not_modified(db_session, fake_tiktok: FakeTikTokCl
 
     await db_session.refresh(post)
     assert post.likes == 10
+
+
+@pytest.mark.asyncio
+async def test_erasure_between_lock_and_insert_creates_no_post(
+    db_session, fake_tiktok: FakeTikTokClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An erasure that commits after the user lock must not be undone by a new row."""
+
+    from sqlalchemy import update
+
+    from app.models.enums import OrgUserStatus, SocialMediaProductType, SocialMediaType
+
+    org = await _connected_org(db_session)
+    user = await db_session.get(User, org.user_id)
+    assert user is not None
+    connection = await db_session.get(OrgTiktokConnection, org.id)
+    assert connection is not None
+    connection.access_token_expires_at = utcnow() - timedelta(minutes=5)
+    fake_tiktok.open_id = connection.open_id
+    post_id = uuid.uuid4()
+    frozen_likes = 7
+    live = SocialPost(
+        id=post_id,
+        org_id=org.id,
+        platform=Platform.TIKTOK.value,
+        external_id="v-live",
+        url="https://www.tiktok.com/@club/video/v-live",
+        caption="still live",
+        media_type=SocialMediaType.VIDEO.value,
+        media_product_type=SocialMediaProductType.FEED.value,
+        posted_at=datetime.now(timezone.utc) - timedelta(days=1),
+        likes=frozen_likes,
+        comments=1,
+    )
+    db_session.add(live)
+    await db_session.flush()
+    fake_tiktok.videos = [_video("v-live", likes=999)]
+
+    real_commit = db_session.commit
+    erased = False
+
+    async def _commit_then_erase():
+        nonlocal erased
+        await real_commit()
+        if erased:
+            return
+        erased = True
+        # Another transaction committed the erasure. Leave this session's
+        # identity map stale, which is what expire_on_commit=False does.
+        frozen_at = utcnow()
+        await db_session.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(status=OrgUserStatus.ERASED.value)
+            .execution_options(synchronize_session=False)
+        )
+        await db_session.execute(
+            update(SocialPost)
+            .where(SocialPost.id == live.id)
+            .values(
+                external_id=f"frozen-{live.id}",
+                caption="",
+                url="",
+                metrics_frozen_at=frozen_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await real_commit()
+
+    monkeypatch.setattr(db_session, "commit", _commit_then_erase)
+
+    org_id = org.id
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+    db_session.expire_all()
+
+    posts = list(
+        await db_session.scalars(
+            select(SocialPost).where(
+                SocialPost.org_id == org_id, SocialPost.platform == Platform.TIKTOK.value
+            )
+        )
+    )
+    assert stats["tiktok_posts_discovered"] == 0
+    assert len(posts) == 1
+    assert posts[0].id == post_id
+    assert posts[0].external_id == f"frozen-{post_id}"
+    assert posts[0].caption == ""
+    assert posts[0].url == ""
+    assert posts[0].likes == frozen_likes
+    assert posts[0].metrics_frozen_at is not None
+
+
+@pytest.mark.asyncio
+async def test_stale_cached_refresh_token_does_not_kill_a_rotated_grant(
+    db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    """A locked re-read must see a refresh another writer already committed."""
+
+    from sqlalchemy import update
+
+    from app import errors
+    from app.exceptions import BuzzAPIException
+    from app.security.token_crypto import decrypt_token
+
+    org = await _connected_org(db_session)
+    connection = await db_session.get(OrgTiktokConnection, org.id)
+    assert connection is not None
+    connection.access_token = encrypt_token("stale-access")
+    connection.refresh_token = encrypt_token("stale-refresh")
+    connection.access_token_expires_at = utcnow() - timedelta(minutes=5)
+    await db_session.flush()
+
+    peer_refresh = encrypt_token("peer-refresh")
+    await db_session.execute(
+        update(OrgTiktokConnection)
+        .where(OrgTiktokConnection.org_id == org.id)
+        .values(
+            access_token=encrypt_token("peer-access"),
+            refresh_token=peer_refresh,
+            access_token_expires_at=utcnow() + timedelta(hours=2),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    fake_tiktok.refresh_error = BuzzAPIException(
+        errors.OAUTH_STATE_INVALID, "rotated out", status_code=401
+    )
+    fake_tiktok.videos = [_video("v1")]
+
+    await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    await db_session.refresh(connection)
+    assert connection.reconnect_required is False
+    assert decrypt_token(connection.refresh_token) == "peer-refresh"
+    assert fake_tiktok.refresh_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_video_scan_stops_when_a_page_is_outside_the_window(
+    db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    await _connected_org(db_session)
+    fake_tiktok.video_pages = [
+        [_video("old-a", days_ago=40), _video("old-b", days_ago=45)],
+        [_video("newer", days_ago=1)],
+    ]
+
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    assert fake_tiktok.list_videos_calls == 1
+    assert stats["tiktok_posts_discovered"] == 0
+
+
+@pytest.mark.asyncio
+async def test_unparseable_refresh_does_not_require_reconnect(
+    db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    from app import errors
+    from app.exceptions import BuzzAPIException
+
+    org = await _connected_org(db_session)
+    connection = await db_session.get(OrgTiktokConnection, org.id)
+    assert connection is not None
+    connection.access_token_expires_at = utcnow() - timedelta(minutes=5)
+    connection.granted_scopes = "user.info.basic,video.list"
+    await db_session.flush()
+    fake_tiktok.refresh_error = BuzzAPIException(
+        errors.OAUTH_TOKEN_RESPONSE_INVALID,
+        "TikTok token response was incomplete.",
+        status_code=401,
+    )
+
+    await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    await db_session.refresh(connection)
+    assert connection.reconnect_required is False
+    assert connection.granted_scopes == "user.info.basic,video.list"

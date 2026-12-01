@@ -506,21 +506,21 @@ def _parse_token_response(
     data = body.get("data") if isinstance(body.get("data"), dict) else body
     if not isinstance(data, dict):
         raise BuzzAPIException(
-            errors.OAUTH_STATE_INVALID,
+            errors.OAUTH_TOKEN_RESPONSE_INVALID,
             "TikTok token response was invalid.",
             status_code=error_status,
         )
     access = data.get("access_token")
     if not isinstance(access, str) or not access.strip():
         raise BuzzAPIException(
-            errors.OAUTH_STATE_INVALID,
+            errors.OAUTH_TOKEN_RESPONSE_INVALID,
             "TikTok token response was incomplete.",
             status_code=error_status,
         )
     open_id = data.get("open_id")
     if not isinstance(open_id, str) or not open_id.strip():
         raise BuzzAPIException(
-            errors.OAUTH_STATE_INVALID,
+            errors.OAUTH_TOKEN_RESPONSE_INVALID,
             "TikTok token response was incomplete.",
             status_code=error_status,
         )
@@ -529,7 +529,7 @@ def _parse_token_response(
     expires_raw = data.get("expires_in")
     if not isinstance(expires_raw, int) or expires_raw <= 0:
         raise BuzzAPIException(
-            errors.OAUTH_STATE_INVALID,
+            errors.OAUTH_TOKEN_RESPONSE_INVALID,
             "TikTok token response was incomplete.",
             status_code=error_status,
         )
@@ -538,7 +538,7 @@ def _parse_token_response(
     refresh_token = str(refresh).strip() if isinstance(refresh, str) and refresh.strip() else None
     if initial_grant and not refresh_token:
         raise BuzzAPIException(
-            errors.OAUTH_STATE_INVALID,
+            errors.OAUTH_TOKEN_RESPONSE_INVALID,
             "TikTok token response was incomplete.",
             status_code=error_status,
         )
@@ -548,14 +548,14 @@ def _parse_token_response(
     if refresh_expires is not None:
         if not isinstance(refresh_expires, int) or refresh_expires <= 0:
             raise BuzzAPIException(
-                errors.OAUTH_STATE_INVALID,
+                errors.OAUTH_TOKEN_RESPONSE_INVALID,
                 "TikTok token response was incomplete.",
                 status_code=error_status,
             )
         refresh_expires_in = refresh_expires
     elif initial_grant:
         raise BuzzAPIException(
-            errors.OAUTH_STATE_INVALID,
+            errors.OAUTH_TOKEN_RESPONSE_INVALID,
             "TikTok token response was incomplete.",
             status_code=error_status,
         )
@@ -565,7 +565,7 @@ def _parse_token_response(
         _require_scopes(scope)
     elif initial_grant:
         raise BuzzAPIException(
-            errors.OAUTH_STATE_INVALID,
+            errors.OAUTH_TOKEN_RESPONSE_INVALID,
             "TikTok did not return the required permissions.",
             status_code=error_status,
         )

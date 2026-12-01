@@ -20,10 +20,11 @@ import asyncio
 import json
 import logging
 import sys
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 _BACKEND_ROOT = Path(__file__).resolve().parent.parent
 if str(_BACKEND_ROOT) not in sys.path:
@@ -57,18 +58,16 @@ from app.services.tiktok import (  # noqa: E402
     get_tiktok_client,
 )
 
-# job name -> (callable, needs_instagram_client). Kept a 2-tuple: existing tests
-# replace entries with their own (callable, bool) pairs.
-_JOBS: dict[str, tuple[Callable[..., Awaitable[dict[str, Any]]], bool]] = {
-    JOB_NOTIFY_REMINDERS: (send_due_reminders, False),
-    JOB_TOKEN_CLEANUP: (cleanup_tokens, False),
-    JOB_AUTOLINK_SCAN: (scan_autolink, False),
-    JOB_TOKEN_REFRESH: (refresh_due_tokens, True),
-    JOB_METRIC_SYNC: (sync_metrics, True),
-}
 
-# Jobs that also need a TikTok client. Kept separate so _JOBS stays a 2-tuple.
-_NEEDS_TIKTOK = frozenset({JOB_METRIC_SYNC})
+class _Job(NamedTuple):
+    """One cron entry: the callable and which provider clients it receives.
+
+    Client order, when needed, is Instagram then TikTok.
+    """
+
+    fn: Callable[..., Awaitable[dict[str, Any]]]
+    needs_instagram: bool = False
+    needs_tiktok: bool = False
 
 
 async def _run_metric_sync(
@@ -86,36 +85,60 @@ async def _run_metric_sync(
     return summary
 
 
-async def _persist_failure_run(name: str, started: datetime) -> None:
-    """Write JobRun(ok=False) in a fresh session after the job session rolled back."""
+_JOBS: dict[str, _Job] = {
+    JOB_NOTIFY_REMINDERS: _Job(send_due_reminders),
+    JOB_TOKEN_CLEANUP: _Job(cleanup_tokens),
+    JOB_AUTOLINK_SCAN: _Job(scan_autolink),
+    JOB_TOKEN_REFRESH: _Job(refresh_due_tokens, needs_instagram=True),
+    JOB_METRIC_SYNC: _Job(_run_metric_sync, needs_instagram=True, needs_tiktok=True),
+}
+
+
+async def _persist_failure_run(name: str, started: datetime, run_id: uuid.UUID) -> None:
+    """Update the crash-marker row, or insert it when the job session rolled it back.
+
+    The ``ok=false`` row is created before the work starts. A mid-run commit
+    can leave that row in place; a later failure updates it instead of
+    inserting a second one.
+    """
+
+    finished = datetime.now(timezone.utc)
+    summary = {"error": "job failed"}
     async with async_session_factory() as db:
-        db.add(
-            JobRun(
-                job=name,
-                started_at=started,
-                finished_at=datetime.now(timezone.utc),
-                ok=False,
-                summary={"error": "job failed"},
+        row = await db.get(JobRun, run_id)
+        if row is None:
+            db.add(
+                JobRun(
+                    id=run_id,
+                    job=name,
+                    started_at=started,
+                    finished_at=finished,
+                    ok=False,
+                    summary=summary,
+                )
             )
-        )
+        else:
+            row.finished_at = finished
+            row.ok = False
+            row.summary = summary
         await db.commit()
 
 
 async def _run(name: str) -> dict[str, Any]:
-    fn, needs_ig = _JOBS[name]
-    needs_tt = name in _NEEDS_TIKTOK
+    job = _JOBS[name]
     started = datetime.now(timezone.utc)
     async with async_session_factory() as db:
         run = JobRun(job=name, started_at=started, ok=False)
         db.add(run)
         await db.flush()
+        run_id = run.id
         try:
-            if name == JOB_METRIC_SYNC and needs_ig:
-                result = await _run_metric_sync(db, get_instagram_client(), get_tiktok_client())
-            elif needs_ig:
-                result = await fn(db, get_instagram_client())
-            else:
-                result = await fn(db)
+            clients: list[Any] = []
+            if job.needs_instagram:
+                clients.append(get_instagram_client())
+            if job.needs_tiktok:
+                clients.append(get_tiktok_client())
+            result = await job.fn(db, *clients)
             run.ok = True
             run.summary = result
             run.finished_at = datetime.now(timezone.utc)
@@ -124,14 +147,14 @@ async def _run(name: str) -> dict[str, Any]:
         except Exception:
             await db.rollback()
             try:
-                await _persist_failure_run(name, started)
+                await _persist_failure_run(name, started, run_id)
             except Exception:  # noqa: BLE001 — best-effort persist of failure row
                 pass
             raise
         finally:
-            if needs_ig:
+            if job.needs_instagram:
                 await close_instagram_client()
-            if needs_tt:
+            if job.needs_tiktok:
                 await close_tiktok_client()
 
 

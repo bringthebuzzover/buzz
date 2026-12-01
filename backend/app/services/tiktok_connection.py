@@ -136,8 +136,11 @@ def _decrypt_access_quiet(row: OrgTiktokConnection) -> str | None:
 
 
 def _apply_token_bundle(row: OrgTiktokConnection, bundle: TiktokTokenBundle) -> None:
-    row.granted_scopes = _store_scopes(bundle.scope)
+    # A refresh body that omits ``scope`` did not revoke the stored grant.
+    if bundle.scope:
+        row.granted_scopes = _store_scopes(bundle.scope)
     row.access_token = encrypt_token(bundle.access_token)
+    # A refresh body that omits ``refresh_token`` leaves the stored one live.
     if bundle.refresh_token:
         row.refresh_token = encrypt_token(bundle.refresh_token)
     row.access_token_expires_at = expiry_from_now(bundle.expires_in)
@@ -199,8 +202,9 @@ async def _obtain_access_token(
     try:
         bundle = await tt.refresh_access_token(refresh_plain)
     except BuzzAPIException as exc:
-        # Only a provider rejection means the grant is dead. A transient
-        # outage must leave the stored tokens usable.
+        # Only a provider rejection means the grant is dead. An unparseable
+        # body (OAUTH_TOKEN_RESPONSE_INVALID) or a transient outage must leave
+        # the stored tokens usable.
         if exc.code == errors.OAUTH_STATE_INVALID:
             await _expire()
         raise

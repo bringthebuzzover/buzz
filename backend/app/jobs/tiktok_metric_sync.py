@@ -13,8 +13,8 @@ Deliberate differences from Instagram, both forced by TikTok's Display API:
 - **``video.list`` is a separate scope.** A connection granted without it still
   serves identity; post sync skips that org and reports it rather than failing.
 
-Counts are only written when TikTok returns them: an omitted field keeps the
-stored value instead of zeroing it, matching the Instagram basics rule.
+On an existing row, an omitted count keeps the stored value instead of
+zeroing it, matching the Instagram basics rule.
 """
 
 from __future__ import annotations
@@ -102,13 +102,15 @@ async def _usable_access_token(
     locked = await db.scalar(
         select(OrgTiktokConnection)
         .where(OrgTiktokConnection.org_id == row.org_id)
+        .execution_options(populate_existing=True)
         .with_for_update()
     )
     if locked is None:
         return None, "reconnect_required"
     row = locked
 
-    # Re-read under the lock: another writer may have refreshed already.
+    # Re-read under the lock. populate_existing: a committed rotation from
+    # another writer must replace this session's cached token.
     try:
         access = decrypt_token(row.access_token) if row.access_token else None
     except TokenDecryptionError:
@@ -127,8 +129,9 @@ async def _usable_access_token(
     try:
         bundle = await tt.refresh_access_token(refresh)
     except BuzzAPIException as exc:
-        # Only a provider rejection proves the grant is dead; a transport or
-        # server error must leave the stored tokens usable for a retry.
+        # Only a provider rejection proves the grant is dead. An unparseable
+        # body (OAUTH_TOKEN_RESPONSE_INVALID), a transport error, or a server
+        # error must leave the stored tokens usable for a retry.
         if exc.code == errors.OAUTH_STATE_INVALID:
             await _mark_reconnect(db, row)
             return None, "reconnect_required"
@@ -143,7 +146,8 @@ async def _usable_access_token(
         return None, "reconnect_required"
 
     # Persist the rotation before anything else can fail: TikTok invalidated the
-    # refresh token we just used.
+    # refresh token we just used. A body that omits refresh_token leaves the
+    # stored one live.
     row.access_token = encrypt_token(bundle.access_token)
     row.access_token_expires_at = expiry_from_now(bundle.expires_in)
     if bundle.refresh_token:
@@ -215,6 +219,12 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                 await db.commit()
             continue
 
+        # A refresh commits and drops the user lock. Take it again so an
+        # erasure that landed in that window covers every post write below.
+        user = await lock_user(db, org.user_id)
+        if user is None or user.status == OrgUserStatus.ERASED.value:
+            continue
+
         cursor: int | None = None
         seen: set[str] = set()
         for _page in range(_MAX_PAGES):
@@ -281,8 +291,9 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                     # brand roll-ups treat FEED as suggestable.
                     media_product_type=SocialMediaProductType.FEED.value,
                     posted_at=posted,
-                    # Absent counts stay NULL; a fabricated 0 would later be
-                    # preserved as if it were real.
+                    # likes and comments are non-null, so an absent count is
+                    # stored as 0. A later sync that omits the field keeps
+                    # that stored count.
                     likes=video.like_count if video.like_count is not None else 0,
                     comments=video.comment_count if video.comment_count is not None else 0,
                     shares=video.share_count,
@@ -307,6 +318,13 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
                     continue
                 stats["tiktok_posts_discovered"] += 1
 
+            # Newest-first: a page entirely older than the window has nothing
+            # newer behind it. ``_MAX_PAGES`` remains the hard cap.
+            if videos and all(
+                video.create_time is not None and video.create_time < window_start
+                for video in videos
+            ):
+                break
             if cursor is None:
                 break
 

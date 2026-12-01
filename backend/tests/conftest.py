@@ -329,8 +329,14 @@ class FakeTikTokClient:
         self.refresh_calls = 0
         self.refresh_token_issued: str | None = None
         self.refresh_expires_in: int | None = 86400
+        self.refresh_scope: tuple[str, ...] | None = (
+            "user.info.basic",
+            "user.info.profile",
+            "user.info.stats",
+        )
         self.refresh_error: BuzzAPIException | None = None
         self.videos: list[object] = []
+        self.video_pages: list[list[object]] | None = None
         self.list_videos_calls = 0
         self.list_videos_error: BaseException | None = None
 
@@ -384,11 +390,7 @@ class FakeTikTokClient:
             access_token="fake-tt-access-refreshed",
             refresh_token=issued,
             open_id=self.open_id,
-            scope=(
-                "user.info.basic",
-                "user.info.profile",
-                "user.info.stats",
-            ),
+            scope=self.refresh_scope or (),
             expires_in=3600,
             refresh_expires_in=self.refresh_expires_in,
         )
@@ -403,6 +405,12 @@ class FakeTikTokClient:
         self.list_videos_calls += 1
         if self.list_videos_error is not None:
             raise self.list_videos_error
+        if self.video_pages is not None:
+            index = 0 if cursor is None else cursor
+            if index < 0 or index >= len(self.video_pages):
+                return [], None
+            nxt = index + 1 if index + 1 < len(self.video_pages) else None
+            return list(self.video_pages[index]), nxt
         return list(self.videos), None
 
     async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:

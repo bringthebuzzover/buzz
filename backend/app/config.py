@@ -194,7 +194,9 @@ class Settings(BaseSettings):
     TIKTOK_CLIENT_KEY: str = Field(default="")
     TIKTOK_CLIENT_SECRET: str = Field(default="")
     TIKTOK_REDIRECT_URI: str = Field(default="")
-    TIKTOK_SCOPES: str = Field(default="user.info.basic,user.info.profile,user.info.stats")
+    TIKTOK_SCOPES: str = Field(
+        default="user.info.basic,user.info.profile,user.info.stats,video.list"
+    )
     TIKTOK_AUTHORIZE_URL: str = Field(
         default="https://www.tiktok.com/v2/auth/authorize/",
     )
