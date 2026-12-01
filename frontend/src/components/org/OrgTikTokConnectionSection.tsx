@@ -4,7 +4,6 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useTikTokBindStart, useTikTokDisconnect } from "../../api/hooks/useTikTokHooks";
 import type { components } from "../../api/generated/schema";
 import { ApiError } from "../../api/errors";
-import { formatCompactCount } from "../admin/labels";
 import { ErrorBanner, Notice, TextField } from "../forms/controls";
 import { Card } from "../ui/Card";
 import { entityLinkClass, quietLinkClass } from "../ui/navItem";
@@ -88,7 +87,7 @@ export default function OrgTikTokConnectionSection({
     <Card
       kind="panel"
       pad="card"
-      className="flex h-full flex-col gap-5"
+      className="flex h-full min-h-[13.25rem] flex-col gap-5"
       data-testid="org-tiktok-section"
     >
       <h2 className={TEXT.h3}>TikTok identity</h2>
@@ -102,46 +101,31 @@ export default function OrgTikTokConnectionSection({
       ) : null}
 
       {linked ? (
-        <div className="flex flex-col gap-5" data-testid="org-tiktok-linked-profile">
-          <div>
-            <p className="text-xs text-quiet">Handle</p>
-            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-primary">
-              {profileUrl ? (
-                <a
-                  href={profileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn("hover:underline", entityLinkClass)}
-                  data-testid="org-tiktok-linked-handle"
-                >
-                  {handleDisplay}
-                </a>
-              ) : (
-                <span data-testid="org-tiktok-linked-handle">{handleDisplay}</span>
-              )}
-              {verified ? (
-                <BadgeCheck
-                  size={16}
-                  className="shrink-0 text-accent"
-                  aria-label="Verified on TikTok"
-                  data-testid="org-tiktok-verified"
-                />
-              ) : null}
-            </p>
-          </div>
-          <div
-            className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-primary"
-            data-testid="org-tiktok-stats"
-          >
-            <span>
-              <span className="text-quiet">Followers </span>
-              {formatCompactCount(tiktokProfile?.followerCount)}
-            </span>
-            <span>
-              <span className="text-quiet">Likes </span>
-              {formatCompactCount(tiktokProfile?.likesCount)}
-            </span>
-          </div>
+        <div data-testid="org-tiktok-linked-profile">
+          <p className="text-xs text-quiet">Handle</p>
+          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-primary">
+            {profileUrl ? (
+              <a
+                href={profileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn("hover:underline", entityLinkClass)}
+                data-testid="org-tiktok-linked-handle"
+              >
+                {handleDisplay}
+              </a>
+            ) : (
+              <span data-testid="org-tiktok-linked-handle">{handleDisplay}</span>
+            )}
+            {verified ? (
+              <BadgeCheck
+                size={16}
+                className="shrink-0 text-accent"
+                aria-label="Verified on TikTok"
+                data-testid="org-tiktok-verified"
+              />
+            ) : null}
+          </p>
         </div>
       ) : (
         <TextField

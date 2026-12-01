@@ -141,7 +141,7 @@ describe("OrgTikTokConnectionSection", () => {
     expect(link.textContent).toBe("@provider");
   });
 
-  it("shows verified badge and compact stats when linked", () => {
+  it("shows the verified badge with no counts when linked", () => {
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
         status="connected"
@@ -152,9 +152,9 @@ describe("OrgTikTokConnectionSection", () => {
       />,
     );
     expect(container.querySelector('[data-testid="org-tiktok-verified"]')).toBeTruthy();
-    expect(container.textContent).toContain("4.2K");
-    expect(container.textContent).toContain("12.8K");
-    // The card is a compact identity summary: no avatar, name, or bio.
+    // Identity only: no counts, avatar, name, or bio on the card.
+    expect(container.querySelector('[data-testid="org-tiktok-stats"]')).toBeNull();
+    expect(container.textContent).not.toContain("4.2K");
     expect(container.querySelector('[data-testid="org-tiktok-avatar"]')).toBeNull();
     expect(container.textContent).not.toContain("We bring the buzz.");
   });
@@ -174,7 +174,6 @@ describe("OrgTikTokConnectionSection", () => {
     expect(container.querySelector('[data-testid="org-tiktok-bio"]')).toBeNull();
     // Handle, followers, likes, and disconnect are the only contents kept.
     expect(container.querySelector('[data-testid="org-tiktok-linked-handle"]')).toBeTruthy();
-    expect(container.querySelector('[data-testid="org-tiktok-stats"]')).toBeTruthy();
     expect(container.querySelector('[data-testid="org-tiktok-disconnect"]')).toBeTruthy();
     expect(container.querySelector('[data-testid="org-tiktok-refresh"]')).toBeNull();
   });
