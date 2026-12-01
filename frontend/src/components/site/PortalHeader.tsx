@@ -7,7 +7,7 @@
  * no session: nav, avatar, and Log out need a signed-in user of that portal,
  * otherwise the bar offers Log in.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
@@ -47,6 +47,7 @@ export default function PortalHeader({ portal }: { portal: Portal }) {
   const { openContactModal } = useSiteChrome();
   const signOut = useSignOut();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -55,7 +56,10 @@ export default function PortalHeader({ portal }: { portal: Portal }) {
   useEffect(() => {
     if (!menuOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
+      // A dialog that already handled Escape sets defaultPrevented.
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -128,6 +132,7 @@ export default function PortalHeader({ portal }: { portal: Portal }) {
         </div>
 
         <button
+          ref={menuButtonRef}
           type="button"
           onClick={() => setMenuOpen((open) => !open)}
           className={cn(

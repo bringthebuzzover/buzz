@@ -89,4 +89,47 @@ describe("PortalHeader navigation", () => {
     const logo = container.querySelector<HTMLAnchorElement>('[data-testid="site-header-logo"]');
     expect(logo?.getAttribute("href")).toBe("/");
   });
+
+  it("closes the phone menu on Escape and returns focus to the button", () => {
+    (useAuth as jest.Mock).mockReturnValue({
+      status: "authenticated",
+      user: { portalRole: "org", status: "active" },
+    });
+    (useBrandProfile as jest.Mock).mockReturnValue({ data: undefined });
+    const { container } = renderWithProviders(<PortalHeader portal="org" />);
+    const menuButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-controls="mobile-nav-menu"]',
+    );
+
+    act(() => menuButton?.click());
+    expect(container.querySelector("#mobile-nav-menu")).not.toBeNull();
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+
+    expect(container.querySelector("#mobile-nav-menu")).toBeNull();
+    expect(document.activeElement).toBe(menuButton);
+  });
+
+  it("leaves the phone menu open when Escape was already handled", () => {
+    (useAuth as jest.Mock).mockReturnValue({
+      status: "authenticated",
+      user: { portalRole: "org", status: "active" },
+    });
+    (useBrandProfile as jest.Mock).mockReturnValue({ data: undefined });
+    const { container } = renderWithProviders(<PortalHeader portal="org" />);
+    const menuButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-controls="mobile-nav-menu"]',
+    );
+
+    act(() => menuButton?.click());
+    act(() => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+      event.preventDefault();
+      window.dispatchEvent(event);
+    });
+
+    expect(container.querySelector("#mobile-nav-menu")).not.toBeNull();
+  });
 });
