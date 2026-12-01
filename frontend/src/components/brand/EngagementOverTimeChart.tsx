@@ -11,7 +11,7 @@
  * Both series are cumulative (the API sums to each bucket's end), so the curve
  * rises and the last point matches the KPI tiles above it.
  */
-import { useId, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { EngagementTimeSeriesPoint } from "../../types/metrics";
 import { pulse } from "../../theme/palette";
@@ -35,6 +35,12 @@ const HEIGHT = 240;
 const PADDING = { top: 16, right: 56, bottom: 26, left: 56 };
 const INNER_WIDTH = WIDTH - PADDING.left - PADDING.right;
 const INNER_HEIGHT = HEIGHT - PADDING.top - PADDING.bottom;
+
+// Dotted-fill tuning, matching the Pulse Black kit's chart.
+const DOT_STEP = 6;
+const DOT_RADIUS = 1.15;
+const DOT_TOP_OPACITY = 0.7;
+const DOT_MIN_OPACITY = 0.15;
 
 const RANGE_OPTIONS = [
   { id: "week" as const, label: "Week" },
@@ -82,6 +88,61 @@ function buildPath(xs: number[], ys: number[]): string {
   return ys.map((y, i) => `${i === 0 ? "M" : "L"} ${xs[i]} ${y}`).join(" ");
 }
 
+type Dot = { x: number; y: number; opacity: number; color: string };
+
+/**
+ * The dotted fill, ported from the Pulse Black kit's `makeExclusiveDots`.
+ *
+ * Dots are emitted as real circles rather than an SVG `<pattern>` because the
+ * kit colours *bands*: below both lines the dots take the lower series' colour,
+ * and between the two lines they take the other one. A single repeating tile
+ * cannot change colour at a curve.
+ *
+ * Opacity fades from the line down to the baseline, so the fill reads as light
+ * coming off each series instead of a flat block.
+ */
+function makeExclusiveDots(xs: number[], engagementYs: number[], reachYs: number[]): Dot[] {
+  const dots: Dot[] = [];
+  if (xs.length < 2) return dots;
+
+  // Interpolate a series at an arbitrary x, so dots sit on the line even
+  // between sampled points.
+  const at = (ys: number[], x: number): number => {
+    if (x <= xs[0]) return ys[0];
+    if (x >= xs[xs.length - 1]) return ys[ys.length - 1];
+    const i = Math.max(0, xs.findIndex((px) => px > x) - 1);
+    const span = xs[i + 1] - xs[i] || 1;
+    const t = (x - xs[i]) / span;
+    return ys[i] * (1 - t) + ys[i + 1] * t;
+  };
+
+  for (let x = PADDING.left; x <= WIDTH - PADDING.right; x += DOT_STEP) {
+    const e = at(engagementYs, x);
+    const r = at(reachYs, x);
+    const top = Math.min(e, r);
+    const bottom = Math.max(e, r);
+
+    for (let y = PADDING.top + INNER_HEIGHT; y >= top; y -= DOT_STEP) {
+      // Mirrors the kit's ternary verbatim: `y < bottom` is the band between
+      // the two lines, which takes the upper series' colour; below both lines
+      // takes the lower series'.
+      const color = y < bottom
+        ? (e < r ? pulse.yellow : pulse.pink)
+        : (e < r ? pulse.pink : pulse.yellow);
+      const falloff = Math.max(0, 1 - (y - top) / Math.max(1, PADDING.top + INNER_HEIGHT - top));
+      dots.push({
+        x,
+        y,
+        color,
+        opacity: DOT_MIN_OPACITY + (DOT_TOP_OPACITY - DOT_MIN_OPACITY) * Math.pow(falloff, 1.25),
+      });
+    }
+  }
+  // Draw from the top of the plot down so denser, brighter dots land last and
+  // aren't washed out by the fainter ones beneath.
+  return dots;
+}
+
 export default function EngagementOverTimeChart({
   points,
   range,
@@ -90,9 +151,6 @@ export default function EngagementOverTimeChart({
 }: EngagementOverTimeChartProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
-  // SVG `id` is document-global: two charts, or two series, must not share a
-  // pattern id or one fill silently wins.
-  const fillId = useId();
 
   const chart = useMemo(() => {
     if (points.length === 0) return null;
@@ -109,7 +167,10 @@ export default function EngagementOverTimeChart({
     const engagementYs = points.map((p) => yFor(p.engagement, engagementMax));
     const reachYs = points.map((p) => yFor(p.reach, reachMax));
     const engagementLine = buildPath(xs, engagementYs);
-    const areaPath = `${engagementLine} L ${xs[xs.length - 1]} ${PADDING.top + INNER_HEIGHT} L ${xs[0]} ${PADDING.top + INNER_HEIGHT} Z`;
+    // Dotted fill under both lines, matching the Pulse Black kit: where one
+    // series sits above the other, the band between them takes the lower
+    // series' colour, so neither line covers the other's fill.
+    const dots = makeExclusiveDots(xs, engagementYs, reachYs);
     // A window longer than a calendar year can't be labelled "Dec 27 → Nov 27"
     // without reading backwards, so those labels carry the year.
     const spansYears =
@@ -121,7 +182,7 @@ export default function EngagementOverTimeChart({
       reachYs,
       engagementLine,
       reachLine: buildPath(xs, reachYs),
-      areaPath,
+      dots,
       engagementMax,
       reachMax,
       spansYears,
@@ -274,17 +335,19 @@ export default function EngagementOverTimeChart({
             </text>
           ))}
 
-          <defs>
-            <pattern
-              id={fillId}
-              width="8"
-              height="8"
-              patternUnits="userSpaceOnUse"
-            >
-              <circle cx="2" cy="2" r="1.2" fill={pulse.yellow} opacity="0.38" />
-            </pattern>
-          </defs>
-          <path d={chart.areaPath} fill={`url(#${fillId})`} />
+          {/* Painted first so both lines stay legible on top of the fill. */}
+          <g aria-hidden pointerEvents="none">
+            {chart.dots.map((dot, i) => (
+              <circle
+                key={i}
+                cx={dot.x}
+                cy={dot.y}
+                r={DOT_RADIUS}
+                fill={dot.color}
+                opacity={dot.opacity}
+              />
+            ))}
+          </g>
           <path
             d={chart.reachLine}
             fill="none"

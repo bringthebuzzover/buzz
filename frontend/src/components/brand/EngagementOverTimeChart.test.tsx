@@ -40,10 +40,53 @@ it("draws one path per series with distinct strokes", () => {
   expect(strokes).toContain("#f17bbf");
 });
 
-it("uses a unique pattern id per instance", () => {
-  const idOf = (container: HTMLElement) =>
-    container.querySelector("pattern")?.getAttribute("id");
-  expect(idOf(render().container)).not.toBe(idOf(render().container));
+it("fills under both series, not just engagement", () => {
+  const { container } = render();
+  const dots = Array.from(container.querySelectorAll("circle")).filter(
+    (c) => c.getAttribute("pointer-events") === null && c.getAttribute("aria-hidden") === null,
+  );
+  const colors = new Set(
+    dots.map((c) => c.getAttribute("fill")).filter((f) => f && f !== "none"),
+  );
+  // Both series contribute a fill colour.
+  expect(colors.has("#f6d32a")).toBe(true);
+  expect(colors.has("#f17bbf")).toBe(true);
+});
+
+it("colours the band between the lines and the area below separately", () => {
+  // Each series is normalised to its own max, so pick data where the lines
+  // cross: engagement high early, reach high late.
+  const { container } = render([
+    { timestamp: Date.UTC(2026, 10, 10), engagement: 100, reach: 1000 },
+    { timestamp: Date.UTC(2026, 10, 20), engagement: 50, reach: 5000 },
+  ]);
+  const dots = Array.from(container.querySelectorAll("circle")).filter((c) =>
+    (c.getAttribute("fill") ?? "").startsWith("#"),
+  );
+
+  // Both series contribute dots: the point of the change.
+  const pink = dots.filter((c) => c.getAttribute("fill") === "#f17bbf");
+  const yellow = dots.filter((c) => c.getAttribute("fill") === "#f6d32a");
+  expect(pink.length).toBeGreaterThan(0);
+  expect(yellow.length).toBeGreaterThan(0);
+
+  // Per column, the dot nearest the top of the plot sits just under whichever
+  // line is higher there, so it takes that line's colour. The columns are not
+  // all the same colour here — the lines cross — which is what makes the fill
+  // read as two overlapping series rather than one block.
+  const byColumn = new Map<number, { y: number; fill: string }[]>();
+  for (const dot of dots) {
+    const x = Number(dot.getAttribute("cx"));
+    const column = byColumn.get(x) ?? [];
+    column.push({ y: Number(dot.getAttribute("cy")), fill: dot.getAttribute("fill") ?? "" });
+    byColumn.set(x, column);
+  }
+  const topColors = new Set(
+    [...byColumn.values()].map((column) =>
+      column.reduce((a, b) => (a.y < b.y ? a : b)).fill,
+    ),
+  );
+  expect(topColors.size).toBe(2);
 });
 
 it("falls back to a state panel with no points", () => {
