@@ -20,7 +20,8 @@ describe("PostInsights", () => {
         }}
       />,
     );
-    expect(view).toContain("Instagram insights");
+    // No platform heading: the row above already identifies the platform.
+    expect(view).not.toContain("Instagram insights");
     expect(view).toContain("Reach");
     expect(view).toContain("1,240");
     // Views had no stored value: dropped, not shown as a dash.
@@ -32,17 +33,17 @@ describe("PostInsights", () => {
     expect(view).not.toContain("NaN");
   });
 
-  it("uses the same tile layout for TikTok with its own heading", () => {
+  it("uses the same tile layout for TikTok with no heading", () => {
     const view = renderToString(
       <PostInsights
         post={{ platform: "tiktok", mediaProductType: "FEED", views: 41000, shares: 12 }}
       />,
     );
-    expect(view).toContain("TikTok insights");
+    expect(view).not.toContain("TikTok insights");
     expect(view).toContain("41,000");
     expect(view).toContain("Shares");
     expect(view).not.toContain("Reach");
-    expect(view).not.toContain("Instagram insights");
+    expect(view).toContain("Views");
   });
 
   it("drops the duplicate and ambiguous Instagram rows", () => {

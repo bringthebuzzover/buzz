@@ -1,10 +1,11 @@
 /**
  * Compact insights row for one linked (or linkable) post.
  * Shared by the org campaign Linked posts card and the brand drop post list.
- * Pen `Post / Card` insights: quiet label, then a KV grid that fills its width.
  *
- * Renders the same tile layout for Instagram and TikTok so the two post tabs
- * read alike; only the heading and the available metrics differ.
+ * No heading: the tiles sit under a caption that already carries the platform
+ * icon and metrics, so "Instagram insights" / "TikTok insights" only repeated
+ * what the row above already said. Dropping it also removes a line of height
+ * from every card that has tiles.
  */
 import { insightMetricsFor, type InsightSource } from "./insightMetrics";
 
@@ -15,15 +16,13 @@ type Props = {
 export default function PostInsights({ post }: Props) {
   const metrics = insightMetricsFor(post);
   if (!metrics || metrics.length === 0) return null;
-  const heading = post.platform === "tiktok" ? "TikTok insights" : "Instagram insights";
   return (
-    <div className="mt-4 flex flex-col gap-3" data-testid="post-insights">
-      <p className="text-xs tracking-[0.03em] text-quiet">{heading}</p>
-      <dl className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-3">
+    <div className="mt-3" data-testid="post-insights">
+      <dl className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-3 gap-y-2">
         {metrics.map((metric) => (
           <div key={metric.key}>
             <dt className="text-xs text-quiet">{metric.label}</dt>
-            <dd className="mt-1 text-sm tabular-nums text-primary">{metric.value}</dd>
+            <dd className="mt-0.5 text-sm tabular-nums text-primary">{metric.value}</dd>
           </div>
         ))}
       </dl>
