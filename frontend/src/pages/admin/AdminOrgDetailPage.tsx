@@ -122,6 +122,9 @@ export default function AdminOrgDetailPage() {
     ? `@${graphAtMismatch}`
     : connectedHandle;
   const igProfileUrl = instagramProfileUrl(liveHandle);
+  const tiktokLinkedHandle = data?.tiktokProfile?.handle
+    ? `@${data.tiktokProfile.handle.replace(/^@/, "")}`
+    : null;
   const claimedProfileUrl = instagramProfileUrl(claimedBare);
   const mismatchOpen = Boolean(
     data?.igBindMismatchedAt && !data.igBindMismatchAckedAt,
@@ -548,7 +551,19 @@ export default function AdminOrgDetailPage() {
                   "—"
                 )}
               </Field>
-              <Field label="TikTok">{data.tiktokHandle ?? "—"}</Field>
+              <Field label="TikTok (linked account)">
+                {tiktokLinkedHandle ? (
+                  <span>
+                    {tiktokLinkedHandle}
+                    {data.tiktokProfile?.displayName
+                      ? ` · ${data.tiktokProfile.displayName}`
+                      : ""}
+                  </span>
+                ) : (
+                  "—"
+                )}
+              </Field>
+              <Field label="TikTok (typed handle)">{data.tiktokHandle ?? "—"}</Field>
               {data.tiktokProfile ? (
                 <>
                   <Field label="TikTok followers">
