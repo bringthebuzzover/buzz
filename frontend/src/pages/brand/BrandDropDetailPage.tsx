@@ -17,6 +17,7 @@ import {
 } from "../../api/hooks/useBrandHooks";
 import type { BrandDropDetail, BrandDropApplicant } from "../../api/hooks/useBrandHooks";
 import { ApiError } from "../../api/errors";
+import { userFacingApiError } from "../../api/userFacingError";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { orgCategoryLabel } from "../../types/orgCategory";
 import {
@@ -412,7 +413,14 @@ function BrandCampaignModal({
       await patch.mutateAsync(body);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save campaign.");
+      if (err instanceof ApiError) {
+        const parsed = userFacingApiError(err, "Could not save campaign.");
+        setError(
+          parsed.banner ?? Object.values(parsed.fields)[0] ?? "Could not save campaign.",
+        );
+      } else {
+        setError(err instanceof Error ? err.message : "Could not save campaign.");
+      }
     } finally {
       savingRef.current = false;
       setSaving(false);

@@ -78,7 +78,7 @@ function WithdrawButton({ applicationId, dropId }: { applicationId: string; drop
       {open ? (
         <ConfirmDialog
           title="Withdraw from this drop"
-          description="Your seat goes back to the brand and the drop leaves My Campaigns. You can apply again while applications are open."
+          description="Your seat goes back to the brand and the drop leaves My campaigns. You can apply again while applications are open."
           confirmLabel="Withdraw"
           pendingLabel="Withdrawing…"
           destructive
@@ -126,7 +126,7 @@ function DeliveredControl({ detail }: { detail: CampaignDetail }) {
   );
 }
 
-const backLink = <BackLink to="/org/campaigns">Back to My Campaigns</BackLink>;
+const backLink = <BackLink to="/org/campaigns">Back to My campaigns</BackLink>;
 
 /** What the org reads at each step of its own seat (plan §3.3). */
 const SEAT_COPY: Record<SeatProgress, { title: string; description: ReactNode }> = {

@@ -201,40 +201,48 @@ describe("<DateRangePicker />", () => {
 
   it("builds a range across two clicks and applies it", () => {
     const restore = freezeToNovember2026();
-    const onChange = jest.fn();
-    const view = mount(
-      <DateRangePicker label="Window" onChange={onChange} />,
-    );
-    click(openTrigger(view.container));
+    try {
+      const onChange = jest.fn();
+      const view = mount(
+        <DateRangePicker label="Window" onChange={onChange} />,
+      );
+      click(openTrigger(view.container));
 
-    click(day(view.container, "2026-11-19"));
-    click(day(view.container, "2026-11-30"));
+      click(day(view.container, "2026-11-19"));
+      click(day(view.container, "2026-11-30"));
 
-    const apply = panelButton((btn) => btn.textContent?.includes("Apply") ?? false);
-    expect(apply?.textContent).toContain("12 days");
-    click(apply!);
+      const apply = panelButton((btn) => btn.textContent?.includes("Apply") ?? false);
+      expect(apply?.textContent).toContain("12 days");
+      click(apply!);
 
-    expect(onChange).toHaveBeenCalledWith({
-      start: "2026-11-19T09:00",
-      end: "2026-11-30T23:45",
-    });
-    restore();
+      expect(onChange).toHaveBeenCalledWith({
+        start: "2026-11-19T09:00",
+        end: "2026-11-30T23:45",
+      });
+    } finally {
+      restore();
+    }
   });
 
   it("swaps endpoints when the second click precedes the first", () => {
-    const onChange = jest.fn();
-    const view = mount(<DateRangePicker onChange={onChange} />);
-    click(openTrigger(view.container));
+    const restore = freezeToNovember2026();
+    try {
+      const onChange = jest.fn();
+      const view = mount(<DateRangePicker onChange={onChange} />);
+      click(openTrigger(view.container));
 
-    click(day(view.container, "2026-11-30"));
-    click(day(view.container, "2026-11-19"));
+      click(day(view.container, "2026-11-30"));
+      click(day(view.container, "2026-11-19"));
 
-    const apply = panelButton((btn) => btn.textContent?.includes("Apply") ?? false);
-    click(apply!);
-    expect(onChange).toHaveBeenCalledWith({
-      start: "2026-11-19T09:00",
-      end: "2026-11-30T23:45",
-    });
+      const apply = panelButton((btn) => btn.textContent?.includes("Apply") ?? false);
+      click(apply!);
+      expect(onChange).toHaveBeenCalledWith({
+        start: "2026-11-19T09:00",
+        end: "2026-11-30T23:45",
+      });
+    } finally {
+      restore();
+    }
   });
 
   it("shows the committed range on the trigger", () => {
@@ -250,26 +258,29 @@ describe("<DateRangePicker />", () => {
 
   it("blocks apply when a same-day close precedes the open", () => {
     const restore = freezeToNovember2026();
-    const onChange = jest.fn();
-    const view = mount(<DateRangePicker onChange={onChange} />);
-    click(openTrigger(view.container));
-    click(day(view.container, "2026-11-19"));
-    click(day(view.container, "2026-11-19"));
+    try {
+      const onChange = jest.fn();
+      const view = mount(<DateRangePicker onChange={onChange} />);
+      click(openTrigger(view.container));
+      click(day(view.container, "2026-11-19"));
+      click(day(view.container, "2026-11-19"));
 
-    // Move the closing time to the morning of the same day.
-    const closes = panelButton(
-      (btn) =>
-        btn.getAttribute("aria-expanded") !== null &&
-        (btn.textContent?.includes("11:45") ?? false),
-    );
-    click(closes!);
-    const amToggle = panelButton((btn) => btn.textContent?.trim() === "AM");
-    click(amToggle!);
-    click(document.querySelector('[role="option"][aria-label="12:00 AM"]'));
+      // Move the closing time to the morning of the same day.
+      const closes = panelButton(
+        (btn) =>
+          btn.getAttribute("aria-expanded") !== null &&
+          (btn.textContent?.includes("11:45") ?? false),
+      );
+      click(closes!);
+      const amToggle = panelButton((btn) => btn.textContent?.trim() === "AM");
+      click(amToggle!);
+      click(document.querySelector('[role="option"][aria-label="12:00 AM"]'));
 
-    expect(panel().textContent).toContain(
-      "Closing time must not precede opening time.",
-    );
-    restore();
+      expect(panel().textContent).toContain(
+        "Closing time must not precede opening time.",
+      );
+    } finally {
+      restore();
+    }
   });
 });

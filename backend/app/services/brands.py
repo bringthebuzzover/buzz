@@ -541,7 +541,11 @@ async def compute_engagement_series(
     cumulative_reach = 0
 
     for i in range(bucket_count):
-        bucket_end = start + timedelta(milliseconds=(i + 1) * step)
+        bucket_end = (
+            window_end
+            if i == bucket_count - 1
+            else start + timedelta(milliseconds=(i + 1) * step)
+        )
         while cursor < len(posts):
             p = posts[cursor]
             ts = p.posted_at
