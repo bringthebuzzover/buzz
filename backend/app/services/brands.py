@@ -542,9 +542,7 @@ async def compute_engagement_series(
 
     for i in range(bucket_count):
         bucket_end = (
-            window_end
-            if i == bucket_count - 1
-            else start + timedelta(milliseconds=(i + 1) * step)
+            window_end if i == bucket_count - 1 else start + timedelta(milliseconds=(i + 1) * step)
         )
         while cursor < len(posts):
             p = posts[cursor]
