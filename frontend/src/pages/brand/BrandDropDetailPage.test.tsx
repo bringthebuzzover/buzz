@@ -10,6 +10,7 @@ const mockUseBrandDropDetail = jest.fn();
 const mockDecide = jest.fn();
 const mockSend = jest.fn();
 const mockShipment = jest.fn();
+const mockPatchCreative = jest.fn();
 
 jest.mock("../../api/hooks/useBrandHooks", () => ({
   useAddBrandShipment: () => ({ mutateAsync: mockShipment, isPending: false }),
@@ -19,7 +20,7 @@ jest.mock("../../api/hooks/useBrandHooks", () => ({
   useSetSeatDecision: () => ({ mutate: mockDecide, isPending: false, error: null }),
   useSendDecisions: () => ({ mutateAsync: mockSend, isPending: false, error: null }),
   usePatchBrandDropCreative: () => ({
-    mutateAsync: jest.fn(),
+    mutateAsync: mockPatchCreative,
     isPending: false,
   }),
 }));
@@ -62,6 +63,7 @@ describe("BrandDropDetailPage", () => {
     mockDecide.mockReset();
     mockShipment.mockReset().mockResolvedValue(undefined);
     mockSend.mockReset().mockResolvedValue(undefined);
+    mockPatchCreative.mockReset().mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -89,10 +91,13 @@ describe("BrandDropDetailPage", () => {
 
     expect(container.textContent).toContain("Spring Drop");
     expect(
-      container.querySelector('[data-testid="brand-campaign-editor"]'),
+      container.querySelector('[data-testid="brand-edit-creative"]'),
     ).toBeNull();
     expect(
-      container.querySelector('[data-testid="brand-save-creative"]'),
+      document.querySelector('[data-testid="brand-campaign-editor"]'),
+    ).toBeNull();
+    expect(
+      document.querySelector('[data-testid="brand-save-creative"]'),
     ).toBeNull();
     expect(
       container.querySelector('[data-testid="copy-public-drop-url"]'),
@@ -100,13 +105,14 @@ describe("BrandDropDetailPage", () => {
   });
 
   it.each([
-    ["upcoming", true, "Available"],
-    ["applying", true, "Available"],
-    ["selecting", true, "Available"],
-    ["live", false, "Not allowed"],
-    ["wrapped", true, "Allowed by setup; locked for this ended drop"],
-    ["canceled", true, "Allowed by setup; locked for this ended drop"],
-  ] as const)("shows configuration for %s drops and respects creative access", (stage, canEdit, expected) => {
+    ["draft", true],
+    ["upcoming", true],
+    ["applying", true],
+    ["selecting", true],
+    ["live", false],
+    ["wrapped", true],
+    ["canceled", true],
+  ] as const)("shows configuration for %s drops and respects creative access", (stage, canEdit) => {
     mockUseBrandDropDetail.mockReturnValue({
       data: { ...brandDrop(canEdit), stage, totalProductUnits: null },
       isLoading: false,
@@ -117,10 +123,10 @@ describe("BrandDropDetailPage", () => {
     expect(summary?.textContent).toContain("Bay Area");
     expect(summary?.textContent).toContain("Spot-only");
     expect(summary?.textContent).toContain("Not set");
-    expect(summary?.textContent).toContain(expected);
+    expect(summary?.textContent).not.toContain("Creative editing");
     expect(summary?.querySelector('img[alt="Spring Drop campaign"]')).not.toBeNull();
     expect(summary?.textContent).not.toMatch(/Ship to:|shipping address/i);
-    expect(container.querySelector('[data-testid="brand-campaign-editor"]') !== null).toBe(
+    expect(container.querySelector('[data-testid="brand-edit-creative"]') !== null).toBe(
       canEdit && stage !== "wrapped" && stage !== "canceled",
     );
   });
@@ -215,7 +221,7 @@ describe("BrandDropDetailPage", () => {
     ).toBeNull();
   });
 
-  it("shows the campaign editor when brandCanEditCreative is true", () => {
+  it("opens the campaign edit modal when brandCanEditCreative is true", () => {
     mockUseBrandDropDetail.mockReturnValue({
       data: brandDrop(true),
       isLoading: false,
@@ -223,12 +229,12 @@ describe("BrandDropDetailPage", () => {
     });
     renderPage();
 
-    expect(
-      container.querySelector('[data-testid="brand-campaign-editor"]'),
-    ).toBeTruthy();
-    expect(
-      container.querySelector('[data-testid="brand-save-creative"]'),
-    ).toBeTruthy();
+    const trigger = container.querySelector('[data-testid="brand-edit-creative"]') as HTMLButtonElement;
+    expect(trigger).toBeTruthy();
+    expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeNull();
+    act(() => trigger.click());
+    expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeTruthy();
+    expect(document.querySelector('[data-testid="brand-save-creative"]')).toBeTruthy();
   });
 
   it("renders one decision control as a stacked card below md", () => {
@@ -763,5 +769,81 @@ describe("BrandDropDetailPage", () => {
     renderPage();
     const img = container.querySelector('img[alt="Spring Drop campaign"]');
     expect(img?.getAttribute("src")).toBe("/images/hoodie.png");
+  });
+
+  it("shows no-op notice, saves changed creative fields, and surfaces save errors in modal", async () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: brandDrop(true),
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+
+    act(() => {
+      (container.querySelector('[data-testid="brand-edit-creative"]') as HTMLButtonElement).click();
+    });
+    const form = document.querySelector('[data-testid="brand-campaign-editor"]') as HTMLFormElement;
+    expect(form).toBeTruthy();
+
+    // No changes -> shows notice and stays open
+    await act(async () => {
+      (document.querySelector('[data-testid="brand-save-creative"]') as HTMLButtonElement).click();
+    });
+    expect(form.textContent).toContain("No changes to save.");
+    expect(mockPatchCreative).not.toHaveBeenCalled();
+
+    // Edit title and fail -> keeps modal open with alert
+    const titleInput = form.querySelector('input[type="text"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    act(() => {
+      setter?.call(titleInput, "  Updated Drop  ");
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    mockPatchCreative.mockRejectedValueOnce(new Error("Save failed"));
+    await act(async () => {
+      (document.querySelector('[data-testid="brand-save-creative"]') as HTMLButtonElement).click();
+    });
+    expect(form.querySelector('[role="alert"]')?.textContent).toContain("Save failed");
+    expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeTruthy();
+
+    // Retry and succeed -> closes modal
+    mockPatchCreative.mockResolvedValueOnce(undefined);
+    await act(async () => {
+      (document.querySelector('[data-testid="brand-save-creative"]') as HTMLButtonElement).click();
+    });
+    expect(mockPatchCreative).toHaveBeenLastCalledWith({ title: "Updated Drop" });
+    expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeNull();
+  });
+
+  it("discards unsaved modal edits when canceled and reopened", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: brandDrop(true),
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+
+    act(() => {
+      (container.querySelector('[data-testid="brand-edit-creative"]') as HTMLButtonElement).click();
+    });
+    const form = document.querySelector('[data-testid="brand-campaign-editor"]') as HTMLFormElement;
+    expect(form.hasAttribute("novalidate")).toBe(true);
+    const titleInput = form.querySelector('input[type="text"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    act(() => {
+      setter?.call(titleInput, "Unsaved Title");
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const cancelBtn = Array.from(document.querySelectorAll('[role="dialog"] button')).find(
+      (b) => b.textContent === "Cancel",
+    ) as HTMLButtonElement;
+    act(() => cancelBtn.click());
+    expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeNull();
+
+    act(() => {
+      (container.querySelector('[data-testid="brand-edit-creative"]') as HTMLButtonElement).click();
+    });
+    const reopenedInput = document.querySelector('[data-testid="brand-campaign-editor"] input[type="text"]') as HTMLInputElement;
+    expect(reopenedInput.value).toBe("Spring Drop");
   });
 });

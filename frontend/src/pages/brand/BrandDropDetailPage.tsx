@@ -27,6 +27,7 @@ import {
 import PageShell from "../../components/site/PageShell";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { Chip } from "../../components/ui/Chip";
+import { Modal, ModalActions } from "../../components/ui/Modal";
 import { Tabs } from "../../components/ui/Tabs";
 import { CompactEmptyState, Loader } from "../../components/ui/EmptyState";
 import { BackLink, PageHeader } from "../../components/ui/PageHeader";
@@ -36,7 +37,7 @@ import {
   Button,
   ErrorBanner,
   Select,
-  SuccessBanner,
+  Notice,
   TextArea,
   TextField,
 } from "../../components/forms/controls";
@@ -349,8 +350,14 @@ function ApiApplicantTable({
   );
 }
 
-/** Campaign creative editor — only when admin sets brandCanEditCreative. */
-function BrandCampaignEditor({ detail }: { detail: BrandDropDetail }) {
+/** Campaign creative modal — only when admin sets brandCanEditCreative. */
+function BrandCampaignModal({
+  detail,
+  onClose,
+}: {
+  detail: BrandDropDetail;
+  onClose: () => void;
+}) {
   const patch = usePatchBrandDropCreative(detail.id);
   const [title, setTitle] = useState(detail.title);
   const [description, setDescription] = useState(detail.description);
@@ -381,63 +388,75 @@ function BrandCampaignEditor({ detail }: { detail: BrandDropDetail }) {
     }
     try {
       await patch.mutateAsync(body);
-      setNotice("Campaign updated.");
+      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save campaign.");
     }
   };
 
   return (
-    <Card data-testid="brand-campaign-editor" kind="panel" pad="card">
-      <CardHeader
-        title="Campaign"
-        description="BUZZ can still change this."
-        className="mb-5"
-      />
-      <div className={STACK.default}>
-        <TextField
-          type="text"
-          label="Title"
-          value={title}
-          disabled={patch.isPending}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <TextArea
-          label="Description"
-          rows={3}
-          placeholder="e.g. Cold brew for tailgates and study-night tables"
-          value={description}
-          disabled={patch.isPending}
-          onChange={(e) => setDescription(e.target.value)}
-        />
+    <Modal title="Edit campaign" onClose={onClose}>
+      <form
+        noValidate
+        data-testid="brand-campaign-editor"
+        className={STACK.default}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void onSave();
+        }}
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+          {httpsPreview ? (
+            <RemoteImage
+              src={image.trim()}
+              label={title || detail.title}
+              alt=""
+              fallback="placeholder"
+              className="aspect-video w-full shrink-0 overflow-hidden rounded-buzzCard object-cover sm:w-44"
+            />
+          ) : null}
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <TextField
+              type="text"
+              label="Title"
+              size="compact"
+              value={title}
+              disabled={patch.isPending}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+            <TextArea
+              label="Description"
+              size="compact"
+              rows={3}
+              placeholder="e.g. Cold brew for tailgates and study-night tables"
+              value={description}
+              disabled={patch.isPending}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+        </div>
         <TextField
           type="url"
-          label="Image URL"
+          label="Image (https)"
+          size="compact"
           value={image}
           disabled={patch.isPending}
           onChange={(e) => setImage(e.target.value)}
         />
-        {httpsPreview ? (
-          <img
-            src={image.trim()}
-            alt=""
-            className="max-h-40 rounded-buzzCard border border-line object-cover"
-          />
-        ) : null}
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            data-testid="brand-save-creative"
-            disabled={patch.isPending}
-            onClick={() => void onSave()}
-          >
-            {patch.isPending ? "Saving..." : "Save"}
-          </Button>
-        </div>
-        {notice ? <SuccessBanner>{notice}</SuccessBanner> : null}
+        {notice ? <Notice tone="neutral">{notice}</Notice> : null}
         {error ? <ErrorBanner>{error}</ErrorBanner> : null}
-      </div>
-    </Card>
+        <ModalActions onCancel={onClose} cancelDisabled={patch.isPending}>
+          <Button
+            type="submit"
+            data-testid="brand-save-creative"
+            loading={patch.isPending}
+            loadingLabel="Saving..."
+          >
+            Save
+          </Button>
+        </ModalActions>
+      </form>
+    </Modal>
   );
 }
 
@@ -445,6 +464,7 @@ function BrandCampaignEditor({ detail }: { detail: BrandDropDetail }) {
 function ApiDropDetail({ dropId }: { dropId: string }) {
   const { data: detail, isLoading, error } = useBrandDropDetail(dropId);
   const [selectedTab, setSelectedTab] = useState<"posts" | "applicants" | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
 
   useEffect(() => {
     if (!detail || selectedTab !== null) return;
@@ -513,6 +533,7 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
     ended,
   );
   const campaignImageSrc = campaignImage(detail.image);
+  const canEditCreative = detail.brandCanEditCreative && !ended;
 
   return (
     <PageShell width="wide" className={STACK.section}>
@@ -530,7 +551,23 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
       <BrandDropTrackerStepper currentStage={stage} applyCloseAt={detail.applyCloseAt} />
 
       <Card kind="panel" pad="card" className="flex flex-col gap-5" data-testid="brand-drop-configuration">
-        <CardHeader title="Campaign configuration" description="Read-only campaign setup." />
+        <CardHeader
+          title="Campaign configuration"
+          description={canEditCreative ? "Campaign setup." : "Read-only campaign setup."}
+          actions={
+            canEditCreative ? (
+              <Button
+                type="button"
+                size="compact"
+                aria-haspopup="dialog"
+                data-testid="brand-edit-creative"
+                onClick={() => setEditOpen(true)}
+              >
+                Edit campaign
+              </Button>
+            ) : undefined
+          }
+        />
         <div
           className={cn(
             campaignImageSrc && "grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]",
@@ -561,20 +598,12 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
               value={`${formatDateTime(detail.applyCloseAt)} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`}
             />
             <ConfigurationValue label="Campaign hashtag" value={detail.campaignHashtag || "Not set"} />
-            <ConfigurationValue
-              label="Creative editing"
-              value={detail.brandCanEditCreative
-                ? stage === "wrapped" || stage === "canceled"
-                  ? "Allowed by setup; locked for this ended drop"
-                  : "Available"
-                : "Not allowed"}
-            />
           </dl>
         </div>
       </Card>
 
-      {detail.brandCanEditCreative && stage !== "wrapped" && stage !== "canceled" ? (
-        <BrandCampaignEditor detail={detail} />
+      {canEditCreative && editOpen ? (
+        <BrandCampaignModal detail={detail} onClose={() => setEditOpen(false)} />
       ) : null}
 
       {showResults ? (
