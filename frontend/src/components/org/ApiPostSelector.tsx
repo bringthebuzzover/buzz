@@ -138,7 +138,7 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
               type="button"
               disabled={busy}
               onClick={() => refreshPosts.mutate()}
-              title="Reload the posts Buzz already synced — does not fetch from Instagram"
+              title="Reload the posts BUZZ already synced — does not fetch from Instagram"
               className={quietLinkClass}
             >
               {refreshPosts.isPending ? "Reloading…" : "Show latest synced posts →"}

@@ -14,15 +14,27 @@ export type Shipment = {
   shippingAddressCapturedAt?: number | null;
 };
 
-export function shipmentDestination(shipment: Shipment): string {
+function destinationLine(shipment: Shipment): string {
   const snapshot = shipment.shippingAddressSnapshot;
-  if (!snapshot) return "Destination unknown";
-  if (snapshot.formatted) return snapshot.formatted;
+  if (!snapshot) return "";
+  if (snapshot.formatted?.trim()) return snapshot.formatted.trim();
   return [
     [snapshot.shippingLine1, snapshot.shippingLine2].filter(Boolean).join(", "),
     [snapshot.shippingCity, snapshot.shippingState].filter(Boolean).join(", "),
     snapshot.shippingPostalCode,
-  ].filter(Boolean).join(", ") || "Destination unknown";
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** Brand and admin lists still say "Destination unknown" when the snapshot is empty. */
+export function shipmentDestination(shipment: Shipment): string {
+  return destinationLine(shipment) || "Destination unknown";
+}
+
+/** Null when the seat has no captured address, so a read-only view can omit the line. */
+export function knownDestination(shipment: Shipment): string | null {
+  return destinationLine(shipment) || null;
 }
 
 export function carrierLabel(carrier: string): string {

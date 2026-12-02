@@ -35,12 +35,12 @@ export default function StatusHero({
         />
         <BeeMark className={cn("relative h-[120px] w-[120px]", MOTION.float)} />
       </div>
-      <div className="flex w-full max-w-[520px] flex-col items-center gap-6">
-        <h1 className={cn(TEXT.title, "text-primary")}>{title}</h1>
+      <div className="flex w-full max-w-[600px] flex-col items-center gap-6">
+        <h1 className={cn(TEXT.title, "text-balance text-primary")}>{title}</h1>
         {children ? (
-          <div className="text-base leading-relaxed text-muted">{children}</div>
+          <div className="max-w-[520px] text-base leading-relaxed text-muted">{children}</div>
         ) : null}
-        {notice ? <div className="w-full text-left">{notice}</div> : null}
+        {notice ? <div className="w-full max-w-[520px] text-left">{notice}</div> : null}
         {action}
       </div>
     </div>

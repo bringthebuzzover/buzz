@@ -34,11 +34,11 @@ const ORG_FAQ = [
     a: "Use organization login after you have connected Instagram.",
   },
   {
-    q: "When can we apply to a drop?",
-    a: "Browse published campaigns on the Drop Feed and apply when a drop is Open.",
+    q: "When can we apply to a campaign?",
+    a: "Browse published campaigns in the campaign feed and apply while applications are open.",
   },
   {
-    q: "How do we hear back on a drop?",
+    q: "How do we hear back on a campaign?",
     a: "If you’re accepted, products ship to the address you gave and you post from that organization Instagram.",
   },
   {
@@ -53,7 +53,7 @@ export default function ForOrgsPage() {
     <MarketingPage>
       <MarketingHero
         media={{ src: yerba.image, alt: yerba.title }}
-        title={"Brand drops\nfor student\norganizations."}
+        title={"Brand campaigns\nfor student\norganizations."}
         sub="Connect Instagram, complete your campus profile, and verify your .edu email. BUZZ reviews your application."
         primary={{ label: "Join Us!", to: "/org/apply" }}
         aside={{ kicker: "Collaboration", line: "Yerba Madre x Cornell University" }}

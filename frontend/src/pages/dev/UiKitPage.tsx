@@ -17,6 +17,7 @@ import { Modal, ModalActions } from "../../components/ui/Modal";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { Tabs } from "../../components/ui/Tabs";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Table, TBody, Td, Th, THead, Tr } from "../../components/ui/Table";
 import { Toast } from "../../components/ui/Toast";
 import { Toggle } from "../../components/ui/Toggle";
@@ -62,6 +63,7 @@ export default function UiKitPage() {
   const [checked, setChecked] = useState(true);
   const [toggled, setToggled] = useState(true);
   const [tab, setTab] = useState<"config" | "applicants">("config");
+  const [range, setRange] = useState<"week" | "month" | "year">("month");
   const [toast, setToast] = useState(false);
 
   return (
@@ -284,7 +286,7 @@ export default function UiKitPage() {
           <StatePanel>Loading drops…</StatePanel>
           <StatePanel title="No drops yet">Check back when a brand posts one.</StatePanel>
           <StatePanel tone="danger" title="Could not load">
-            Something went wrong. Try again.
+            Something went wrong. Please try again.
           </StatePanel>
         </div>
       </Section>
@@ -329,6 +331,16 @@ export default function UiKitPage() {
           ]}
           value={tab}
           onChange={setTab}
+        />
+        <SegmentedControl
+          label="Chart range"
+          options={[
+            { id: "week", label: "Week" },
+            { id: "month", label: "Month" },
+            { id: "year", label: "Year" },
+          ]}
+          value={range}
+          onChange={setRange}
         />
         <Table>
           <THead>

@@ -155,7 +155,7 @@ export default function PublicDropPage() {
 
       {anonymous && feedStatus !== "open" ? (
         <p className="text-sm text-muted">
-          Already on Buzz?{" "}
+          Already on BUZZ?{" "}
           <Link to={loginHref} className={cn("text-accent hover:underline hover:text-buzz-yellowHover inline-block", MOTION.press, focusRingClass)}>
             Organization login
           </Link>
@@ -183,8 +183,8 @@ function DropSignupEntry({ nextPath }: { nextPath: string }) {
     <div className={cn(SURFACE.card, PAD.card, "flex flex-col gap-5")}>
       <h2 className={TEXT.h3}>Join BUZZ and apply</h2>
       <p className={cn(TEXT.body, "text-muted")}>
-        Connect an Instagram Business or Creator account, then complete your campus profile.
-        We&apos;ll submit this drop when your organization is approved. You&apos;re not applied yet.
+        Connect an Instagram Business or Creator account and complete your campus profile.
+        BUZZ will submit your application for this campaign when your organization is approved. You haven&apos;t applied yet.
       </p>
       <TextArea
         label="Pitch (optional)"
@@ -324,9 +324,9 @@ function ActiveOrgActions({
   if (submitted) {
     return (
       <div className={cn(STACK.default, "w-full")}>
-        <SuccessBanner>Application submitted. You can follow it in My Campaigns.</SuccessBanner>
+        <SuccessBanner>Application submitted. You can follow it in My campaigns.</SuccessBanner>
         <LinkButton to="/org/campaigns" fullWidth>
-          My Campaigns
+          My campaigns
         </LinkButton>
       </div>
     );
@@ -339,7 +339,7 @@ function ActiveOrgActions({
           Already applied
         </Button>
         <LinkButton to="/org/campaigns" fullWidth>
-          My Campaigns
+          My campaigns
         </LinkButton>
       </div>
     );
@@ -398,8 +398,8 @@ function PendingOrgActions({
     <div className={cn(STACK.default, "mb-6")}>
       {expired ? (
         <StatePanel>
-          The apply window closed before your organization was fully set up. Buzz still
-          has this attempt — you&apos;re not an applicant.
+          The application window closed before your organization finished setup. BUZZ saved
+          your application attempt, but you weren&apos;t added as an applicant.
         </StatePanel>
       ) : (
         <SuccessBanner>

@@ -49,12 +49,12 @@ describe("instagramCallbackFailureCopy", () => {
       body: "Wait a minute and try again.",
     });
     expect(instagramCallbackFailureCopy("NOT_FOUND", "Organization account not found.")).toEqual({
-      title: "Connect link is stale",
-      body: "Ask Buzz to resend the connect email.",
+      title: "This Instagram connection link has expired",
+      body: "Ask BUZZ to resend the connection email.",
     });
     expect(instagramCallbackFailureCopy("INTERNAL_ERROR", "Instagram login failed (502).")).toEqual({
       title: "Something went wrong on our side",
-      body: "Try again. If it persists, contact Buzz.",
+      body: "Try again. If it persists, contact BUZZ.",
     });
   });
 

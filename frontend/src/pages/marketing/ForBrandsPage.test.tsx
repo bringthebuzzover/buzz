@@ -23,7 +23,7 @@ describe("ForBrandsPage", () => {
     const { container } = renderWithProviders(<ForBrandsPage />);
     const text = container.textContent ?? "";
     expect(text).toMatch(/A representative will contact you/);
-    expect(text).toMatch(/Publish/);
+    expect(text).toMatch(/publishes the campaign/i);
     expect(text).toMatch(/Selecting, Live/);
     expect(text).toMatch(/send your decisions/);
     expect(text).not.toMatch(/placehold\.co/i);

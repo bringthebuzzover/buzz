@@ -5162,6 +5162,42 @@
         "title": "BrandSetPasswordRequest",
         "type": "object"
       },
+      "BrandTopRegion": {
+        "description": "Share of a brand's reported activity from one BEA region (\u00a78.1).\n\n``region`` is ``None`` for participants whose state is unknown (erased orgs\nand rows from before ship-to was collected); the client labels that bucket\nrather than hiding the activity.",
+        "properties": {
+          "engagement": {
+            "title": "Engagement",
+            "type": "integer"
+          },
+          "postCount": {
+            "title": "Postcount",
+            "type": "integer"
+          },
+          "reach": {
+            "title": "Reach",
+            "type": "integer"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          }
+        },
+        "required": [
+          "region",
+          "reach",
+          "engagement",
+          "postCount"
+        ],
+        "title": "BrandTopRegion",
+        "type": "object"
+      },
       "CampaignAggregateResponse": {
         "description": "Per-campaign rollup (ports ``computeCampaignAggregate``, architecture \u00a77.3).\n\n``engagement = likes + comments``; ``estimated_reach`` sums Instagram insights\n``reach`` across the linked posts (posts without insights count 0).",
         "properties": {
@@ -8295,6 +8331,48 @@
         "title": "DataResponse[list[BrandDropRequestResponse]]",
         "type": "object"
       },
+      "DataResponse_list_BrandTopRegion__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BrandTopRegion"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "DataResponse[list[BrandTopRegion]]",
+        "type": "object"
+      },
       "DataResponse_list_CampaignListItem__": {
         "properties": {
           "data": {
@@ -8920,10 +8998,14 @@
         "type": "object"
       },
       "EngagementSeriesPoint": {
-        "description": "One bucket in the engagement time series (\u00a78.1).",
+        "description": "One bucket in the engagement/reach time series (\u00a78.1).\n\nBoth values are cumulative totals up to the bucket's end, so the last point\nequals the aggregate's ``total_engagement`` / ``total_reach``.",
         "properties": {
           "engagement": {
             "title": "Engagement",
+            "type": "integer"
+          },
+          "reach": {
+            "title": "Reach",
             "type": "integer"
           },
           "timestamp": {
@@ -8933,7 +9015,8 @@
         },
         "required": [
           "timestamp",
-          "engagement"
+          "engagement",
+          "reach"
         ],
         "title": "EngagementSeriesPoint",
         "type": "object"
@@ -17434,6 +17517,56 @@
         ]
       }
     },
+    "/api/brands/me/top-regions": {
+      "get": {
+        "description": "Reach and engagement by BEA region, across every drop in the report.\n\nReturns every bucket with both metrics so the client can switch the ranking\nwithout a round trip; the list is at most nine rows.",
+        "operationId": "get_top_regions_api_brands_me_top_regions_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_list_BrandTopRegion__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Top Regions",
+        "tags": [
+          "brands"
+        ]
+      }
+    },
     "/api/campaigns": {
       "get": {
         "description": "The caller org's campaigns (seats that have not ended + joined drop).",
@@ -17606,7 +17739,7 @@
     },
     "/api/campaigns/{application_id}/delivered": {
       "put": {
-        "description": "Org says \"I got it\": it has the product (a fact, never a gate).",
+        "description": "Org says \"I received the package\": it has the product (a fact, never a gate).",
         "operationId": "set_campaign_delivered_api_campaigns__application_id__delivered_put",
         "parameters": [
           {

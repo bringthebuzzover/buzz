@@ -92,7 +92,7 @@ export default function IgChangeRequestPanel({
                 className={cn(quietLinkClass, "self-start")}
               >
                 <Pencil size={14} aria-hidden />
-                Request a change
+                Request change
               </button>
             ) : null}
           </>

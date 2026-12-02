@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { AUTH_SHELL, cx, type AuthShellAlign } from "../../theme/shells";
+import { AUTH_SHELL, type AuthShellAlign } from "../../theme/shells";
+import { cn } from "../../theme/cn";
 
 /**
  * `data-testid` is here for `e2e/layout.spec.ts`, which measures the gap above
@@ -16,7 +17,7 @@ export default function AuthShell({
   children: ReactNode;
 }) {
   return (
-    <div data-testid="auth-shell" className={cx(AUTH_SHELL[align], className)}>
+    <div data-testid="auth-shell" className={cn(AUTH_SHELL[align], className)}>
       {children}
     </div>
   );

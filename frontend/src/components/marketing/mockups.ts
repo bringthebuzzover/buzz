@@ -14,7 +14,7 @@ export const ORG_LAPTOP_STEPS = [
     alt: "Student organization onboarding showing application form and verification email code",
   },
   {
-    title: "Discover new brand campaigns as they drop",
+    title: "Find new campaigns from brands",
     body: "Browse active drops tailored for your campus and see what products are available.",
     videoMp4: publicAsset("videos/org-step2-discover.mp4"),
     videoWebm: publicAsset("videos/org-step2-discover.webm"),

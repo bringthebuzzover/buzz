@@ -47,7 +47,7 @@ def _non_negative(v: int) -> int:
 
 def _password_strength(v: str) -> str:
     if len(v) < 8:
-        raise ValueError("Password must be at least 8 characters")
+        raise ValueError("Password must be at least 8 characters.")
     return v
 
 

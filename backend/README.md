@@ -177,7 +177,7 @@ backend/
       orgs.py      # GET/PATCH /api/orgs/me + /me/posts (+ refresh)
       drops.py     # /api/drops feed + detail + apply + notify
       campaigns.py # /api/campaigns + detail + aggregate + link-post + suggestions
-      brands.py    # /api/brands profile + drops + finalize + aggregate + engagement-series
+      brands.py    # /api/brands profile + drops + finalize + aggregate + engagement-series + top-regions
     schemas/
       common.py    # CamelModel + to_epoch_ms (camelCase + epoch-ms convention)
       auth.py      # Auth request/response models
@@ -185,7 +185,7 @@ backend/
       drops.py     # Feed/detail/apply/notify models + BrandDropRequest Create/Response
       campaigns.py # My-campaigns list/detail models
       posts.py     # Post library / aggregate / suggestion / link-post models
-      brands.py    # Brand profile, drop list/detail, finalize, aggregate, engagement-series
+      brands.py    # Brand profile, drop list/detail, finalize, aggregate, engagement-series, top-regions
     services/
       instagram.py       # InstagramClient protocol + HttpInstagramClient (OAuth + §10 media/refresh)
       instagram_token.py # §10.5.1 on-login long-lived token refresh (BackgroundTasks + advisory lock)
@@ -224,5 +224,5 @@ backend/
     test_post_links.py
     test_campaign_aggregate.py
     test_suggestions.py
-    test_brand_routes.py   # Brand profile + drops + finalize + aggregate + engagement-series
+    test_brand_routes.py   # Brand profile + drops + finalize + aggregate + engagement-series + top-regions
 ```

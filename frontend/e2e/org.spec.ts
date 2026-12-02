@@ -51,7 +51,7 @@ test("org can apply to an open drop", async ({ page }) => {
     return;
   }
   await detailApply.click();
-  const applyForm = page.getByRole("heading", { name: /apply to drop/i });
+  const applyForm = page.getByRole("heading", { name: /apply to this campaign/i });
   await expect(applyForm).toBeVisible();
   await expect(page.getByLabel("Pitch (optional)")).toBeVisible();
   await page.getByLabel("Pitch (optional)").fill("E2E pitch");
@@ -60,7 +60,7 @@ test("org can apply to an open drop", async ({ page }) => {
   // Success has explicit feedback and a link to the updated campaign list.
   await expect(applyForm).toHaveCount(0);
   await expect(page.getByText(/application submitted/i)).toBeVisible();
-  await expect(page.getByRole("link", { name: "My Campaigns", exact: true })).toHaveAttribute("href", "/org/campaigns");
+  await expect(page.getByRole("main").getByRole("link", { name: "My campaigns", exact: true })).toHaveAttribute("href", "/org/campaigns");
 });
 
 function visibleHeaderLogo(page: Page) {
@@ -162,6 +162,8 @@ test("org campaign detail shows per-org tracking links", async ({ page }) => {
   await page.getByRole("heading", { name: "Game Day Hoodies" }).click();
   await expect(page).toHaveURL(/\/org\/campaigns\//);
   const links = page.locator('[data-testid^="track-link-"]');
+  await expect(links).toHaveCount(0);
+  await page.getByTestId("org-tracking-open").click();
   await expect(links.first()).toBeVisible();
   await expect(links.first()).toHaveAttribute("href", /ups\.com|fedex\.com/);
 });

@@ -104,7 +104,7 @@ export default function BrandApplyPage() {
       <AuthSplit>
         <AuthHeading kicker="Brand" title="Sign-Up">
           Brand accounts are currently set up by invitation only. Reach out to
-          the Buzz team to get started.
+          the BUZZ team to get started.
         </AuthHeading>
         <div className="space-y-3">
           <AuthLinkRow quiet="Already have an account?">

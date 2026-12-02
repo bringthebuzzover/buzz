@@ -354,7 +354,7 @@ export function CurrentDrops() {
           </div>
         ) : null}
         {!isLoading && !error && items.length === 0 ? (
-          <StatePanel className={DROP_CAROUSEL.topGap}>No current drops right now.</StatePanel>
+          <StatePanel className={DROP_CAROUSEL.topGap}>No campaigns are open right now.</StatePanel>
         ) : null}
         {collab ? (
           <div

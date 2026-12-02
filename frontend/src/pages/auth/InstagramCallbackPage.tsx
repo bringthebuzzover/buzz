@@ -111,11 +111,11 @@ export default function InstagramCallbackPage() {
   }
 
   return (
-    <AuthShell align="center" className="items-center text-center">
-      <h1 className={cn(TEXT.h1, "mb-4 text-buzz-danger")}>
+    <AuthShell align="center" className="max-w-2xl items-center text-center">
+      <h1 className={cn(TEXT.h1, "mb-4 text-balance text-buzz-danger")}>
         {state.title}
       </h1>
-      <p className="mb-6 text-sm font-medium text-buzz-inkMuted">
+      <p className="mb-6 max-w-md text-sm font-medium text-buzz-inkMuted">
         {state.body}
       </p>
       {state.applyRequired ? (

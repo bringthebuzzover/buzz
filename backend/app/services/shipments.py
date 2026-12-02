@@ -167,7 +167,7 @@ async def _lock_org_for_seat(db: AsyncSession, application: DropApplication) -> 
 
 
 async def set_delivered(db: AsyncSession, application_id: UUID, delivered: bool) -> None:
-    """The org has the product (org "I got it", or BUZZ). Never a gate."""
+    """The org has the product (org "I received the package", or BUZZ). Never a gate."""
 
     application = await _live_seat(db, application_id, "Delivery can be marked")
     if not delivered:

@@ -19,7 +19,7 @@ export const INSTAGRAM_CALLBACK_LOGIN_EXPIRED =
   "This login expired. Go back and try Instagram again — stay in this window.";
 
 export const INSTAGRAM_CALLBACK_META =
-  "Instagram didn't hand Buzz a session. Try again. If it keeps happening, the organization account may not be a Business or Creator.";
+  "We couldn't complete Instagram sign-in. Try again. If it still fails, make sure you're connecting the organization's Business or Creator account.";
 
 export const INSTAGRAM_CALLBACK_UNKNOWN =
   "Instagram login didn't complete. Try again.";
@@ -67,14 +67,14 @@ export function instagramCallbackFailureCopy(
   }
   if (code === "NOT_FOUND") {
     return {
-      title: "Connect link is stale",
-      body: "Ask Buzz to resend the connect email.",
+      title: "This Instagram connection link has expired",
+      body: "Ask BUZZ to resend the connection email.",
     };
   }
   if (code === "INTERNAL_ERROR") {
     return {
       title: "Something went wrong on our side",
-      body: "Try again. If it persists, contact Buzz.",
+      body: "Try again. If it persists, contact BUZZ.",
     };
   }
   if (code === "INSTAGRAM_PERSONAL_ACCOUNT" && message) {

@@ -3,7 +3,7 @@
  *
  * Renders from the real backend (GET /api/campaigns/:id + derived status).
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import ApiPostSelector from "../../components/org/ApiPostSelector";
 import { CampaignStatusBadge } from "../../components/org/CampaignRow";
@@ -26,7 +26,7 @@ import { Loader } from "../../components/ui/EmptyState";
 import { StatePanel } from "../../components/ui/StatePanel";
 import { SURFACE, TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
-import ShipmentList from "../../components/shipments/ShipmentList";
+import { OrgTracking } from "../../components/org/OrgTracking";
 
 /** Pen `Stat` row: Posts, Likes, Comments, Instagram Reach. */
 function CampaignMetrics({
@@ -78,7 +78,7 @@ function WithdrawButton({ applicationId, dropId }: { applicationId: string; drop
       {open ? (
         <ConfirmDialog
           title="Withdraw from this drop"
-          description="Your seat goes back to the brand and the drop leaves My Campaigns. You can apply again while applications are open."
+          description="Your seat goes back to the brand and the drop leaves My campaigns. You can apply again while applications are open."
           confirmLabel="Withdraw"
           pendingLabel="Withdrawing…"
           destructive
@@ -96,7 +96,7 @@ function WithdrawButton({ applicationId, dropId }: { applicationId: string; drop
   );
 }
 
-/** "I got it": the org confirms the product arrived; undo if tapped by mistake. */
+/** "I received the package": the org confirms the product arrived; undo if tapped by mistake. */
 function DeliveredControl({ detail }: { detail: CampaignDetail }) {
   const setDelivered = useSetCampaignDelivered(detail.id);
   const delivered = detail.deliveredAt != null;
@@ -116,7 +116,7 @@ function DeliveredControl({ detail }: { detail: CampaignDetail }) {
           loading={setDelivered.isPending}
           onClick={() => setDelivered.mutate(!delivered)}
         >
-          {delivered ? "Undo" : "I got it"}
+          {delivered ? "Undo" : "I received the package"}
         </Button>
       </div>
       {setDelivered.error ? (
@@ -126,23 +126,38 @@ function DeliveredControl({ detail }: { detail: CampaignDetail }) {
   );
 }
 
-const backLink = <BackLink to="/org/campaigns">Back to My Campaigns</BackLink>;
+const backLink = <BackLink to="/org/campaigns">Back to My campaigns</BackLink>;
 
 /** What the org reads at each step of its own seat (plan §3.3). */
-const SEAT_COPY: Record<SeatProgress, { title: string; description: string }> = {
+const SEAT_COPY: Record<SeatProgress, { title: string; description: ReactNode }> = {
   accepted: { title: "Accepted", description: "Accepted — awaiting shipping." },
   shipped: {
     title: "On the way",
-    description:
-      "You are accepted! Your shipment is on the way. Once it arrives, mark it received and link a post or reel below.",
+    description: (
+      <>
+        You are accepted! Your shipment is on the way.{" "}
+        <span className="text-accent">
+          Once it arrives, mark it received and link a post or reel below.
+        </span>
+      </>
+    ),
   },
   delivered: {
     title: "Delivered",
-    description: "Your product arrived. Link a post or reel below.",
+    description: (
+      <>
+        Your product arrived. <span className="text-accent">Link a post or reel below.</span>
+      </>
+    ),
   },
   posted: {
     title: "Posted",
-    description: "Your posts are linked. Metrics update below; link more any time.",
+    description: (
+      <>
+        Your posts are linked. Metrics update below;{" "}
+        <span className="text-accent">link more any time.</span>
+      </>
+    ),
   },
 };
 
@@ -204,7 +219,7 @@ function ApiCampaignDetail() {
         className="mb-0"
         back={backLink}
         kicker={
-          <span className="uppercase tracking-[0.05em] text-quiet">
+          <span className="uppercase tracking-[0.05em] text-accent">
             {detail.brandName}
           </span>
         }
@@ -254,8 +269,7 @@ function ApiCampaignDetail() {
               />
               {onTheWay ? (
                 <>
-                  <p className="mb-3 text-xs text-quiet">Tracking</p>
-                  <ShipmentList shipments={shipments} testId="org-campaign-shipments" />
+                  <OrgTracking shipments={shipments} />
                   {seated ? (
                     <div className="mt-5">
                       <DeliveredControl detail={detail} />
