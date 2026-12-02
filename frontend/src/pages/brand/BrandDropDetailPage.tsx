@@ -359,6 +359,17 @@ function BrandCampaignModal({
   onClose: () => void;
 }) {
   const patch = usePatchBrandDropCreative(detail.id);
+  /**
+   * The values this dialog opened with. Comparison is against this baseline,
+   * not the live `detail`: a background refetch can move `detail` underneath
+   * an open dialog, and diffing against it would PATCH fields the brand never
+   * touched and clobber whatever the refetch brought in.
+   */
+  const [baseline] = useState(() => ({
+    title: detail.title,
+    description: detail.description,
+    image: detail.image,
+  }));
   const [title, setTitle] = useState(detail.title);
   const [description, setDescription] = useState(detail.description);
   const [image, setImage] = useState(detail.image);
@@ -386,11 +397,11 @@ function BrandCampaignModal({
     setError(null);
     setNotice(null);
     const body: { title?: string; description?: string; image?: string } = {};
-    if (title.trim() !== detail.title) body.title = title.trim();
-    if (description.trim() !== detail.description) {
+    if (title.trim() !== baseline.title) body.title = title.trim();
+    if (description.trim() !== baseline.description) {
       body.description = description.trim();
     }
-    if (image.trim() !== detail.image) body.image = image.trim();
+    if (image.trim() !== baseline.image) body.image = image.trim();
     if (Object.keys(body).length === 0) {
       setNotice("No changes to save.");
       return;
@@ -548,6 +559,12 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
   );
   const campaignImageSrc = campaignImage(detail.image);
   const canEditCreative = detail.brandCanEditCreative && !ended;
+
+  // Editing can be revoked, or the drop can end, while the dialog is open.
+  // Dropping the flag here (React's adjust-state-during-render pattern) keeps
+  // a later restore from popping the dialog back open on its own. It runs
+  // after the loading/error returns, so it cannot live in an effect.
+  if (!canEditCreative && editOpen) setEditOpen(false);
 
   return (
     <PageShell width="wide" className={STACK.section}>

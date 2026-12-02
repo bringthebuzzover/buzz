@@ -945,4 +945,49 @@ describe("BrandDropDetailPage", () => {
     });
     expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeNull();
   });
+
+  it("saves only the fields the brand actually changed when detail refetches underneath", async () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: brandDrop(true),
+      isLoading: false,
+      error: null,
+    });
+    const { container: refetchedContainer, rerender } = renderWithProviders(
+      <BrandDropDetailPage />,
+      {
+        route: "/brand/drops/drop-1",
+        path: "/brand/drops/:dropId",
+      },
+    );
+
+    act(() => {
+      (refetchedContainer.querySelector('[data-testid="brand-edit-creative"]') as HTMLButtonElement).click();
+    });
+    const form = document.querySelector('[data-testid="brand-campaign-editor"]') as HTMLFormElement;
+    const titleInput = form.querySelector('input[type="text"]') as HTMLInputElement;
+    expect(titleInput.value).toBe("Spring Drop");
+
+    // A background refetch lands while the dialog is open.
+    mockUseBrandDropDetail.mockReturnValue({
+      data: { ...brandDrop(true), description: "Server-side rewrite" },
+      isLoading: false,
+      error: null,
+    });
+    rerender(<BrandDropDetailPage />);
+
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(titleInput, "  Renamed  ");
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    mockPatchCreative.mockResolvedValueOnce(undefined);
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    // Description was never touched here, so it must not ride along and
+    // overwrite the value the refetch brought in.
+    expect(mockPatchCreative).toHaveBeenCalledTimes(1);
+    expect(mockPatchCreative).toHaveBeenLastCalledWith({ title: "Renamed" });
+  });
 });
