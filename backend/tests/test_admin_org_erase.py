@@ -1253,19 +1253,21 @@ async def test_erase_removes_tiktok_connection_and_stays_idempotent(
 
 
 @pytest.mark.asyncio
-async def test_erase_revokes_with_refresh_token_when_access_expired(
+async def test_erase_refreshes_expired_access_token_before_revoking(
     db_session, monkeypatch
 ) -> None:
-    """An expired access token must not make erase skip the revoke."""
+    """TikTok /revoke/ requires an access_token, so erase refreshes when expired."""
 
     from app.models.org_tiktok_connection import OrgTiktokConnection
     from app.security.token_crypto import encrypt_token
     from app.services.admin_erase import erase_org_user
+    from app.services.tiktok import TiktokTokenBundle
     from app.timeutils import utcnow
 
     monkeypatch.setattr(
         "app.services.admin_erase.send_org_erased_email", AsyncMock(return_value=True)
     )
+    refreshes: list[str] = []
     revokes: list[str] = []
 
     class _FakeTT:
@@ -1273,8 +1275,16 @@ async def test_erase_revokes_with_refresh_token_when_access_expired(
             revokes.append(token)
             return True
 
-        async def refresh_access_token(self, refresh_token: str):
-            raise AssertionError("erase must not rotate the refresh token")
+        async def refresh_access_token(self, refresh_token: str) -> TiktokTokenBundle:
+            refreshes.append(refresh_token)
+            return TiktokTokenBundle(
+                access_token="refreshed-access",
+                refresh_token="rotated-refresh",
+                open_id="erase-expired-id",
+                scope=("user.info.basic", "user.info.profile", "user.info.stats"),
+                expires_in=3600,
+                refresh_expires_in=86400,
+            )
 
     monkeypatch.setattr("app.services.tiktok.get_tiktok_client", lambda: _FakeTT())
     monkeypatch.setattr("app.config.settings.TIKTOK_CLIENT_KEY", "k")
@@ -1295,7 +1305,64 @@ async def test_erase_revokes_with_refresh_token_when_access_expired(
         )
     )
     await db_session.flush()
+    org_id = org.id
     user_id = user.id
 
     await erase_org_user(db_session, user_id, "@CampusGreeks")
-    assert revokes == ["live-refresh"]
+    db_session.expire_all()
+    assert refreshes == ["live-refresh"]
+    assert revokes == ["refreshed-access"]
+    assert await db_session.get(OrgTiktokConnection, org_id) is None
+
+
+@pytest.mark.asyncio
+async def test_erase_proceeds_when_refresh_fails_for_expired_access_token(
+    db_session, monkeypatch
+) -> None:
+    """Best-effort revoke must still erase the org and delete the row if refresh fails."""
+
+    from app import errors
+    from app.models.org_tiktok_connection import OrgTiktokConnection
+    from app.security.token_crypto import encrypt_token
+    from app.services.admin_erase import erase_org_user
+    from app.timeutils import utcnow
+
+    monkeypatch.setattr(
+        "app.services.admin_erase.send_org_erased_email", AsyncMock(return_value=True)
+    )
+    revokes: list[str] = []
+
+    class _FakeTT:
+        async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:
+            revokes.append(token)
+            return True
+
+        async def refresh_access_token(self, refresh_token: str):
+            raise BuzzAPIException(errors.OAUTH_STATE_INVALID, "expired", status_code=401)
+
+    monkeypatch.setattr("app.services.tiktok.get_tiktok_client", lambda: _FakeTT())
+    monkeypatch.setattr("app.config.settings.TIKTOK_CLIENT_KEY", "k")
+    monkeypatch.setattr("app.config.settings.TIKTOK_CLIENT_SECRET", "s")
+    monkeypatch.setattr(
+        "app.config.settings.TIKTOK_REDIRECT_URI", "https://test/api/auth/tiktok/callback"
+    )
+
+    user, org, *_ = await _seed_erasable_org(db_session)
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="erase-expired-fail-id",
+            access_token=encrypt_token("expired-access"),
+            refresh_token=encrypt_token("dead-refresh"),
+            access_token_expires_at=utcnow() - timedelta(hours=1),
+            refresh_token_expires_at=utcnow() + timedelta(days=30),
+        )
+    )
+    await db_session.flush()
+    org_id = org.id
+    user_id = user.id
+
+    await erase_org_user(db_session, user_id, "@CampusGreeks")
+    db_session.expire_all()
+    assert revokes == []
+    assert await db_session.get(OrgTiktokConnection, org_id) is None

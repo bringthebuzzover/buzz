@@ -37,7 +37,6 @@ from app.models.social_post import SocialPost
 from app.models.user import User
 from app.models.verification_token import EmailVerificationToken
 from app.services.instagram import canonical_instagram_handle
-from app.services.tiktok_link import access_token_still_valid
 
 TOMBSTONE_ORG_NAME = "Deleted organization"
 
@@ -252,40 +251,15 @@ async def _revoke_tiktok_before_delete(db: AsyncSession, org_id: UUID) -> None:
     re-erase cannot heal a grant whose tokens are already gone.
     """
 
-    from app.security.token_crypto import TokenDecryptionError, decrypt_token
     from app.services.tiktok import get_tiktok_client, tiktok_configured
+    from app.services.tiktok_connection import revoke_tiktok_connection
 
     if not tiktok_configured():
         return
     row = await db.get(OrgTiktokConnection, org_id)
     if row is None:
         return
-
-    def _plain(ciphertext: str | None) -> str | None:
-        if not ciphertext:
-            return None
-        try:
-            return decrypt_token(ciphertext)
-        except TokenDecryptionError:
-            return None
-
-    client = get_tiktok_client()
-    # Never refresh here: TikTok rotates the refresh token and the row is
-    # deleted next, which would strand a live grant. Revoke with whichever
-    # stored token is most likely to work.
-    tokens = []
-    if access_token_still_valid(row):
-        tokens.append(_plain(row.access_token))
-    tokens.append(_plain(row.refresh_token))
-    tokens.append(_plain(row.access_token))
-    for token in tokens:
-        if not token:
-            continue
-        try:
-            if await client.revoke(token):
-                return
-        except Exception:  # noqa: BLE001 — try the next token, then give up
-            continue
+    await revoke_tiktok_connection(row, get_tiktok_client())
 
 
 async def purge_erased_identity_rows(

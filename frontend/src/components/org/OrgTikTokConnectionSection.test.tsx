@@ -1,21 +1,45 @@
-import { renderWithProviders } from "../../testUtils";
+import { act } from "react";
+import { ApiError } from "../../api/errors";
+import { flushPromises, renderWithProviders } from "../../testUtils";
 import OrgTikTokConnectionSection from "./OrgTikTokConnectionSection";
 
 const mockDisconnect = { mutateAsync: jest.fn(), isPending: false };
+const mockUpdateProfile = { mutateAsync: jest.fn(), isPending: false };
+const mockAuthUser: { impersonatedBy: string | null } = { impersonatedBy: null };
 
 jest.mock("../../api/hooks/useTikTokHooks", () => ({
   useTikTokDisconnect: () => mockDisconnect,
 }));
 
+jest.mock("../../api/hooks/useOrgHooks", () => ({
+  useUpdateOrgProfile: () => mockUpdateProfile,
+}));
+
 jest.mock("../../contexts/AuthContext", () => {
   const actual = jest.requireActual("../../contexts/AuthContext");
-  return { ...actual, useAuth: () => ({ user: { impersonatedBy: null }, status: "authenticated" }) };
+  return {
+    ...actual,
+    useAuth: () => ({ user: mockAuthUser, status: "authenticated" }),
+  };
 });
+
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    window.HTMLInputElement.prototype,
+    "value",
+  )?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
 
 describe("OrgTikTokConnectionSection", () => {
   beforeEach(() => {
     mockDisconnect.mutateAsync.mockReset();
     mockDisconnect.isPending = false;
+    mockUpdateProfile.mutateAsync.mockReset().mockResolvedValue({});
+    mockUpdateProfile.isPending = false;
+    mockAuthUser.impersonatedBy = null;
   });
 
   it("offers connect when unlinked and does not render an input", () => {
@@ -91,26 +115,161 @@ describe("OrgTikTokConnectionSection", () => {
     const button = container.querySelector(
       '[data-testid="org-tiktok-disconnect"]',
     ) as HTMLButtonElement;
-    await button.click();
-    await new Promise((r) => setTimeout(r, 0));
+    await act(async () => {
+      button.click();
+      await flushPromises();
+    });
     expect(mockDisconnect.mutateAsync).toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="org-tiktok-finish-in-app"]')).toBeTruthy();
+  });
+
+  it("shows the manual handle when OAuth is disabled without verified or connect controls", () => {
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="disabled"
+        effectiveHandle="manual_club"
+        onConnect={() => {}}
+      />,
+    );
+    const handle = container.querySelector(
+      '[data-testid="org-tiktok-manual-handle"]',
+    ) as HTMLAnchorElement;
+    expect(handle).toBeTruthy();
+    expect(handle.textContent).toBe("@manual_club");
+    expect(handle.href).toBe("https://www.tiktok.com/@manual_club");
+    expect(container.querySelector('[data-testid="org-tiktok-verified"]')).toBeNull();
+    expect(container.querySelector('[data-testid="org-tiktok-connect"]')).toBeNull();
+    expect(container.querySelector('[data-testid="org-tiktok-edit-handle"]')?.textContent).toContain(
+      "Edit handle",
+    );
+  });
+
+  it("shows placeholder and Add handle when OAuth is disabled and no handle is set", () => {
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="disabled"
+        effectiveHandle={null}
+        onConnect={() => {}}
+      />,
+    );
+    expect(container.querySelector('[data-testid="org-tiktok-manual-handle"]')?.textContent).toBe(
+      "—",
+    );
+    expect(container.querySelector('[data-testid="org-tiktok-edit-handle"]')?.textContent).toContain(
+      "Add handle",
+    );
+  });
+
+  it.each([
+    ["  @next_club  ", "next_club"],
+    ["   ", null],
+  ])("edits and saves manual handle %p when OAuth is disabled", async (draft, expected) => {
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="disabled"
+        effectiveHandle="old_club"
+        onConnect={() => {}}
+      />,
+    );
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-edit-handle"]')!.click();
+    });
+    const input = container.querySelector(
+      '[data-testid="org-tiktok-manual-handle-input"]',
+    ) as HTMLInputElement;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe("old_club");
+
+    act(() => {
+      setInputValue(input, draft);
+    });
+    const form = container.querySelector(
+      '[data-testid="org-tiktok-manual-form"]',
+    ) as HTMLFormElement;
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await flushPromises();
+    });
+
+    expect(mockUpdateProfile.mutateAsync).toHaveBeenCalledWith({ tiktokHandle: expected });
+    expect(container.querySelector('[data-testid="org-tiktok-manual-form"]')).toBeNull();
+  });
+
+  it("cancels manual handle editing without saving", () => {
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="disabled"
+        effectiveHandle="old_club"
+        onConnect={() => {}}
+      />,
+    );
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-edit-handle"]')!.click();
+    });
+    const input = container.querySelector(
+      '[data-testid="org-tiktok-manual-handle-input"]',
+    ) as HTMLInputElement;
+    act(() => {
+      setInputValue(input, "unsaved_club");
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="org-tiktok-cancel-handle"]')!
+        .click();
+    });
+
+    expect(mockUpdateProfile.mutateAsync).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="org-tiktok-manual-form"]')).toBeNull();
+    expect(container.querySelector('[data-testid="org-tiktok-manual-handle"]')?.textContent).toBe(
+      "@old_club",
+    );
+  });
+
+  it("surfaces save error and stays in edit mode when manual handle update fails", async () => {
+    mockUpdateProfile.mutateAsync.mockRejectedValue(
+      new ApiError("VALIDATION_ERROR", "Handle is invalid.", 422),
+    );
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="disabled"
+        effectiveHandle="old_club"
+        onConnect={() => {}}
+      />,
+    );
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-edit-handle"]')!.click();
+    });
+    const input = container.querySelector(
+      '[data-testid="org-tiktok-manual-handle-input"]',
+    ) as HTMLInputElement;
+    act(() => {
+      setInputValue(input, "bad_club");
+    });
+    const form = container.querySelector(
+      '[data-testid="org-tiktok-manual-form"]',
+    ) as HTMLFormElement;
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await flushPromises();
+    });
+
+    expect(container.textContent).toContain("Handle is invalid.");
+    expect(container.querySelector('[data-testid="org-tiktok-manual-form"]')).toBeTruthy();
   });
 
   it("hides actions while viewing as", () => {
-    jest.isolateModules(() => {
-      jest.doMock("../../contexts/AuthContext", () => {
-        const actual = jest.requireActual("../../contexts/AuthContext");
-        return {
-          ...actual,
-          useAuth: () => ({ user: { impersonatedBy: "admin-id" }, status: "authenticated" }),
-        };
-      });
-    });
+    mockAuthUser.impersonatedBy = "admin-id";
     const { container } = renderWithProviders(
-      <OrgTikTokConnectionSection status="unlinked" effectiveHandle={null} onConnect={() => {}} />,
+      <OrgTikTokConnectionSection
+        status="disabled"
+        effectiveHandle="manual_club"
+        onConnect={() => {}}
+      />,
     );
-    // The module mock above is per-module-load; the base render still shows the
-    // card, and the assertion here is that no connect control leaks for view-as.
     expect(container.querySelector('[data-testid="org-tiktok-section"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="org-tiktok-view-as"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="org-tiktok-connect"]')).toBeNull();
+    expect(container.querySelector('[data-testid="org-tiktok-edit-handle"]')).toBeNull();
+    expect(container.querySelector('[data-testid="org-tiktok-manual-handle"]')?.textContent).toBe(
+      "@manual_club",
+    );
   });
 });

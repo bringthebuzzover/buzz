@@ -260,6 +260,53 @@ async def test_open_id_unique_across_orgs(
         json={"code": "second", "state": state_b},
     )
     assert conflict.status_code == 409
+    assert fake_tiktok.revoke_calls == []
+    assert await db_session.get(OrgTiktokConnection, org_a.id) is not None
+    assert await db_session.get(OrgTiktokConnection, org_b.id) is None
+
+
+@pytest.mark.asyncio
+async def test_reconnect_with_other_orgs_open_id_does_not_revoke(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers_a, org_a, user_a = await _active_org(db_session)
+    state_a = await _bind_state(app_client, headers_a, org_a, user_a)
+    assert (
+        await app_client.post(
+            "/api/auth/tiktok/callback",
+            headers=headers_a,
+            json={"code": "first", "state": state_a},
+        )
+    ).status_code == 200
+
+    user_b = await persist(db_session, make_user())
+    user_b.edu_email = "b@test.edu"
+    org_b = await make_org(db_session, user_b, org_name="Org B")
+    now = utcnow()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org_b.id,
+            open_id="tt_open_b_old",
+            access_token=encrypt_token("old-access"),
+            refresh_token=None,
+            access_token_expires_at=now - timedelta(hours=1),
+            reconnect_required=True,
+        )
+    )
+    await db_session.flush()
+
+    headers_b = {"Authorization": f"Bearer {mint_access_token(user_b)}"}
+    state_b = await _bind_state(app_client, headers_b, org_b, user_b)
+    conflict = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers_b,
+        json={"code": "second", "state": state_b},
+    )
+    assert conflict.status_code == 409
+    assert fake_tiktok.revoke_calls == []
+    assert await db_session.get(OrgTiktokConnection, org_a.id) is not None
 
 
 @pytest.mark.asyncio
@@ -287,6 +334,8 @@ async def test_callback_failure_consumes_matching_pending_digest(
         json={"code": "second", "state": state_b},
     )
     assert conflict.status_code == 409
+    assert fake_tiktok.revoke_calls == []
+    assert await db_session.get(OrgTiktokConnection, org_a.id) is not None
     org_b_db = await db_session.get(Organization, org_b.id)
     assert org_b_db is not None
     assert org_b_db.tiktok_oauth_pending_digest is None
@@ -681,12 +730,45 @@ async def test_view_as_cannot_bind_or_disconnect(
 
 
 @pytest.mark.asyncio
-async def test_disconnect_revokes_with_refresh_token_without_rotating(
+@pytest.mark.parametrize("reason", ["expired", "missing"])
+async def test_disconnect_refreshes_expired_or_missing_access_token_before_revoking(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+    reason: str,
+) -> None:
+    """TikTok /revoke/ requires an access_token, so refresh first when unusable."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    if reason == "expired":
+        await _expire_access_token(db_session, org)
+    else:
+        row = await db_session.get(OrgTiktokConnection, org.id)
+        assert row is not None
+        row.access_token = ""
+        await db_session.flush()
+
+    resp = await app_client.post("/api/orgs/me/tiktok/disconnect", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json()["data"]["revoked"] is True
+    assert fake_tiktok.refresh_calls == 1
+    assert fake_tiktok.revoke_calls == ["fake-tt-access-refreshed"]
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_disconnect_proceeds_when_refresh_fails_for_expired_access_token(
     app_client: AsyncClient,
     db_session,
     fake_tiktok: FakeTikTokClient,
 ) -> None:
-    """Disconnect must not refresh: rotation would strand a live grant."""
+    """Best-effort revoke must still delete the local row if refresh fails."""
 
     headers, org, user = await _active_org(db_session)
     state = await _bind_state(app_client, headers, org, user)
@@ -696,12 +778,15 @@ async def test_disconnect_revokes_with_refresh_token_without_rotating(
         json={"code": "auth-code", "state": state},
     )
     await _expire_access_token(db_session, org)
+    fake_tiktok.refresh_error = BuzzAPIException(
+        errors.OAUTH_STATE_INVALID, "TikTok authorization expired.", status_code=401
+    )
 
     resp = await app_client.post("/api/orgs/me/tiktok/disconnect", headers=headers)
     assert resp.status_code == 200
-    assert resp.json()["data"]["revoked"] is True
-    assert fake_tiktok.refresh_calls == 0
-    assert fake_tiktok.revoke_calls == ["fake-tt-refresh"]
+    assert resp.json()["data"]["revoked"] is False
+    assert fake_tiktok.refresh_calls == 1
+    assert fake_tiktok.revoke_calls == []
     assert await db_session.get(OrgTiktokConnection, org.id) is None
 
 

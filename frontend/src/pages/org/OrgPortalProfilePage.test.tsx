@@ -368,6 +368,9 @@ describe("OrgPortalProfilePage TikTok", () => {
     expect(
       disabledRender.container.querySelector('[data-testid="org-tiktok-connect"]'),
     ).toBeNull();
+    expect(
+      disabledRender.container.querySelector('[data-testid="org-tiktok-manual-handle"]')?.textContent,
+    ).toBe("@club");
 
     mockProfile.tiktokConnectionStatus = "unlinked";
     const linkedRender = renderWithProviders(<OrgPortalProfilePage />, {
@@ -377,5 +380,38 @@ describe("OrgPortalProfilePage TikTok", () => {
     expect(
       linkedRender.container.querySelector('[data-testid="org-tiktok-connect"]'),
     ).toBeTruthy();
+  });
+
+  it("allows editing the manual TikTok handle on profile when OAuth is disabled", async () => {
+    mockProfile.tiktokConnectionStatus = "disabled";
+    mockProfile.tiktokHandle = "old_manual";
+    const { container } = renderWithProviders(<OrgPortalProfilePage />, {
+      route: "/org/profile",
+      path: "/org/profile",
+    });
+    expect(
+      container.querySelector('[data-testid="org-tiktok-manual-handle"]')?.textContent,
+    ).toBe("@old_manual");
+
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="org-tiktok-edit-handle"]')!
+        .click();
+    });
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-testid="org-tiktok-manual-handle-input"]',
+    )!;
+    act(() => {
+      setInputValue(input, "@new_manual");
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLFormElement>('[data-testid="org-tiktok-manual-form"]')!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+
+    expect(mockUpdate.mutateAsync).toHaveBeenCalledWith({ tiktokHandle: "new_manual" });
+    expect(container.querySelector('[data-testid="org-tiktok-manual-form"]')).toBeNull();
   });
 });
