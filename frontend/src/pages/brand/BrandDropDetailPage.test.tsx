@@ -849,7 +849,7 @@ describe("BrandDropDetailPage", () => {
     expect(reopenedInput.value).toBe("Spring Drop");
   });
 
-  it("saves description and image changes and locks modal close while saving", async () => {
+  it("locks the modal while a save is actually in flight and blocks a double submit", async () => {
     mockUseBrandDropDetail.mockReturnValue({
       data: brandDrop(true),
       isLoading: false,
@@ -861,30 +861,40 @@ describe("BrandDropDetailPage", () => {
       (container.querySelector('[data-testid="brand-edit-creative"]') as HTMLButtonElement).click();
     });
     const form = document.querySelector('[data-testid="brand-campaign-editor"]') as HTMLFormElement;
-    const descInput = form.querySelector("textarea") as HTMLTextAreaElement;
-    const imgInput = form.querySelector('input[type="url"]') as HTMLInputElement;
+    const titleInput = form.querySelector('input[type="text"]') as HTMLInputElement;
     const textAreaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
     const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
     act(() => {
-      textAreaSetter?.call(descInput, "  New story  ");
-      descInput.dispatchEvent(new Event("input", { bubbles: true }));
-      inputSetter?.call(imgInput, "  https://cdn.example.test/new.png  ");
-      imgInput.dispatchEvent(new Event("input", { bubbles: true }));
+      textAreaSetter?.call(form.querySelector("textarea") as HTMLTextAreaElement, "  New story  ");
+      (form.querySelector("textarea") as HTMLTextAreaElement).dispatchEvent(
+        new Event("input", { bubbles: true }),
+      );
+      inputSetter?.call(form.querySelector('input[type="url"]') as HTMLInputElement, "  https://cdn.example.test/new.png  ");
+      (form.querySelector('input[type="url"]') as HTMLInputElement).dispatchEvent(
+        new Event("input", { bubbles: true }),
+      );
     });
-    mockPatchCreative.mockResolvedValueOnce(undefined);
+    expect(titleInput.value).toBe("Spring Drop");
+
+    let resolveSave: () => void = () => {};
+    mockPatchCreative.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
     await act(async () => {
-      (document.querySelector('[data-testid="brand-save-creative"]') as HTMLButtonElement).click();
+      (document.querySelector('[data-testid="brand-save-creative"]') as HTMLButtonElement)
+        .closest("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
+
+    // The save is now in flight from a real submit, not a mocked flag.
+    expect(mockPatchCreative).toHaveBeenCalledTimes(1);
     expect(mockPatchCreative).toHaveBeenLastCalledWith({
       description: "New story",
       image: "https://cdn.example.test/new.png",
     });
-
-    mockPatchCreativePending = true;
-    act(() => {
-      (container.querySelector('[data-testid="brand-edit-creative"]') as HTMLButtonElement).click();
-    });
-    const pendingForm = document.querySelector('[data-testid="brand-campaign-editor"]') as HTMLFormElement;
     const saveBtn = document.querySelector('[data-testid="brand-save-creative"]') as HTMLButtonElement;
     const cancelBtn = Array.from(document.querySelectorAll('[role="dialog"] button')).find(
       (b) => b.textContent === "Cancel",
@@ -892,16 +902,28 @@ describe("BrandDropDetailPage", () => {
     expect(saveBtn.disabled).toBe(true);
     expect(saveBtn.textContent).toBe("Saving...");
     expect(cancelBtn.disabled).toBe(true);
-    expect((pendingForm.querySelector('input[type="text"]') as HTMLInputElement).disabled).toBe(true);
-
-    // No dismissal affordance and no Escape while the save is in flight.
+    expect((form.querySelector('input[type="text"]') as HTMLInputElement).disabled).toBe(true);
     expect(document.querySelector('[role="dialog"] [aria-label="Close"]')).toBeNull();
+
+    // Escape must not close the dialog mid-save.
     act(() => {
       (document.activeElement as HTMLElement).dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       );
     });
     expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeTruthy();
+
+    // A second submit while the first is unresolved must not issue another PATCH.
+    await act(async () => {
+      (document.querySelector('[data-testid="brand-campaign-editor"]') as HTMLFormElement)
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(mockPatchCreative).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveSave();
+    });
+    expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeNull();
   });
 
   it("closes the campaign modal on Escape when no save is in flight", async () => {

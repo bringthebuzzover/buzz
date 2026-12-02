@@ -17,7 +17,7 @@ import {
 } from "../../api/hooks/useBrandHooks";
 import type { BrandDropDetail, BrandDropApplicant } from "../../api/hooks/useBrandHooks";
 import { ApiError } from "../../api/errors";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { orgCategoryLabel } from "../../types/orgCategory";
 import {
   SeatDecisionSelect,
@@ -364,6 +364,14 @@ function BrandCampaignModal({
   const [image, setImage] = useState(detail.image);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /**
+   * Mirrors the in-flight save synchronously. `patch.isPending` only flips on
+   * the next render, so an Enter immediately followed by Escape (or a second
+   * Enter) could otherwise close the dialog or fire a duplicate PATCH.
+   */
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const busy = saving || patch.isPending;
 
   const httpsPreview = (() => {
     try {
@@ -374,6 +382,7 @@ function BrandCampaignModal({
   })();
 
   const onSave = async () => {
+    if (savingRef.current) return;
     setError(null);
     setNotice(null);
     const body: { title?: string; description?: string; image?: string } = {};
@@ -386,16 +395,21 @@ function BrandCampaignModal({
       setNotice("No changes to save.");
       return;
     }
+    savingRef.current = true;
+    setSaving(true);
     try {
       await patch.mutateAsync(body);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save campaign.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
   return (
-    <Modal title="Edit campaign" onClose={onClose} dismissible={!patch.isPending}>
+    <Modal title="Edit campaign" onClose={onClose} dismissible={!busy}>
       <form
         noValidate
         data-testid="brand-campaign-editor"
@@ -421,7 +435,7 @@ function BrandCampaignModal({
               label="Title"
               size="compact"
               value={title}
-              disabled={patch.isPending}
+              disabled={busy}
               onChange={(e) => setTitle(e.target.value)}
             />
             <TextArea
@@ -430,7 +444,7 @@ function BrandCampaignModal({
               rows={3}
               placeholder="e.g. Cold brew for tailgates and study-night tables"
               value={description}
-              disabled={patch.isPending}
+              disabled={busy}
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
@@ -440,16 +454,16 @@ function BrandCampaignModal({
           label="Image (https)"
           size="compact"
           value={image}
-          disabled={patch.isPending}
+          disabled={busy}
           onChange={(e) => setImage(e.target.value)}
         />
         {notice ? <Notice tone="neutral">{notice}</Notice> : null}
         {error ? <ErrorBanner>{error}</ErrorBanner> : null}
-        <ModalActions onCancel={onClose} cancelDisabled={patch.isPending}>
+        <ModalActions onCancel={onClose} cancelDisabled={busy}>
           <Button
             type="submit"
             data-testid="brand-save-creative"
-            loading={patch.isPending}
+            loading={busy}
             loadingLabel="Saving..."
           >
             Save

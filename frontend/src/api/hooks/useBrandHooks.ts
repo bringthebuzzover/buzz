@@ -228,7 +228,12 @@ export function usePatchBrandDropCreative(dropId: string) {
       );
       return data;
     },
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      // The PATCH already returns the fresh detail; seed it so the page behind
+      // the closing modal cannot re-render the old campaign for a refetch.
+      if (updated) {
+        queryClient.setQueryData(["brand-drop-detail", dropId], updated);
+      }
       queryClient.invalidateQueries({ queryKey: ["brand-drop-detail", dropId] });
       queryClient.invalidateQueries({ queryKey: ["brand-drops"] });
     },
