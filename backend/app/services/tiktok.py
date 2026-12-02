@@ -413,7 +413,20 @@ class HttpTikTokClient:
             message="TikTok authorization failed.",
             status_code=400,
         )
-        return _parse_token_response(body, initial_grant=True, error_status=400)
+        bundle = _parse_token_response(body, initial_grant=True, error_status=400)
+        if not bundle.scope or not EXPECTED_TIKTOK_SCOPES.issubset(set(bundle.scope)):
+            try:
+                await self.revoke(bundle.access_token)
+            except Exception:  # noqa: BLE001 — best-effort revoke; still reject partial consent
+                pass
+            if not bundle.scope:
+                raise BuzzAPIException(
+                    errors.OAUTH_TOKEN_RESPONSE_INVALID,
+                    "TikTok did not return the required permissions.",
+                    status_code=400,
+                )
+            _require_scopes(bundle.scope)
+        return bundle
 
     async def fetch_profile(self, access_token: str, open_id: str) -> TiktokProfile:
         client = await self._client()
@@ -660,18 +673,9 @@ def _parse_token_response(
             status_code=error_status,
         )
 
-    # A refresh that narrows the grant has already rotated the refresh token.
-    # Return it so the caller can persist it and force a reconnect; raising
-    # here would strand a live grant that disconnect could never revoke.
-    if initial_grant:
-        if not scope:
-            raise BuzzAPIException(
-                errors.OAUTH_TOKEN_RESPONSE_INVALID,
-                "TikTok did not return the required permissions.",
-                status_code=error_status,
-            )
-        _require_scopes(scope)
-
+    # Initial-grant scope enforcement runs in exchange_code after parsing so a
+    # partial-consent grant can still be revoked before raising. Refreshes that
+    # narrow the grant return the rotated bundle so the caller persists it.
     return TiktokTokenBundle(
         access_token=access,
         refresh_token=refresh_token,

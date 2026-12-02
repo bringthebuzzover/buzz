@@ -40,6 +40,7 @@ from app.services.tiktok_link import (
 
 __all__ = [
     "clear_tiktok_oauth_pending",
+    "revoke_tiktok_connection",
     "tiktok_bind_start",
     "tiktok_callback",
     "tiktok_disconnect",
@@ -331,14 +332,6 @@ async def tiktok_callback(
         )
 
     bundle = await tt.exchange_code(code)
-    if existing is not None and existing.open_id != bundle.open_id:
-        await _revoke_quiet(tt, bundle.access_token)
-        raise BuzzAPIException(
-            errors.VALIDATION_ERROR,
-            "Reconnect TikTok with the same account that was linked before.",
-            status_code=409,
-        )
-
     taken = await db.scalar(
         select(OrgTiktokConnection.org_id).where(
             OrgTiktokConnection.open_id == bundle.open_id,
@@ -346,10 +339,19 @@ async def tiktok_callback(
         )
     )
     if taken is not None:
-        await _revoke_quiet(tt, bundle.access_token)
+        # Never revoke here: TikTok's /revoke/ revokes the app's grant for
+        # this open_id across all orgs, which would kill the other org's link.
         raise BuzzAPIException(
             errors.VALIDATION_ERROR,
             "That TikTok account is already linked to another organization.",
+            status_code=409,
+        )
+
+    if existing is not None and existing.open_id != bundle.open_id:
+        await _revoke_quiet(tt, bundle.access_token)
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "Reconnect TikTok with the same account that was linked before.",
             status_code=409,
         )
 
@@ -373,35 +375,53 @@ async def tiktok_callback(
             _apply_profile_snapshot(existing, profile)
             await db.flush()
     except Exception as exc:
-        # TikTok already issued this grant. If BUZZ cannot store it, revoke it
-        # so the user is not left with a live authorization we cannot see.
-        await _revoke_quiet(tt, bundle.access_token)
         if isinstance(exc, IntegrityError) and "uq_org_tiktok_connections_open_id" in str(exc):
+            # Another org won the race to bind this open_id; do not revoke their grant.
             raise BuzzAPIException(
                 errors.VALIDATION_ERROR,
                 "That TikTok account is already linked to another organization.",
                 status_code=409,
             ) from exc
+        # TikTok already issued this grant. If BUZZ cannot store it, revoke it
+        # so the user is not left with a live authorization we cannot see.
+        await _revoke_quiet(tt, bundle.access_token)
         raise
 
 
-def _token_for_disconnect_revoke(row: OrgTiktokConnection) -> str | None:
-    """Pick a token for revoke without refreshing.
+async def revoke_tiktok_connection(row: OrgTiktokConnection, tt: TikTokClient) -> bool:
+    """Best-effort provider revoke for a connection about to be deleted.
 
-    Refreshing here would rotate the refresh token and then throw it away with
-    the row. TikTok accepts the stored refresh token for revoke, so prefer a
-    live access token and fall back to the refresh token.
+    TikTok's ``/revoke/`` endpoint requires an ``access_token``, not a
+    ``refresh_token``. When the stored access token is missing or expired,
+    refresh first to obtain a valid access token; if refreshing or revoking
+    fails, return ``False`` so local disconnect/erasure still proceeds.
     """
 
+    if not tiktok_configured():
+        return False
+
     access = _decrypt_access_quiet(row)
-    if access and access_token_still_valid(row):
-        return access
-    if row.refresh_token:
-        try:
-            return decrypt_token(row.refresh_token)
-        except TokenDecryptionError:
-            return None
-    return None
+    if not (access and access_token_still_valid(row)):
+        access = None
+        if row.refresh_token and refresh_token_still_valid(row):
+            try:
+                refresh_plain = decrypt_token(row.refresh_token)
+            except TokenDecryptionError:
+                refresh_plain = None
+            if refresh_plain:
+                try:
+                    bundle = await tt.refresh_access_token(refresh_plain)
+                    access = bundle.access_token
+                except Exception:  # noqa: BLE001 — provider best-effort; still clear local row
+                    return False
+
+    if not access:
+        return False
+
+    try:
+        return bool(await tt.revoke(access))
+    except Exception:  # noqa: BLE001 — provider best-effort; still clear local row
+        return False
 
 
 async def tiktok_refresh_profile(
@@ -522,14 +542,7 @@ async def tiktok_disconnect(
         # finish-in-TikTok notice from a user whose token we could not cancel.
         return False
 
-    revoked = False
-    if tiktok_configured():
-        try:
-            token_for_revoke = _token_for_disconnect_revoke(row)
-            if token_for_revoke:
-                revoked = await tt.revoke(token_for_revoke)
-        except Exception:  # noqa: BLE001 — provider best-effort; always clear local row
-            revoked = False
+    revoked = await revoke_tiktok_connection(row, tt)
 
     await db.execute(delete(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id))
     clear_tiktok_oauth_pending(org)
