@@ -11,6 +11,7 @@ const mockDecide = jest.fn();
 const mockSend = jest.fn();
 const mockShipment = jest.fn();
 const mockPatchCreative = jest.fn();
+let mockPatchCreativePending = false;
 
 jest.mock("../../api/hooks/useBrandHooks", () => ({
   useAddBrandShipment: () => ({ mutateAsync: mockShipment, isPending: false }),
@@ -21,7 +22,7 @@ jest.mock("../../api/hooks/useBrandHooks", () => ({
   useSendDecisions: () => ({ mutateAsync: mockSend, isPending: false, error: null }),
   usePatchBrandDropCreative: () => ({
     mutateAsync: mockPatchCreative,
-    isPending: false,
+    isPending: mockPatchCreativePending,
   }),
 }));
 
@@ -64,6 +65,7 @@ describe("BrandDropDetailPage", () => {
     mockShipment.mockReset().mockResolvedValue(undefined);
     mockSend.mockReset().mockResolvedValue(undefined);
     mockPatchCreative.mockReset().mockResolvedValue(undefined);
+    mockPatchCreativePending = false;
   });
 
   afterEach(() => {
@@ -845,5 +847,80 @@ describe("BrandDropDetailPage", () => {
     });
     const reopenedInput = document.querySelector('[data-testid="brand-campaign-editor"] input[type="text"]') as HTMLInputElement;
     expect(reopenedInput.value).toBe("Spring Drop");
+  });
+
+  it("saves description and image changes and locks modal close while saving", async () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: brandDrop(true),
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+
+    act(() => {
+      (container.querySelector('[data-testid="brand-edit-creative"]') as HTMLButtonElement).click();
+    });
+    const form = document.querySelector('[data-testid="brand-campaign-editor"]') as HTMLFormElement;
+    const descInput = form.querySelector("textarea") as HTMLTextAreaElement;
+    const imgInput = form.querySelector('input[type="url"]') as HTMLInputElement;
+    const textAreaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    act(() => {
+      textAreaSetter?.call(descInput, "  New story  ");
+      descInput.dispatchEvent(new Event("input", { bubbles: true }));
+      inputSetter?.call(imgInput, "  https://cdn.example.test/new.png  ");
+      imgInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    mockPatchCreative.mockResolvedValueOnce(undefined);
+    await act(async () => {
+      (document.querySelector('[data-testid="brand-save-creative"]') as HTMLButtonElement).click();
+    });
+    expect(mockPatchCreative).toHaveBeenLastCalledWith({
+      description: "New story",
+      image: "https://cdn.example.test/new.png",
+    });
+
+    mockPatchCreativePending = true;
+    act(() => {
+      (container.querySelector('[data-testid="brand-edit-creative"]') as HTMLButtonElement).click();
+    });
+    const pendingForm = document.querySelector('[data-testid="brand-campaign-editor"]') as HTMLFormElement;
+    const saveBtn = document.querySelector('[data-testid="brand-save-creative"]') as HTMLButtonElement;
+    const cancelBtn = Array.from(document.querySelectorAll('[role="dialog"] button')).find(
+      (b) => b.textContent === "Cancel",
+    ) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+    expect(saveBtn.textContent).toBe("Saving...");
+    expect(cancelBtn.disabled).toBe(true);
+    expect((pendingForm.querySelector('input[type="text"]') as HTMLInputElement).disabled).toBe(true);
+
+    // No dismissal affordance and no Escape while the save is in flight.
+    expect(document.querySelector('[role="dialog"] [aria-label="Close"]')).toBeNull();
+    act(() => {
+      (document.activeElement as HTMLElement).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeTruthy();
+  });
+
+  it("closes the campaign modal on Escape when no save is in flight", async () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: brandDrop(true),
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+
+    act(() => {
+      (container.querySelector('[data-testid="brand-edit-creative"]') as HTMLButtonElement).click();
+    });
+    expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeTruthy();
+    act(() => {
+      (document.activeElement as HTMLElement).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(document.querySelector('[data-testid="brand-campaign-editor"]')).toBeNull();
   });
 });

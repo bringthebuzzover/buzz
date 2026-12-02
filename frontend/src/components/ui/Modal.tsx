@@ -36,6 +36,12 @@ export function Modal({
    * that default would move every existing one.
    */
   wide = false,
+  /**
+   * Refuse every dismissal (Escape, the scrim, the X) while a submit is in
+   * flight, so a slow save cannot close the dialog it would then report into.
+   * `onClose` is ignored too: the caller's own handlers stay the single gate.
+   */
+  dismissible = true,
   className,
   children,
 }: {
@@ -44,6 +50,7 @@ export function Modal({
   description?: ReactNode;
   hideTitle?: boolean;
   wide?: boolean;
+  dismissible?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -52,6 +59,8 @@ export function Modal({
   const timerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const dismissibleRef = useRef(dismissible);
+  dismissibleRef.current = dismissible;
 
   const [returnFocus] = useState(() =>
     typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null),
@@ -67,6 +76,9 @@ export function Modal({
 
   const requestClose = useCallback(
     (customAction?: () => void) => {
+      // A non-dismissible dialog ignores every exit; only the caller's own
+      // explicit close (a finished save) may unmount it.
+      if (!dismissibleRef.current) return;
       if (closingRef.current) return;
       closingRef.current = true;
       setOpen(false);
@@ -128,15 +140,17 @@ export function Modal({
             // backdrop click, or a submitted form as the only ways out.
             <>
               <Dialog.Title className="sr-only">{title}</Dialog.Title>
-              <Dialog.Close
-                className={cn(
-                  "absolute right-4 top-4 z-[2] grid h-[33px] w-[33px] place-items-center rounded-buzzControl border border-line bg-surface-pop text-primary transition-colors hover:bg-buzz-paper08",
-                  focusRingClass,
-                )}
-                aria-label="Close"
-              >
-                <X size={18} aria-hidden />
-              </Dialog.Close>
+              {dismissible ? (
+                <Dialog.Close
+                  className={cn(
+                    "absolute right-4 top-4 z-[2] grid h-[33px] w-[33px] place-items-center rounded-buzzControl border border-line bg-surface-pop text-primary transition-colors hover:bg-buzz-paper08",
+                    focusRingClass,
+                  )}
+                  aria-label="Close"
+                >
+                  <X size={18} aria-hidden />
+                </Dialog.Close>
+              ) : null}
             </>
           ) : (
             <div className="flex items-start gap-4">
@@ -150,15 +164,17 @@ export function Modal({
                   </Dialog.Description>
                 ) : null}
               </div>
-              <Dialog.Close
-                className={cn(
-                  "-m-1 shrink-0 rounded-full p-1 text-quiet transition hover:bg-buzz-paper08 hover:text-primary",
-                  focusRingClass,
-                )}
-                aria-label="Close"
-              >
-                <X size={18} aria-hidden />
-              </Dialog.Close>
+              {dismissible ? (
+                <Dialog.Close
+                  className={cn(
+                    "-m-1 shrink-0 rounded-full p-1 text-quiet transition hover:bg-buzz-paper08 hover:text-primary",
+                    focusRingClass,
+                  )}
+                  aria-label="Close"
+                >
+                  <X size={18} aria-hidden />
+                </Dialog.Close>
+              ) : null}
             </div>
           )}
           {wide && description ? (

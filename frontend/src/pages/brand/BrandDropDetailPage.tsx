@@ -395,7 +395,7 @@ function BrandCampaignModal({
   };
 
   return (
-    <Modal title="Edit campaign" onClose={onClose}>
+    <Modal title="Edit campaign" onClose={onClose} dismissible={!patch.isPending}>
       <form
         noValidate
         data-testid="brand-campaign-editor"
