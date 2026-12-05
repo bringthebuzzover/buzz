@@ -8,6 +8,9 @@ authority on whether the feature exists right now.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Coroutine
+from typing import Any
+
 from fastapi import Depends
 
 from app import errors
@@ -15,7 +18,7 @@ from app.exceptions import BuzzAPIException
 from app.flags import Flag, is_enabled
 
 
-def require_flag(flag: Flag):
+def require_flag(flag: Flag) -> Callable[[], Coroutine[Any, Any, None]]:
     """Build a dependency that 404s when ``flag`` is off for this environment.
 
     404 rather than 403: with the flag off the feature is not published yet, so
