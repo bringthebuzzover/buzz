@@ -93,44 +93,22 @@ async def test_exchange_code_success() -> None:
 
 
 @pytest.mark.usefixtures("tiktok_settings")
-@pytest.mark.parametrize("metadata", [{}, {"scope": ""}])
-async def test_initial_grant_requires_scope(metadata) -> None:
+@pytest.mark.parametrize(
+    ("metadata", "scope"),
+    [({}, None), ({"scope": ""}, ()), ({"scope": "user.info.basic"}, ("user.info.basic",))],
+)
+async def test_exchange_defers_consent_validation_to_ownership_service(metadata, scope) -> None:
     data = {key: value for key, value in _TOKEN_OK["data"].items() if key != "scope"}
-    requests: list[tuple[str, str]] = []
+    requests: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        requests.append((request.url.path, request.content.decode()))
-        if request.url.path.endswith("/revoke/"):
-            return httpx.Response(200, json={})
+        requests.append(request.url.path)
         return httpx.Response(200, json={"data": {**data, **metadata}})
 
-    with pytest.raises(BuzzAPIException) as exc:
-        await _client(handler).exchange_code("auth-code")
-    assert exc.value.code == errors.OAUTH_TOKEN_RESPONSE_INVALID
-    assert any(path.endswith("/revoke/") and "token=tt-access" in body for path, body in requests)
-
-
-@pytest.mark.usefixtures("tiktok_settings")
-@pytest.mark.parametrize("revoke_fails", [False, True], ids=["revoke-ok", "revoke-fails"])
-async def test_exchange_code_partial_consent_revokes_access_token(revoke_fails: bool) -> None:
-    requests: list[tuple[str, str]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append((request.url.path, request.content.decode()))
-        if request.url.path.endswith("/revoke/"):
-            if revoke_fails:
-                raise httpx.ConnectError("network error", request=request)
-            return httpx.Response(200, json={})
-        return httpx.Response(
-            200,
-            json={"data": {**_TOKEN_OK["data"], "scope": "user.info.basic"}},
-        )
-
-    with pytest.raises(BuzzAPIException) as exc:
-        await _client(handler).exchange_code("auth-code")
-    assert exc.value.code == errors.OAUTH_STATE_INVALID
-    assert exc.value.status_code == 400
-    assert any(path.endswith("/revoke/") and "token=tt-access" in body for path, body in requests)
+    bundle = await _client(handler).exchange_code("auth-code")
+    assert bundle.scope == scope
+    assert bundle.open_id == "oid-1"
+    assert requests == ["/v2/oauth/token/"]
 
 
 @pytest.mark.usefixtures("tiktok_settings")

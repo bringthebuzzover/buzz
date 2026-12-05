@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import timedelta
+from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
 from app.config import settings
@@ -17,7 +21,8 @@ from app.models.organization import Organization
 from app.models.user import User
 from app.security import jwt
 from app.security.token_crypto import decrypt_token, encrypt_token
-from app.services.tiktok import TiktokTokenBundle
+from app.services import tiktok_connection
+from app.services.tiktok import HttpTikTokClient, TiktokTokenBundle
 from app.services.tiktok_connection import _apply_token_bundle, tiktok_oauth_state_digest
 from app.timeutils import utcnow
 from tests.conftest import (
@@ -812,6 +817,108 @@ async def test_failed_profile_fetch_revokes_new_grant(
     assert resp.status_code == 502
     assert fake_tiktok.revoke_calls == ["fake-tt-access"]
     assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.parametrize("ownership", ["unowned", "same_org", "other_org", "wrong_account"])
+@pytest.mark.parametrize("failure", ["partial", "missing", "empty", "profile", "storage"])
+@pytest.mark.parametrize("revoke_fails", [False, True])
+@pytest.mark.usefixtures("tiktok_settings")
+async def test_callback_cleanup_respects_grant_ownership(
+    monkeypatch, caplog, ownership, failure, revoke_fails
+) -> None:
+    """Exercise the real HTTP exchange; a transport must never revoke on consent alone."""
+    user = User(id=uuid.uuid4(), status="active")
+    org = Organization(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        tiktok_oauth_pending_digest=tiktok_oauth_state_digest("state"),
+    )
+    existing = (
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="fake-old-id" if ownership == "wrong_account" else "fake-open-id",
+            access_token="fake-stored-access",
+            reconnect_required=True,
+        )
+        if ownership in {"same_org", "wrong_account"}
+        else None
+    )
+    owner = (
+        org.id if ownership == "same_org" else uuid.uuid4() if ownership == "other_org" else None
+    )
+    db = MagicMock(spec=AsyncSession)
+    db.scalar.side_effect = [org, existing, owner]
+    monkeypatch.setattr(tiktok_connection, "lock_user", AsyncMock(return_value=user))
+    if failure == "storage":
+        db.flush.side_effect = [None, RuntimeError("fake storage failure")]
+    requests = []
+
+    def handler(request):
+        requests.append(request.url.path)
+        if request.url.path.endswith("/token/"):
+            # Lock acquisition must precede exchange, not just the cleanup call.
+            db.execute.assert_awaited_once()
+            assert "pg_advisory_xact_lock" in str(db.execute.call_args.args[0])
+            data = {
+                "access_token": "fake-access",
+                "refresh_token": "fake-refresh",
+                "open_id": "fake-open-id",
+                "expires_in": 3600,
+                "refresh_expires_in": 86400,
+            }
+            if failure != "missing":
+                data["scope"] = (
+                    "user.info.basic"
+                    if failure == "partial"
+                    else "" if failure == "empty" else settings.TIKTOK_SCOPES
+                )
+            return httpx.Response(200, json=data)
+        if request.url.path.endswith("/revoke/"):
+            if revoke_fails:
+                raise RuntimeError("fake revoke failure")
+            return httpx.Response(200, json={})
+        if failure == "profile":
+            return httpx.Response(502, json={"error": "fake-provider-detail"})
+        return httpx.Response(
+            200, json={"data": {"user": {"open_id": "fake-open-id", "username": "fakeclub"}}}
+        )
+
+    async with AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        expected = (
+            RuntimeError
+            if failure == "storage" and ownership in {"unowned", "same_org"}
+            else BuzzAPIException
+        )
+        with pytest.raises(expected) as exc:
+            await tiktok_connection.tiktok_callback(
+                db,
+                user,
+                HttpTikTokClient(http=http),
+                code="fake-code",
+                bind_user_id=user.id,
+                bind_org_id=org.id,
+                state_jti="state",
+            )
+    if isinstance(exc.value, BuzzAPIException):
+        assert exc.value.details is None
+        assert "fake-" not in exc.value.message
+        assert exc.value.status_code == (
+            409
+            if ownership in {"other_org", "wrong_account"}
+            else 502 if failure == "profile" else 400
+        )
+        if ownership in {"unowned", "same_org"} and failure in {"partial", "missing", "empty"}:
+            assert exc.value.code == (
+                errors.OAUTH_STATE_INVALID
+                if failure == "partial"
+                else errors.OAUTH_TOKEN_RESPONSE_INVALID
+            )
+    assert requests.count("/v2/oauth/revoke/") == (
+        1 if ownership in {"unowned", "wrong_account"} else 0
+    )
+    assert org.tiktok_oauth_pending_digest is None
+    for private_value in ("fake-access", "fake-refresh", "fake-open-id", "fake-provider-detail"):
+        assert private_value not in caplog.text
 
 
 @pytest.mark.asyncio

@@ -331,14 +331,15 @@ async def tiktok_callback(
             status_code=409,
         )
 
+    # Revoke affects the entire app grant. Serialize before exchange, when the
+    # open_id is still unknown, so cleanup cannot invalidate another callback's
+    # newly exchanged tokens. Hold through ownership, cleanup and transaction end.
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext("tiktok-oauth-callback"))))
     bundle = await tt.exchange_code(code)
-    taken = await db.scalar(
-        select(OrgTiktokConnection.org_id).where(
-            OrgTiktokConnection.open_id == bundle.open_id,
-            OrgTiktokConnection.org_id != org.id,
-        )
+    owner = await db.scalar(
+        select(OrgTiktokConnection.org_id).where(OrgTiktokConnection.open_id == bundle.open_id)
     )
-    if taken is not None:
+    if owner is not None and owner != org.id:
         # Never revoke here: TikTok's /revoke/ revokes the app's grant for
         # this open_id across all orgs, which would kill the other org's link.
         raise BuzzAPIException(
@@ -347,22 +348,20 @@ async def tiktok_callback(
             status_code=409,
         )
 
-    if existing is not None and existing.open_id != bundle.open_id:
-        await _revoke_quiet(tt, bundle.access_token)
-        raise BuzzAPIException(
-            errors.VALIDATION_ERROR,
-            "Reconnect TikTok with the same account that was linked before.",
-            status_code=409,
-        )
-
     try:
+        if existing is not None and existing.open_id != bundle.open_id:
+            raise BuzzAPIException(
+                errors.VALIDATION_ERROR,
+                "Reconnect TikTok with the same account that was linked before.",
+                status_code=409,
+            )
+        if not bundle.scope or not EXPECTED_TIKTOK_SCOPES.issubset(bundle.scope):
+            raise BuzzAPIException(
+                errors.OAUTH_STATE_INVALID if bundle.scope else errors.OAUTH_TOKEN_RESPONSE_INVALID,
+                "TikTok did not return the required permissions.",
+                status_code=400,
+            )
         profile = await tt.fetch_profile(bundle.access_token, bundle.open_id)
-    except BuzzAPIException:
-        # Tokens exist at TikTok even though the profile call failed. Revoke
-        # them so the failed connect leaves no live grant.
-        await _revoke_quiet(tt, bundle.access_token)
-        raise
-    try:
         async with db.begin_nested():
             if existing is None:
                 existing = OrgTiktokConnection(
@@ -382,9 +381,10 @@ async def tiktok_callback(
                 "That TikTok account is already linked to another organization.",
                 status_code=409,
             ) from exc
-        # TikTok already issued this grant. If BUZZ cannot store it, revoke it
-        # so the user is not left with a live authorization we cannot see.
-        await _revoke_quiet(tt, bundle.access_token)
+        # Preserve stored grants, including this org's failed reconnect. Only
+        # discard a new unowned grant while concurrent callbacks are excluded.
+        if owner is None:
+            await _revoke_quiet(tt, bundle.access_token)
         raise
 
 
@@ -431,6 +431,7 @@ async def tiktok_refresh_profile(
 ) -> OrgTiktokProfileResponse:
     """Pull a fresh profile from TikTok and store it on the connection row."""
 
+    request_started_at = datetime.now(timezone.utc)
     _reject_view_as(user)
     _user, org = await _lock_active_org_row(db, user.id)
 
@@ -463,12 +464,12 @@ async def tiktok_refresh_profile(
             status_code=401,
         )
 
-    access, refreshed = await _obtain_access_token(row, tt, db)
     # Captured before the profile fetch. A disconnect-and-reconnect in that
     # gap replaces this row; comparing afterwards must use the account we
     # actually refreshed, not whatever is now stored.
     refreshed_open_id = row.open_id
     org_id = org.id
+    access, refreshed = await _obtain_access_token(row, tt, db)
     if refreshed is not None:
         # Commit the rotation before anything that can fail: TikTok already
         # invalidated the previous refresh token.
@@ -497,7 +498,7 @@ async def tiktok_refresh_profile(
         raise
 
     # A refresh commits and drops the locks before this fetch. Re-acquire them
-    # and apply the snapshot only if this is still the account we refreshed.
+    # and apply only to the same account, unless a newer request already synced.
     await _lock_active_org_row(db, user.id, org_id=org_id)
     current = await db.scalar(
         select(OrgTiktokConnection)
@@ -505,7 +506,14 @@ async def tiktok_refresh_profile(
         .execution_options(populate_existing=True)
         .with_for_update()
     )
-    if current is None or current.open_id != refreshed_open_id:
+    if (
+        current is None
+        or current.open_id != refreshed_open_id
+        or (
+            current.profile_synced_at is not None
+            and current.profile_synced_at >= request_started_at
+        )
+    ):
         if current is None:
             raise BuzzAPIException(
                 errors.VALIDATION_ERROR,
@@ -516,6 +524,8 @@ async def tiktok_refresh_profile(
         assert wire is not None
         return wire
     _apply_profile_snapshot(current, profile)
+    # Match metric sync: order snapshots by request start, not response arrival.
+    current.profile_synced_at = request_started_at
     await db.flush()
     wire = project_tiktok_profile(current)
     assert wire is not None

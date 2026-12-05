@@ -186,11 +186,18 @@ export default function ApiDropOrgTable({
                         <span title={p.caption}>{p.caption || "Post"}</span>
                       )
                     }
-                    meta={`${formatInsightCount(p.likes)} likes · ${formatInsightCount(
-                      p.comments,
-                    )} comments · ${relativePostTime(p.postedAt)}${
-                      p.metricsStale ? " · Final figures (account no longer connected)" : ""
-                    }`}
+                    meta={
+                      <>
+                        {p.platform === "instagram" || p.platform === "tiktok" ? (
+                          <Chip>{p.platform === "tiktok" ? "TikTok" : "Instagram"}</Chip>
+                        ) : null}
+                        <span>{`${formatInsightCount(p.likes)} likes · ${formatInsightCount(
+                          p.comments,
+                        )} comments · ${relativePostTime(p.postedAt)}${
+                          p.metricsStale ? " · Final figures (account no longer connected)" : ""
+                        }`}</span>
+                      </>
+                    }
                   />
                 );
               })}

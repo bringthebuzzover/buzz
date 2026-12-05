@@ -163,6 +163,44 @@ describe("ApiDropOrgTable", () => {
     expect(view).not.toContain("image-fallback");
   });
 
+  it("names each platform in mixed post rows while preserving its metrics", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(
+      <ApiDropOrgTable
+        applicants={[{
+          ...erased,
+          accountErased: false,
+          posts: [linkedPost, {
+            ...linkedPost,
+            id: "post-2",
+            platform: "tiktok",
+            url: "https://www.tiktok.com/@club/video/123",
+            caption: "Campus video",
+            views: 1200,
+            shares: 8,
+          }],
+        }]}
+      />,
+    );
+    const rows = container.querySelectorAll("li");
+    expect(rows).toHaveLength(2);
+    ["Instagram", "TikTok"].forEach((platform, index) => {
+      // Plain visible text is also available to assistive technology.
+      const label = Array.from(rows[index].querySelectorAll("span"))
+        .find((span) => span.textContent === platform);
+      expect(label).toBeDefined();
+      expect(label?.closest('[aria-hidden="true"]')).toBeNull();
+      expect(rows[index].textContent).toContain("410 likes · 22 comments");
+    });
+    expect(rows[0].textContent).toContain("Reach");
+    expect(rows[1].textContent).not.toContain("Reach");
+    expect(rows[1].textContent).toContain("1,200");
+    expect(rows[1].textContent).toContain("Shares8");
+    expect(rows[1].querySelector("a")?.getAttribute("href"))
+      .toBe("https://www.tiktok.com/@club/video/123");
+    expect(container.textContent).toContain("Manage shipments");
+  });
+
   it("labels a post from a replaced account as final", () => {
     const view = renderToString(
       <ApiDropOrgTable

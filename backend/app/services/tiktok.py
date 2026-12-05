@@ -179,16 +179,6 @@ def _scope_tuple(raw: str | None) -> tuple[str, ...]:
     return tuple(seen)
 
 
-def _require_scopes(scope: tuple[str, ...]) -> None:
-    granted = set(scope)
-    if not EXPECTED_TIKTOK_SCOPES.issubset(granted):
-        raise BuzzAPIException(
-            errors.OAUTH_STATE_INVALID,
-            "TikTok did not return the required permissions.",
-            status_code=400,
-        )
-
-
 def _oauth_form(**fields: str) -> dict[str, str]:
     return {
         "client_key": settings.TIKTOK_CLIENT_KEY,
@@ -413,20 +403,8 @@ class HttpTikTokClient:
             message="TikTok authorization failed.",
             status_code=400,
         )
-        bundle = _parse_token_response(body, initial_grant=True, error_status=400)
-        if not bundle.scope or not EXPECTED_TIKTOK_SCOPES.issubset(set(bundle.scope)):
-            try:
-                await self.revoke(bundle.access_token)
-            except Exception:  # noqa: BLE001 — best-effort revoke; still reject partial consent
-                pass
-            if not bundle.scope:
-                raise BuzzAPIException(
-                    errors.OAUTH_TOKEN_RESPONSE_INVALID,
-                    "TikTok did not return the required permissions.",
-                    status_code=400,
-                )
-            _require_scopes(bundle.scope)
-        return bundle
+        # Consent validation and cleanup require the service's ownership locks.
+        return _parse_token_response(body, initial_grant=True, error_status=400)
 
     async def fetch_profile(self, access_token: str, open_id: str) -> TiktokProfile:
         client = await self._client()
@@ -673,9 +651,8 @@ def _parse_token_response(
             status_code=error_status,
         )
 
-    # Initial-grant scope enforcement runs in exchange_code after parsing so a
-    # partial-consent grant can still be revoked before raising. Refreshes that
-    # narrow the grant return the rotated bundle so the caller persists it.
+    # The callback service validates initial consent after checking ownership.
+    # Refreshes that narrow the grant return the rotation for persistence.
     return TiktokTokenBundle(
         access_token=access,
         refresh_token=refresh_token,
