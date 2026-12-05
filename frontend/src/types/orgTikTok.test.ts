@@ -2,6 +2,7 @@ import {
   atTikTokHandle,
   canTikTokConnect,
   isTikTokLinkedStatus,
+  normalizeTikTokHandle,
   normalizeTiktokConnectionStatus,
 } from "./orgTikTok";
 
@@ -23,5 +24,12 @@ describe("orgTikTok helpers", () => {
     expect(atTikTokHandle("club")).toBe("@club");
     expect(atTikTokHandle("@club")).toBe("@club");
     expect(atTikTokHandle(null)).toBe("—");
+  });
+
+  it("normalizes TikTok handles by stripping leading @ and whitespace", () => {
+    expect(normalizeTikTokHandle("  @club  ")).toBe("club");
+    expect(normalizeTikTokHandle("@@club")).toBe("club");
+    expect(normalizeTikTokHandle("  @  ")).toBeNull();
+    expect(normalizeTikTokHandle(null)).toBeNull();
   });
 });

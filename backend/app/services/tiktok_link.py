@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
 from app.exceptions import BuzzAPIException
+from app.flags import Flag, is_enabled
 from app.models.enums import TiktokConnectionStatus
 from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
@@ -50,7 +51,7 @@ def connection_needs_reconnect(connection: OrgTiktokConnection) -> bool:
 
 def tiktok_connection_status(connection: OrgTiktokConnection | None) -> TiktokConnectionStatus:
     if connection is None:
-        if tiktok_configured():
+        if is_enabled(Flag.TIKTOK_IDENTITY) and tiktok_configured():
             return TiktokConnectionStatus.UNLINKED
         return TiktokConnectionStatus.DISABLED
     # A stored connection is judged by its tokens even when credentials are
@@ -69,7 +70,7 @@ def effective_tiktok_handle(
         if handle:
             return handle
     manual = canonical_instagram_handle(org.tiktok_handle)
-    return manual or org.tiktok_handle
+    return manual or None
 
 
 def org_has_active_tiktok_link(connection: OrgTiktokConnection | None) -> bool:

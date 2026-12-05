@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BadgeCheck, Link2, Pencil, RefreshCw, Unlink } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useUpdateOrgProfile } from "../../api/hooks/useOrgHooks";
+import { useFeatureFlag } from "../../api/hooks/useFeatureFlags";
 import { useTikTokDisconnect } from "../../api/hooks/useTikTokHooks";
 import type { components } from "../../api/generated/schema";
 import { ApiError } from "../../api/errors";
@@ -15,15 +16,11 @@ import {
   atTikTokHandle,
   canTikTokConnect,
   isTikTokLinkedStatus,
+  normalizeTikTokHandle,
   type TiktokConnectionStatus,
 } from "../../types/orgTikTok";
 
 type TiktokProfile = components["schemas"]["OrgTiktokProfileResponse"];
-
-function normalizeManualHandle(raw: string | null | undefined): string | null {
-  const cleaned = (raw ?? "").trim().replace(/^@+/, "").trim();
-  return cleaned || null;
-}
 
 function HandleValue({
   profileUrl,
@@ -77,6 +74,7 @@ export default function OrgTikTokConnectionSection({
 }) {
   const { user } = useAuth();
   const viewingAs = Boolean(user?.impersonatedBy);
+  const { enabled: tiktokEnabled } = useFeatureFlag("tiktok_identity");
   const disconnect = useTikTokDisconnect();
   const updateProfile = useUpdateOrgProfile();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -116,8 +114,8 @@ export default function OrgTikTokConnectionSection({
     e.preventDefault();
     e.stopPropagation();
     if (manualBusy) return;
-    const nextHandle = normalizeManualHandle(draftHandle);
-    if (nextHandle === normalizeManualHandle(effectiveHandle)) {
+    const nextHandle = normalizeTikTokHandle(draftHandle);
+    if (nextHandle === normalizeTikTokHandle(effectiveHandle)) {
       setEditing(false);
       setActionError(null);
       return;
@@ -141,6 +139,22 @@ export default function OrgTikTokConnectionSection({
       setSavingHandle(false);
     }
   };
+
+  if (!tiktokEnabled) {
+    return (
+      <Card
+        kind="panel"
+        pad="card"
+        className="flex h-full flex-col gap-4"
+        data-testid="org-tiktok-section"
+      >
+        <h2 className={TEXT.h3}>TikTok identity</h2>
+        <p className="text-sm text-quiet" data-testid="org-tiktok-unavailable">
+          Not available.
+        </p>
+      </Card>
+    );
+  }
 
   return (
     <Card

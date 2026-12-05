@@ -10,7 +10,16 @@ from __future__ import annotations
 import logging
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +29,7 @@ from app.config import settings
 from app.deps.auth import CurrentBrand, get_current_user
 from app.deps.db import get_db
 from app.exceptions import BuzzAPIException
+from app.flags import Flag, is_enabled
 from app.models.enums import OrgUserStatus, PortalRole
 from app.models.user import User
 from app.response import APIResponse, DataResponse, api_error_response, api_response
@@ -217,6 +227,8 @@ async def tiktok_bind_start_route(
 ) -> APIResponse:
     """Mint TikTok OAuth state for the signed-in active org (profile link only)."""
 
+    if not is_enabled(Flag.TIKTOK_IDENTITY):
+        raise HTTPException(status_code=404, detail="Not found.")
     state = await tiktok_bind_start(db, user)
     _set_tiktok_state_cookie(response, state)
     authorize_url = tt.build_authorize_url(state)
@@ -238,6 +250,8 @@ async def tiktok_callback_route(
 ) -> APIResponse | JSONResponse:
     """Complete TikTok profile bind for the authenticated org (no session mint)."""
 
+    if not is_enabled(Flag.TIKTOK_IDENTITY):
+        raise HTTPException(status_code=404, detail="Not found.")
     cookie_state = request.cookies.get(settings.TIKTOK_OAUTH_STATE_COOKIE_NAME)
     state_ok = bool(cookie_state) and cookie_state == payload.state
     bind_user_id: uuid.UUID | None = None

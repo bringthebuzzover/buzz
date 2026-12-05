@@ -40,10 +40,15 @@ const mockUseUpdateOrgProfile = jest.fn();
 const mockApiFetch = jest.fn();
 const mockBindStart = { mutateAsync: jest.fn(), isPending: false };
 const mockAuthUser: { impersonatedBy?: string } = {};
+const mockTikTokFlag = { enabled: true, isLoading: false };
 const mockUseOrgProfile = jest.fn(() => ({
   data: mockProfile,
   isLoading: false,
   error: null,
+}));
+
+jest.mock("../../api/hooks/useFeatureFlags", () => ({
+  useFeatureFlag: () => mockTikTokFlag,
 }));
 
 jest.mock("../../contexts/AuthContext", () => ({
@@ -133,6 +138,8 @@ describe("OrgPortalProfilePage TikTok", () => {
     mockProfile.tiktokConnectionStatus = "unlinked";
     mockProfile.tiktokHandle = "club";
     mockProfile.tiktokProfile = null;
+    mockTikTokFlag.enabled = true;
+    mockTikTokFlag.isLoading = false;
     delete mockAuthUser.impersonatedBy;
   });
 
@@ -413,5 +420,81 @@ describe("OrgPortalProfilePage TikTok", () => {
 
     expect(mockUpdate.mutateAsync).toHaveBeenCalledWith({ tiktokHandle: "new_manual" });
     expect(container.querySelector('[data-testid="org-tiktok-manual-form"]')).toBeNull();
+  });
+
+  it.each(["/org/profile?tiktok=connected", "/org/profile?tiktokError=Try%20again"])(
+    "does not open the TikTok modal from %s when tiktok_identity flag is false",
+    async (route) => {
+      mockTikTokFlag.enabled = false;
+      mockProfile.tiktokConnectionStatus = "connected";
+      mockProfile.tiktokHandle = "provider_user";
+      const { container } = renderWithProviders(<OrgPortalProfilePage />, {
+        route,
+        path: "/org/profile",
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(container.querySelector('[data-testid="org-tiktok-section"]')).toBeTruthy();
+      expect(container.querySelector('[data-testid="org-tiktok-linked-handle"]')).toBeNull();
+      expect(container.querySelector('[data-testid="org-tiktok-disconnect"]')).toBeNull();
+    },
+  );
+
+  it("does not optimistically update tiktokHandle when draft save fails", async () => {
+    mockProfile.tiktokConnectionStatus = "unlinked";
+    mockProfile.tiktokHandle = "club";
+    mockUpdate.mutateAsync.mockRejectedValueOnce(new ApiError("UNAVAILABLE", "Save failed.", 503));
+    const { container } = renderWithProviders(<OrgPortalProfilePage />, {
+      route: "/org/profile",
+      path: "/org/profile",
+    });
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-connect"]')!.click();
+    });
+    act(() => {
+      setInputValue(
+        document.querySelector<HTMLInputElement>('[data-testid="tiktok-connect-handle"]')!,
+        "@failed_handle",
+      );
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
+    });
+
+    expect(mockUpdate.mutateAsync).toHaveBeenCalledWith({ tiktokHandle: "failed_handle" });
+    expect(document.querySelector('[data-testid="tiktok-connect-error"]')?.textContent).toContain(
+      "Save failed.",
+    );
+
+    act(() => {
+      document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click();
+    });
+
+    // Submitting another profile field must not include the failed handle.
+    mockUpdate.mutateAsync.mockResolvedValueOnce({ ...mockProfile, orgName: "Renamed Org" });
+    act(() => {
+      setInputValue(
+        container.querySelector<HTMLInputElement>("#org-profile-org-name")!,
+        "Renamed Org",
+      );
+    });
+    await act(async () => {
+      container
+        .querySelector("#org-profile-form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(mockUpdate.mutateAsync).toHaveBeenLastCalledWith({ orgName: "Renamed Org" });
+
+    // Reopening the connect modal still seeds the persisted handle, not the failed draft.
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-connect"]')!.click();
+    });
+    expect(
+      document.querySelector<HTMLInputElement>('[data-testid="tiktok-connect-handle"]')?.value,
+    ).toBe("club");
   });
 });

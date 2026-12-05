@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
 from app.exceptions import BuzzAPIException
+from app.flags import Flag, is_enabled
 from app.models.enums import (
     OrgUserStatus,
     Platform,
@@ -240,6 +241,8 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
         ),
         0,
     )
+    if not is_enabled(Flag.TIKTOK_IDENTITY):
+        return stats
 
     rows = list(
         await db.execute(

@@ -12,7 +12,7 @@ import { entityLinkClass } from "../ui/navItem";
 import { safeHttpUrl } from "../../utils/safeHttpUrl";
 import { tiktokProfileUrl } from "../../utils/tiktokProfileUrl";
 import { formatCompactCount } from "../admin/labels";
-import { atTikTokHandle } from "../../types/orgTikTok";
+import { atTikTokHandle, normalizeTikTokHandle } from "../../types/orgTikTok";
 import { cn } from "../../theme/cn";
 import { TEXT } from "../../theme/tokens";
 
@@ -107,7 +107,9 @@ export default function TikTokConnectModal({
     setSubmitting(true);
     setError(null);
     try {
-      if (!hasConnection) await onSaveDraftHandle(handle.trim());
+      if (!hasConnection) {
+        await onSaveDraftHandle(normalizeTikTokHandle(handle) ?? "");
+      }
       if (cancelledRef.current) return;
       const { authorizeUrl } = await bindStart.mutateAsync();
       if (cancelledRef.current) return;

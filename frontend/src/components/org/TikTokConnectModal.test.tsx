@@ -160,4 +160,27 @@ describe("TikTokConnectModal", () => {
     expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
     expect(window.location.href).toBe("https://www.tiktok.com/authorize");
   });
+
+  it.each([
+    ["  @test_org  ", "test_org"],
+    ["  @@  ", ""],
+  ])("strips leading @ from draft %p before passing to onSaveDraftHandle", async (draft, expected) => {
+    const onSaveDraftHandle = jest.fn().mockResolvedValue(undefined);
+    renderWithProviders(
+      <TikTokConnectModal
+        initialStage="handle"
+        hasConnection={false}
+        tiktokProfile={null}
+        effectiveHandle={null}
+        initialDraftHandle={draft}
+        onSaveDraftHandle={onSaveDraftHandle}
+        initialError={null}
+        onClose={jest.fn()}
+      />,
+    );
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
+    });
+    expect(onSaveDraftHandle).toHaveBeenCalledWith(expected);
+  });
 });

@@ -875,3 +875,29 @@ async def test_refresh_without_video_list_updates_scope_and_skips(
     assert stats["tiktok_posts_discovered"] == 0
     assert fake_tiktok.refresh_calls == 1
     assert fake_tiktok.list_videos_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_skips_sync_when_flag_is_off(
+    db_session, fake_tiktok: FakeTikTokClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import settings
+
+    org = await _connected_org(db_session)
+    fake_tiktok.videos = [_video("v1")]
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    assert stats == {
+        "tiktok_orgs": 0,
+        "tiktok_posts_discovered": 0,
+        "tiktok_posts_refreshed": 0,
+        "tiktok_failures": 0,
+        "tiktok_truncated": 0,
+        "tiktok_skipped_token": 0,
+        "tiktok_skipped_scope": 0,
+    }
+    assert fake_tiktok.list_videos_calls == 0
+    posts = list(await db_session.scalars(select(SocialPost).where(SocialPost.org_id == org.id)))
+    assert posts == []

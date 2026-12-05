@@ -6,6 +6,11 @@ import OrgTikTokConnectionSection from "./OrgTikTokConnectionSection";
 const mockDisconnect = { mutateAsync: jest.fn(), isPending: false };
 const mockUpdateProfile = { mutateAsync: jest.fn(), isPending: false };
 const mockAuthUser: { impersonatedBy: string | null } = { impersonatedBy: null };
+const mockTikTokFlag = { enabled: true, isLoading: false };
+
+jest.mock("../../api/hooks/useFeatureFlags", () => ({
+  useFeatureFlag: () => mockTikTokFlag,
+}));
 
 jest.mock("../../api/hooks/useTikTokHooks", () => ({
   useTikTokDisconnect: () => mockDisconnect,
@@ -40,6 +45,8 @@ describe("OrgTikTokConnectionSection", () => {
     mockUpdateProfile.mutateAsync.mockReset().mockResolvedValue({});
     mockUpdateProfile.isPending = false;
     mockAuthUser.impersonatedBy = null;
+    mockTikTokFlag.enabled = true;
+    mockTikTokFlag.isLoading = false;
   });
 
   it("offers connect when unlinked and does not render an input", () => {
@@ -272,4 +279,29 @@ describe("OrgTikTokConnectionSection", () => {
       "@manual_club",
     );
   });
+
+  it.each(["unlinked", "disabled", "connected", "reconnect_required"] as const)(
+    "keeps the card slot with no handle and no actions when flag is false (%s)",
+    (status) => {
+      mockTikTokFlag.enabled = false;
+      const { container } = renderWithProviders(
+        <OrgTikTokConnectionSection
+          status={status}
+          effectiveHandle="manual_club"
+          onConnect={() => {}}
+        />,
+      );
+      expect(container.querySelector('[data-testid="org-tiktok-section"]')).toBeTruthy();
+      expect(container.textContent).toContain("TikTok identity");
+      expect(container.textContent).not.toContain("manual_club");
+      expect(container.querySelector('[data-testid="org-tiktok-linked-handle"]')).toBeNull();
+      expect(container.querySelector('[data-testid="org-tiktok-manual-handle"]')).toBeNull();
+      expect(container.querySelector('[data-testid="org-tiktok-connect"]')).toBeNull();
+      expect(container.querySelector('[data-testid="org-tiktok-reconnect"]')).toBeNull();
+      expect(container.querySelector('[data-testid="org-tiktok-disconnect"]')).toBeNull();
+      expect(container.querySelector('[data-testid="org-tiktok-edit-handle"]')).toBeNull();
+      expect(container.querySelector('[data-testid="org-tiktok-manual-form"]')).toBeNull();
+      expect(container.querySelector("button")).toBeNull();
+    },
+  );
 });

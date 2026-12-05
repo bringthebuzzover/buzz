@@ -107,7 +107,7 @@ describe("ApiDropOrgTable", () => {
         applicants={[{ ...erased, accountErased: false, orgName: "Campus Club" }]}
       />,
     );
-    expect(view).toContain("Current address for future shipments");
+    expect(view).not.toContain("Current address for future shipments");
     expect(view).toMatch(
       /<span data-testid="address-pending" class="[^"]*text-accent[^"]*">Address pending<\/span>/,
     );
@@ -116,10 +116,11 @@ describe("ApiDropOrgTable", () => {
   it("shows only the Instagram insights that have values", () => {
     const view = renderToString(
       <ApiDropOrgTable
-        applicants={[{ ...erased, accountErased: false, orgName: "Campus Club", posts: [linkedPost] }]}
+        applicants={[{ ...erased, accountErased: false, orgName: "Campus Club", attributedPostCount: 1, attributedLikes: 410, attributedComments: 22, attributedEngagement: 432, posts: [linkedPost] }]}
       />,
     );
     expect(view).toContain("Morning workout fuel");
+    expect(view).toContain("1 post · 410 likes · 22 comments · 432 engagement");
     expect(view).toContain("410 likes");
     expect(view).toContain("22 comments");
     expect(view).toContain("Reach");
@@ -136,6 +137,7 @@ describe("ApiDropOrgTable", () => {
     expect(view).not.toContain("undefined");
     expect(view).not.toContain("NaN");
     expect(view).not.toContain("<img");
+    expect(view).not.toContain("image-fallback");
   });
 
   it("renders an Instagram thumbnail without sending the page referrer", () => {
@@ -175,5 +177,28 @@ describe("ApiDropOrgTable", () => {
       />,
     );
     expect(view).toContain("Final figures (account no longer connected)");
+  });
+
+  it("renders read-only tracking and hides Address pending when canEditShipments is false", () => {
+    const view = renderToString(
+      <ApiDropOrgTable
+        canEditShipments={false}
+        description="1 of 20 spots"
+        applicants={[
+          {
+            ...erased,
+            accountErased: false,
+            orgName: "Campus Club",
+            deliveryAddress: null,
+            shipments: [{ id: "s-1", trackingNumber: "1ZRO1", carrier: "ups", trackUrl: null }],
+          },
+        ]}
+      />,
+    );
+    expect(view).toContain("1 of 20 spots");
+    expect(view).toContain("1ZRO1");
+    expect(view).toContain("See tracking details.");
+    expect(view).not.toContain("Address pending");
+    expect(view).not.toContain("Manage shipments");
   });
 });

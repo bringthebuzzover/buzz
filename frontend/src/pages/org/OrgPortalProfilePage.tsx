@@ -24,6 +24,7 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { StatePanel } from "../../components/ui/StatePanel";
 import { fieldClass, fieldLabelClass } from "../../theme/controls";
 import { cn } from "../../theme/cn";
+import { useFeatureFlag } from "../../api/hooks/useFeatureFlags";
 import {
   useOrgProfile,
   useUpdateOrgProfile,
@@ -50,10 +51,14 @@ import TikTokConnectModal, {
   tiktokStageFromStatus,
   type TikTokModalStage,
 } from "../../components/org/TikTokConnectModal";
-import { isTikTokLinkedStatus } from "../../types/orgTikTok";
+import {
+  isTikTokLinkedStatus,
+  normalizeTikTokHandle,
+} from "../../types/orgTikTok";
 
 export default function OrgPortalProfilePage() {
   const { data, isLoading, error: loadError } = useOrgProfile();
+  const { enabled: tiktokEnabled } = useFeatureFlag("tiktok_identity");
   const handleOnlyProfile = useRef<typeof data>();
   const update = useUpdateOrgProfile((profile, payload) => {
     if (Object.keys(payload).length === 1 && "tiktokHandle" in payload) {
@@ -104,12 +109,12 @@ export default function OrgPortalProfilePage() {
   }, [data]);
 
   useEffect(() => {
-    if (!data || tiktokModal !== null) return;
+    if (!tiktokEnabled || !data || tiktokModal !== null) return;
     // Resume the connect modal after the OAuth redirect: a success marker shows
     // the result card, an error marker shows the failure inside the same modal.
     const stage = tiktokStageFromStatus(searchParams.get("tiktok"), Boolean(tiktokError));
     if (stage) setTiktokModal(stage);
-  }, [data, searchParams, tiktokError, tiktokModal]);
+  }, [tiktokEnabled, data, searchParams, tiktokError, tiktokModal]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -155,7 +160,7 @@ export default function OrgPortalProfilePage() {
     if (parsedUni !== data.university) payload.university = parsedUni;
 
     if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
-      const nextTiktok = tiktokHandle.trim() || null;
+      const nextTiktok = normalizeTikTokHandle(tiktokHandle);
       if (nextTiktok !== (data.tiktokHandle ?? null)) {
         payload.tiktokHandle = nextTiktok;
       }
@@ -232,11 +237,11 @@ export default function OrgPortalProfilePage() {
 
   const saveManualTiktokHandle = async (nextHandle: string | null) => {
     if (!data) return;
-    setTiktokHandle(nextHandle ?? "");
     if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
       if (nextHandle !== (data.tiktokHandle ?? null)) {
         await update.mutateAsync({ tiktokHandle: nextHandle });
       }
+      setTiktokHandle(nextHandle ?? "");
     }
   };
 
@@ -381,7 +386,7 @@ export default function OrgPortalProfilePage() {
         </form>
       </div>
 
-      {tiktokModal ? (
+      {tiktokEnabled && tiktokModal ? (
         <TikTokConnectModal
           initialStage={tiktokModal}
           hasConnection={isTikTokLinkedStatus(data.tiktokConnectionStatus)}
@@ -389,7 +394,7 @@ export default function OrgPortalProfilePage() {
           effectiveHandle={data.tiktokHandle}
           initialDraftHandle={tiktokHandle}
           onSaveDraftHandle={async (value) => {
-            await saveManualTiktokHandle(value.trim() || null);
+            await saveManualTiktokHandle(normalizeTikTokHandle(value));
           }}
           initialError={tiktokError}
           onClose={() => setTiktokModal(null)}

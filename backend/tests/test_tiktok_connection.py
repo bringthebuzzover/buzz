@@ -51,10 +51,109 @@ async def _bind_state(
 
 
 @pytest.mark.asyncio
-async def test_bind_start_requires_tiktok_config(app_client: AsyncClient, db_session) -> None:
+async def test_bind_start_requires_tiktok_config(
+    app_client: AsyncClient, db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     headers, _org, _user = await _active_org(db_session)
+    # Missing creds turns the feature flag off -> 404.
     resp = await app_client.post("/api/auth/tiktok/bind-start", headers=headers)
-    assert resp.status_code == 400
+    assert resp.status_code == 404
+
+    # All required settings present (flag on), but non-HTTPS redirect URI -> 400.
+    monkeypatch.setattr(settings, "TIKTOK_CLIENT_KEY", "test-key")
+    monkeypatch.setattr(settings, "TIKTOK_CLIENT_SECRET", "test-secret")
+    monkeypatch.setattr(settings, "TIKTOK_REDIRECT_URI", "http://insecure.test/callback")
+    resp_invalid = await app_client.post("/api/auth/tiktok/bind-start", headers=headers)
+    assert resp_invalid.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_flag_off_gates_bind_callback_refresh_and_status_but_allows_disconnect(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers, org, _user = await _active_org(db_session)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+
+    # Unlinked org reports disabled even when OAuth credentials are configured.
+    me = await app_client.get("/api/orgs/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["data"]["tiktokConnectionStatus"] == TiktokConnectionStatus.DISABLED.value
+
+    bind = await app_client.post("/api/auth/tiktok/bind-start", headers=headers)
+    assert bind.status_code == 404
+
+    cb = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": "unused"},
+    )
+    assert cb.status_code == 404
+
+    # Existing connection: refresh-profile is gated (404), disconnect stays open (200).
+    now = utcnow()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="tt_open_flag_off",
+            provider_username="campusclub",
+            access_token=encrypt_token("access-tok"),
+            refresh_token=encrypt_token("refresh-tok"),
+            access_token_expires_at=now + timedelta(hours=1),
+            refresh_token_expires_at=now + timedelta(days=30),
+        )
+    )
+    await db_session.flush()
+
+    refresh = await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    assert refresh.status_code == 404
+
+    disc = await app_client.post("/api/orgs/me/tiktok/disconnect", headers=headers)
+    assert disc.status_code == 200
+    assert disc.json()["data"]["revoked"] is True
+    assert fake_tiktok.revoke_calls == ["access-tok"]
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_handle", ["@", "  @@  ", "   "])
+async def test_patch_me_rejects_bare_at_or_blank_tiktok_handle(
+    app_client: AsyncClient, db_session, bad_handle: str
+) -> None:
+    headers, org, _user = await _active_org(db_session)
+    resp = await app_client.patch(
+        "/api/orgs/me",
+        headers=headers,
+        json={"tiktokHandle": bad_handle},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == errors.VALIDATION_ERROR
+    await db_session.refresh(org)
+    assert org.tiktok_handle == "manual_handle"
+
+
+@pytest.mark.asyncio
+async def test_patch_me_strips_leading_at_from_tiktok_handle_and_ignores_stored_bare_at(
+    app_client: AsyncClient, db_session
+) -> None:
+    headers, org, _user = await _active_org(db_session)
+    resp = await app_client.patch(
+        "/api/orgs/me",
+        headers=headers,
+        json={"tiktokHandle": "  @next_club  "},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["data"]["tiktokHandle"] == "next_club"
+    await db_session.refresh(org)
+    assert org.tiktok_handle == "next_club"
+
+    org.tiktok_handle = "@"
+    await db_session.flush()
+    me = await app_client.get("/api/orgs/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["data"]["tiktokHandle"] is None
 
 
 @pytest.mark.asyncio

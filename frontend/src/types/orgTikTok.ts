@@ -28,7 +28,14 @@ export function canTikTokConnect(status: TiktokConnectionStatus): boolean {
   return status === "unlinked";
 }
 
+export function normalizeTikTokHandle(
+  raw: string | null | undefined,
+): string | null {
+  const cleaned = (raw ?? "").trim().replace(/^@+/, "").trim();
+  return cleaned || null;
+}
+
 export function atTikTokHandle(raw: string | null | undefined): string {
-  const handle = (raw ?? "").replace(/^@/, "").trim();
+  const handle = normalizeTikTokHandle(raw);
   return handle ? `@${handle}` : "—";
 }

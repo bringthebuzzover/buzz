@@ -7,13 +7,14 @@ posts surface.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
 from app.deps.auth import CurrentOrg, get_current_user
 from app.deps.db import get_db
 from app.exceptions import BuzzAPIException
+from app.flags import Flag, is_enabled
 from app.models.organization import Organization
 from app.models.user import User
 from app.response import APIResponse, DataResponse, api_response
@@ -222,6 +223,8 @@ async def refresh_my_tiktok_profile(
 ) -> APIResponse:
     """Fetch the latest TikTok profile snapshot for the linked account."""
 
+    if not is_enabled(Flag.TIKTOK_IDENTITY):
+        raise HTTPException(status_code=404, detail="Not found.")
     profile = await tiktok_refresh_profile(db, user, tt)
     return api_response(data=profile)
 

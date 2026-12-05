@@ -221,7 +221,7 @@ class OrgProfileUpdate(CamelModel):
     @classmethod
     def _optional_non_blank(cls, value: str | None) -> str | None:
         if value is not None:
-            value = value.strip()
+            value = value.strip().lstrip("@").strip()
             if not value:
                 raise ValueError("must not be blank")
         return value
