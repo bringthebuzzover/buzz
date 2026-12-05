@@ -41,7 +41,15 @@ function callbackRoutes() {
           </>
         }
       />
-      <Route path="/org/profile" element={<p data-testid="profile-landing">Profile</p>} />
+      <Route
+        path="/org/profile"
+        element={
+          <>
+            <p data-testid="profile-landing">Profile</p>
+            <SearchProbe />
+          </>
+        }
+      />
     </Routes>
   );
 }
@@ -92,13 +100,17 @@ describe("TikTokCallbackPage", () => {
     expect(container.querySelector('[data-testid="profile-landing"]')).toBeTruthy();
   });
 
-  it("returns to profile without exchange when the user cancels in TikTok", async () => {
+  it("returns to the connect modal with a cancellation marker when the user cancels in TikTok", async () => {
     const { container } = renderCallback(
       "/auth/tiktok/callback?error=access_denied&state=xyz",
     );
     await flushPromises();
     expect(mockApiFetch).not.toHaveBeenCalled();
     expect(container.querySelector('[data-testid="profile-landing"]')).toBeTruthy();
+    // The marker is what reopens the connect modal on its cancellation notice.
+    expect(
+      container.querySelector('[data-testid="location-search"]')?.textContent,
+    ).toBe("?tiktokError=cancelled");
   });
 
   it("does not mint a session on success", async () => {

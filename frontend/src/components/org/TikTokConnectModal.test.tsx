@@ -149,9 +149,9 @@ describe("TikTokConnectModal", () => {
     );
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.querySelector("input")).toBeNull();
-    expect(dialog.textContent).not.toContain("Saved as your profile handle if you disconnect later.");
+    expect(dialog.textContent).not.toContain("Your handle will remain on your profile if you disconnect later.");
     expect(dialog.textContent).toContain("Reconnect your TikTok account to resume syncing videos.");
-    expect(dialog.textContent).toContain("You will be sent to TikTok to approve access, then returned here.");
+    expect(dialog.textContent).toContain("You'll be redirected to TikTok to authorize access, then returned to BUZZ.");
 
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();

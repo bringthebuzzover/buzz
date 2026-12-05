@@ -98,4 +98,74 @@ describe("Notice icons", () => {
     expect(status?.className).toContain("bg-[#4ade80]/15");
     expect(icon?.parentElement?.className).toContain("text-[#4ade80]");
   });
+
+  it("renders a danger notice as an alert with a heading and a dismiss control", () => {
+    const onDismiss = jest.fn();
+    const view = mount(
+      <Notice
+        tone="danger"
+        title="Connection cancelled"
+        onDismiss={onDismiss}
+        dismissLabel="Dismiss connection error"
+      >
+        You can try connecting your account again.
+      </Notice>,
+    );
+    const alert = view.container.querySelector('[role="alert"]');
+    expect(alert?.className).toContain("border-buzz-dangerLine");
+    expect(alert?.className).toContain("bg-buzz-dangerFaded");
+    const heading = view.container.querySelector("p.font-medium")!;
+    expect(heading.textContent).toBe("Connection cancelled");
+    expect(heading.className).toContain("text-buzz-danger");
+    view.container
+      .querySelector<HTMLButtonElement>('[aria-label="Dismiss connection error"]')!
+      .click();
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TextField prefix", () => {
+  it("draws a static prefix inside the field and keeps the input labelled", () => {
+    const view = mount(
+      <TextField
+        id="handle"
+        label="TikTok handle"
+        prefix="@"
+        defaultValue="club"
+        hint="Kept if you disconnect."
+      />,
+    );
+    const input = view.container.querySelector<HTMLInputElement>("#handle")!;
+    expect(input.value).toBe("club");
+    expect(input.className).toContain("bg-transparent");
+    // The prefix is decorative: the accessible name stays the label.
+    expect(input.getAttribute("aria-describedby")).toBe("handle-hint");
+    expect(view.container.textContent).toContain("@");
+  });
+});
+
+describe("Button busy state", () => {
+  it("draws a spinner alongside the busy label and keeps the accent on primary", () => {
+    const view = mount(
+      <Button loading loadingLabel="Opening TikTok…">
+        Continue to TikTok
+      </Button>,
+    );
+    const button = view.container.querySelector("button")!;
+    const spinner = button.querySelector("svg")!;
+    expect(button.textContent).toContain("Opening TikTok…");
+    expect(spinner.getAttribute("class")).toContain("animate-spin");
+    // Busy must read as working, not disabled: the spinner keeps the accent.
+    expect(spinner.getAttribute("class")).toContain("text-accent");
+  });
+
+  it("leaves a ghost button's spinner on the inherited colour", () => {
+    const view = mount(
+      <Button variant="ghost" loading loadingLabel="Saving…">
+        Save
+      </Button>,
+    );
+    const spinner = view.container.querySelector("button svg")!;
+    expect(spinner.getAttribute("class")).not.toContain("text-accent");
+  });
 });

@@ -14,6 +14,7 @@ import { TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
 import { userFacingApiError } from "../../api/userFacingError";
 import type { components } from "../../api/generated/schema";
+import { TIKTOK_CANCELLED } from "../../types/orgTikTok";
 
 type CallbackUi =
   | { kind: "exchanging" }
@@ -110,7 +111,13 @@ export default function TikTokCallbackPage() {
 
     if (captured.kind === "user_cancel") {
       handledRef.current = true;
-      navigate(PROFILE_PATH, { replace: true });
+      // Land back on the connect modal with the cancellation shown, rather than
+      // on a bare profile page: the user needs to see that nothing was linked
+      // and be able to retry from where they left off.
+      navigate(
+        `${PROFILE_PATH}?tiktokError=${encodeURIComponent(TIKTOK_CANCELLED)}`,
+        { replace: true },
+      );
       return;
     }
 

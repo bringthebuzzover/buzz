@@ -3,6 +3,8 @@ import {
   canTikTokConnect,
   isTikTokLinkedStatus,
   normalizeTiktokConnectionStatus,
+  TIKTOK_CANCELLED,
+  tiktokErrorCopy,
 } from "./orgTikTok";
 
 describe("orgTikTok helpers", () => {
@@ -23,5 +25,16 @@ describe("orgTikTok helpers", () => {
     expect(atTikTokHandle("club")).toBe("@club");
     expect(atTikTokHandle("@club")).toBe("@club");
     expect(atTikTokHandle(null)).toBe("—");
+  });
+
+  it("phrases a cancellation differently from a real failure", () => {
+    expect(tiktokErrorCopy(TIKTOK_CANCELLED)).toEqual({
+      title: "Connection cancelled",
+      body: "You can try connecting your account again.",
+    });
+    expect(tiktokErrorCopy("This TikTok link expired.")).toEqual({
+      title: "Couldn't connect TikTok",
+      body: "This TikTok link expired.",
+    });
   });
 });

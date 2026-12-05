@@ -42,6 +42,24 @@ describe("OrgTikTokConnectionSection", () => {
     mockAuthUser.impersonatedBy = null;
   });
 
+  it("keeps its slot but offers nothing when the feature flag is off", () => {
+    const onConnect = jest.fn();
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="connected"
+        effectiveHandle="berkeleyrowing"
+        onConnect={onConnect}
+        featureEnabled={false}
+      />,
+    );
+    // The card is still in the row, so nothing reflows when the flag flips.
+    expect(container.querySelector('[data-testid="org-tiktok-section"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="org-tiktok-unavailable"]')).toBeTruthy();
+    // No handle and no action: nothing is promised that cannot work.
+    expect(container.textContent).not.toContain("@berkeleyrowing");
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+  });
+
   it("offers connect when unlinked and does not render an input", () => {
     const onConnect = jest.fn();
     const { container } = renderWithProviders(

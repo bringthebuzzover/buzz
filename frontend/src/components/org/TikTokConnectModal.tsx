@@ -1,22 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { BadgeCheck, Link2 } from "lucide-react";
+import { ArrowRight, BadgeCheck, Check, CircleX, ExternalLink, Info } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useTikTokBindStart } from "../../api/hooks/useTikTokHooks";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/generated/schema";
-import { Button, ErrorBanner, TextField } from "../forms/controls";
+import { Button, ErrorBanner, Notice, TextField } from "../forms/controls";
+import { Chip } from "../ui/Chip";
 import { Modal, ModalActions } from "../ui/Modal";
 import { RemoteImage } from "../ui/RemoteImage";
 import { entityLinkClass } from "../ui/navItem";
 import { safeHttpUrl } from "../../utils/safeHttpUrl";
 import { tiktokProfileUrl } from "../../utils/tiktokProfileUrl";
 import { formatCompactCount } from "../admin/labels";
-import { atTikTokHandle } from "../../types/orgTikTok";
+import { atTikTokHandle, tiktokErrorCopy } from "../../types/orgTikTok";
 import { cn } from "../../theme/cn";
-import { TEXT } from "../../theme/tokens";
+import { SURFACE, TEXT } from "../../theme/tokens";
 
 type TiktokProfile = components["schemas"]["OrgTiktokProfileResponse"];
+
+/** One count under the handle: number first, quiet label under it. */
+function Stat({ label, value }: { label: string; value: string }) {
+  // `flex-col-reverse` keeps the definition list's dt-before-dd order while the
+  // number renders on top, as it reads in the design.
+  return (
+    <div className="flex flex-col-reverse">
+      <dt className="mt-0.5 text-xs text-quiet">{label}</dt>
+      <dd className={cn(TEXT.metric, "text-primary")}>{value}</dd>
+    </div>
+  );
+}
 
 const PROFILE_PATH = "/org/profile";
 
@@ -75,7 +88,12 @@ export default function TikTokConnectModal({
   // The stage is fixed for the life of the modal: after the OAuth redirect the
   // page remounts it on the result stage, so it never needs to change in place.
   const stage: TikTokModalStage = initialStage;
-  const [handle, setHandle] = useState(initialDraftHandle);
+  // The field draws its own `@` prefix, so the stored handle is shown bare.
+  // Handles saved before the prefix existed may still carry one, which would
+  // otherwise render as `@@club` and be saved that way on the next connect.
+  const [handle, setHandle] = useState(() =>
+    initialDraftHandle.trim().replace(/^@/, ""),
+  );
   const [error, setError] = useState<string | null>(initialError);
   const [submitting, setSubmitting] = useState(false);
   // Block queued submits before React renders the pending state.
@@ -138,7 +156,7 @@ export default function TikTokConnectModal({
     return (
       <Modal
         onClose={close}
-        title="TikTok connected"
+        title="TikTok connected."
         description="This account is now linked to your organization."
       >
         {viewingAs ? (
@@ -147,22 +165,41 @@ export default function TikTokConnectModal({
           </ErrorBanner>
         ) : null}
 
+        {/* The account card: identity row, bio, then the three counts. One inset
+            glass surface so the snapshot reads as a linked account, not as a
+            second dialog. */}
         <div
-          className="flex flex-col gap-5"
+          className={cn(SURFACE.inset, "flex flex-col")}
           data-testid="tiktok-connect-success"
         >
-          <div className="flex items-start gap-4">
+          <div className="flex items-center gap-4 p-4 max-[359px]:gap-3">
             <div className="shrink-0" data-testid="tiktok-success-avatar">
               <RemoteImage
                 src={safeHttpUrl(tiktokProfile?.avatarUrl)}
-                label={linkedHandle}
+                label={tiktokProfile?.displayName || linkedHandle}
                 alt=""
-                className="h-14 w-14 rounded-full object-cover"
+                className="h-14 w-14 rounded-full border border-line object-cover max-[359px]:h-12 max-[359px]:w-12"
               />
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs text-quiet">Handle</p>
-              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-primary">
+            {/* Centred against the avatar, with the two lines opened up so the
+                pair fills its height instead of sitting as a tight block at
+                the top. */}
+            <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
+              <p className="flex flex-wrap items-center gap-1.5 text-base leading-tight text-primary max-[359px]:gap-1 max-[359px]:text-sm">
+                {tiktokProfile?.displayName ? (
+                  <span className="font-semibold">
+                    {tiktokProfile.displayName}
+                  </span>
+                ) : null}
+                {tiktokProfile?.isVerified ? (
+                  <BadgeCheck
+                    size={16}
+                    className="shrink-0 text-accent"
+                    aria-label="Verified on TikTok"
+                  />
+                ) : null}
+              </p>
+              <p className="flex flex-wrap items-center gap-1.5 text-sm leading-tight text-quiet">
                 {profileUrl ? (
                   <a
                     href={profileUrl}
@@ -176,60 +213,81 @@ export default function TikTokConnectModal({
                 ) : (
                   <span data-testid="tiktok-success-handle">{linkedHandle}</span>
                 )}
-                {tiktokProfile?.isVerified ? (
-                  <BadgeCheck
-                    size={16}
-                    className="shrink-0 text-accent"
-                    aria-label="Verified on TikTok"
-                  />
-                ) : null}
               </p>
-              {tiktokProfile?.displayName ? (
-                <p className="mt-2 text-sm text-primary">
-                  {tiktokProfile.displayName}
-                </p>
-              ) : null}
             </div>
+            {/* Hidden on phones: at 390px it crowded the name and forced the
+                handle to wrap. The row already reads as linked, and the footer
+                states "Account linked successfully". */}
+            <Chip tone="pending" dot className="hidden shrink-0 sm:inline-flex">
+              Connected
+            </Chip>
           </div>
 
           {tiktokProfile?.bioDescription ? (
-            <div>
-              <p className="text-xs text-quiet">Bio</p>
-              <p className="mt-1 text-sm text-primary">
-                {tiktokProfile.bioDescription}
-              </p>
-            </div>
+            <>
+              <div className="border-t border-line" />
+              <div className="px-4 py-4">
+                <p className="text-xs text-quiet">Bio</p>
+                <p className="mt-1 text-sm leading-relaxed text-primary">
+                  {tiktokProfile.bioDescription}
+                </p>
+              </div>
+            </>
           ) : null}
 
-          <div
-            className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-primary"
+          <div className="border-t border-line" />
+          <dl
+            className="grid grid-cols-3 gap-4 px-4 py-4"
             data-testid="tiktok-success-stats"
           >
-            <span>
-              <span className="text-quiet">Followers </span>
-              {formatCompactCount(tiktokProfile?.followerCount)}
-            </span>
-            <span>
-              <span className="text-quiet">Likes </span>
-              {formatCompactCount(tiktokProfile?.likesCount)}
-            </span>
-            <span>
-              <span className="text-quiet">Videos </span>
-              {formatCompactCount(tiktokProfile?.videoCount)}
-            </span>
-          </div>
+            <Stat
+              label="Followers"
+              value={formatCompactCount(tiktokProfile?.followerCount)}
+            />
+            <Stat
+              label="Likes"
+              value={formatCompactCount(tiktokProfile?.likesCount)}
+            />
+            <Stat
+              label="Videos"
+              value={formatCompactCount(tiktokProfile?.videoCount)}
+            />
+          </dl>
         </div>
 
-        <ModalActions>
-          <Button type="button" onClick={close} data-testid="tiktok-success-done">
+        {/* Footer: the quiet confirmation on the left, the only action on the
+            right, so Done never competes with a second pill. `ml-auto` keeps
+            Done on the right edge after the row wraps at 320px. On phones the
+            line is dropped: the title and the card already say the account is
+            linked, and it left Done alone in a cramped row. */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="hidden items-center gap-2 text-xs text-quiet sm:flex">
+            <Check
+              size={14}
+              className="shrink-0 text-accent"
+              aria-hidden
+            />
+            Account linked successfully
+          </p>
+          <Button
+            type="button"
+            onClick={close}
+            className="ml-auto"
+            data-testid="tiktok-success-done"
+          >
             Done
+            <ArrowRight size={16} aria-hidden />
           </Button>
-        </ModalActions>
+        </div>
       </Modal>
     );
   }
 
   const canContinue = !viewingAs && !submitting && !bindStart.isPending;
+
+  // A failed or cancelled round trip is recoverable: say what happened, keep
+  // the handle on screen, and let the user clear the note without resubmitting.
+  const errorCopy = error ? tiktokErrorCopy(error) : null;
 
   return (
     <Modal
@@ -239,7 +297,7 @@ export default function TikTokConnectModal({
       description={
         hasConnection
           ? "Reconnect your TikTok account to resume syncing videos."
-          : "Add your organization's TikTok handle, then continue to TikTok to authorize BUZZ."
+          : "Link your organization's TikTok account to BUZZ."
       }
     >
       {viewingAs ? (
@@ -248,9 +306,17 @@ export default function TikTokConnectModal({
         </ErrorBanner>
       ) : null}
 
-      {error ? (
+      {error && errorCopy ? (
         <div data-testid="tiktok-connect-error">
-          <ErrorBanner>{error}</ErrorBanner>
+          <Notice
+            tone="danger"
+            title={errorCopy.title}
+            icon={<CircleX size={18} aria-hidden />}
+            onDismiss={() => setError(null)}
+            dismissLabel="Dismiss connection error"
+          >
+            {errorCopy.body}
+          </Notice>
         </div>
       ) : null}
 
@@ -266,22 +332,25 @@ export default function TikTokConnectModal({
           <TextField
             id="tiktok-connect-handle"
             label="TikTok handle"
-            placeholder="@yourorg"
+            prefix="@"
+            placeholder="yourorg"
             value={handle}
             onChange={(e) => setHandle(e.target.value)}
             data-testid="tiktok-connect-handle"
-            hint="Saved as your profile handle if you disconnect later."
+            hint="Your handle will remain on your profile if you disconnect later."
             autoComplete="off"
           />
         ) : null}
 
-        <p className={cn(TEXT.body, "text-quiet")}>
-          You will be sent to TikTok to approve access, then returned here.
-        </p>
+        <Notice icon={<Info size={16} aria-hidden />}>
+          You&apos;ll be redirected to TikTok to authorize access, then returned
+          to BUZZ.
+        </Notice>
 
         <ModalActions
           onCancel={close}
           cancelTestId="tiktok-connect-cancel"
+          stackOnMobile
         >
           <Button
             type="submit"
@@ -290,8 +359,8 @@ export default function TikTokConnectModal({
             loadingLabel="Opening TikTok…"
             data-testid="tiktok-connect-continue"
           >
-            <Link2 size={16} aria-hidden />
             Continue to TikTok
+            <ExternalLink size={16} aria-hidden />
           </Button>
         </ModalActions>
       </form>

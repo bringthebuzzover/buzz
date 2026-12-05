@@ -65,6 +65,7 @@ export default function OrgTikTokConnectionSection({
   effectiveHandle,
   onConnect,
   onSaveManualHandle,
+  featureEnabled = true,
 }: {
   status: TiktokConnectionStatus;
   effectiveHandle: string | null;
@@ -74,6 +75,13 @@ export default function OrgTikTokConnectionSection({
   onSaveManualHandle?: (value: string | null) => Promise<void>;
   /** Accepted for call-site symmetry with the other identity cards. */
   tiktokProfile?: TiktokProfile | null | undefined;
+  /**
+   * TikTok feature flag. False means the card still holds its slot in the row
+   * but offers nothing: no handle, no actions. A hidden card would reflow the
+   * other two and make the row jump whenever the flag changes, so "not
+   * available" is a designed state, not an absent card.
+   */
+  featureEnabled?: boolean;
 }) {
   const { user } = useAuth();
   const viewingAs = Boolean(user?.impersonatedBy);
@@ -153,7 +161,16 @@ export default function OrgTikTokConnectionSection({
     >
       <h2 className={TEXT.h3}>TikTok identity</h2>
 
-      {linked ? (
+      {!featureEnabled ? (
+        // Flag off: the card keeps its column but promises nothing, so nobody
+        // sees a handle or an action that cannot work.
+        <div data-testid="org-tiktok-unavailable">
+          <p className="text-sm text-quiet">
+            TikTok isn&apos;t available yet. BUZZ will turn this on for your
+            organization when it&apos;s ready.
+          </p>
+        </div>
+      ) : linked ? (
         <div>
           <p className="text-xs text-quiet">Handle</p>
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-primary">
@@ -270,7 +287,7 @@ export default function OrgTikTokConnectionSection({
 
       {actionError ? <ErrorBanner>{actionError}</ErrorBanner> : null}
 
-      {showConnect || showReconnect || showDisconnect || showManualEdit ? (
+      {featureEnabled && (showConnect || showReconnect || showDisconnect || showManualEdit) ? (
         <div className="mt-auto flex flex-col items-start gap-2">
           {showConnect ? (
             <button

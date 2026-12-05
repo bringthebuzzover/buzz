@@ -7,6 +7,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
+import { Loader2, X } from "lucide-react";
 import { Link, type LinkProps } from "react-router-dom";
 import {
   fieldClass,
@@ -120,6 +121,8 @@ export function TextField({
   hint,
   error,
   size = "default",
+  /** Static leading text drawn inside the box, e.g. the `@` of a handle. */
+  prefix,
   className,
   "aria-describedby": ariaDescribedBy,
   ...props
@@ -129,6 +132,7 @@ export function TextField({
   hint?: ReactNode;
   error?: string;
   size?: ControlSize;
+  prefix?: ReactNode;
 }) {
   const { fieldId, hintId, errorId, describedBy } = useDescribedField(
     id,
@@ -143,13 +147,36 @@ export function TextField({
           {label}
         </FieldLabel>
       )}
-      <input
-        className={cn(fieldClass[size], error && fieldErrorClass, className)}
-        {...props}
-        id={fieldId}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-      />
+      {prefix ? (
+        // The box is the wrapper so the prefix sits on the field's own fill and
+        // shares its focus edge; the input itself goes transparent and borderless.
+        <div
+          className={cn(
+            fieldClass[size],
+            "flex items-center gap-1",
+            error && fieldErrorClass,
+          )}
+        >
+          <span className="shrink-0 text-sm text-quiet" aria-hidden>
+            {prefix}
+          </span>
+          <input
+            className="min-w-0 flex-1 bg-transparent text-sm text-primary outline-none placeholder:text-quiet"
+            {...props}
+            id={fieldId}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
+          />
+        </div>
+      ) : (
+        <input
+          className={cn(fieldClass[size], error && fieldErrorClass, className)}
+          {...props}
+          id={fieldId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+        />
+      )}
       {error ? <FieldError id={errorId ?? `${fieldId}-error`} message={error} /> : null}
       {hint && !error ? (
         <p id={hintId} className={fieldHintClass}>
@@ -409,7 +436,24 @@ export function Button({
       disabled={disabled || busy}
       aria-busy={busy || undefined}
     >
-      {busy && loadingLabel != null ? loadingLabel : children}
+      {busy && loadingLabel != null ? (
+        <>
+          {/* A spinner plus the label: the swap alone reads as a different
+              button, not as the same one working. On the yellow pill the
+              spinner keeps the accent so busy reads as active, not disabled. */}
+          <Loader2
+            size={16}
+            className={cn(
+              "shrink-0 animate-spin motion-reduce:animate-none",
+              (variant ?? "primary") === "primary" && "text-accent",
+            )}
+            aria-hidden
+          />
+          {loadingLabel}
+        </>
+      ) : (
+        children
+      )}
     </button>
   );
 }
@@ -493,37 +537,52 @@ export function ErrorBanner({ children }: { children: ReactNode }) {
 
 /**
  * Pen Notice. Accent is the yellow wash used for a real success. Neutral is
- * the info note: paper-08 fill, paper-09 line, paper text.
+ * the info note: paper-08 fill, paper-09 line, paper text. Danger is the
+ * failure note: it also takes a bold heading and an optional dismiss control,
+ * which is what a recoverable error needs (a bare sentence cannot say what
+ * broke and how to retry in one line).
  */
 export function Notice({
   tone = "neutral",
+  title,
+  onDismiss,
+  dismissLabel = "Dismiss",
   children,
   icon,
 }: {
-  tone?: "neutral" | "accent" | "success";
-  children: ReactNode;
+  tone?: "neutral" | "accent" | "success" | "danger";
+  /** Bold first line. Only danger notices use it today. */
+  title?: ReactNode;
+  /** Renders a dismiss control. Omit for a notice the user cannot clear. */
+  onDismiss?: () => void;
+  dismissLabel?: string;
+  children?: ReactNode;
   icon?: ReactNode;
 }) {
-  if (!children) return null;
+  if (!children && !title) return null;
   const accent = tone === "accent";
   const success = tone === "success";
+  const danger = tone === "danger";
   return (
     <div
       className={cn(
         "flex items-start gap-3 rounded-buzzField border px-4 py-4 text-sm text-primary",
         success
           ? "border-[#4ade80]/30 bg-[#4ade80]/15"
-          : accent
-            ? "border-buzz-yellowLine bg-accent-wash"
-            : "border-line bg-buzz-paper08",
+          : danger
+            ? "border-buzz-dangerLine bg-buzz-dangerFaded"
+            : accent
+              ? "border-buzz-yellowLine bg-accent-wash"
+              : "border-line bg-buzz-paper08",
       )}
-      role="status"
+      role={danger ? "alert" : "status"}
     >
       {icon ? (
         <span
           className={cn(
             "flex h-[1.25rem] shrink-0 items-center",
             success && "text-[#4ade80]",
+            danger && "text-buzz-danger",
           )}
         >
           {icon}
@@ -534,14 +593,38 @@ export function Notice({
             "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
             success
               ? "bg-[#4ade80]"
-              : accent
-                ? "bg-accent"
-                : "bg-quiet",
+              : danger
+                ? "bg-buzz-danger"
+                : accent
+                  ? "bg-accent"
+                  : "bg-quiet",
           )}
           aria-hidden
         />
       )}
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-0 flex-1">
+        {title ? (
+          <p className={cn("font-medium", danger && "text-buzz-danger")}>
+            {title}
+          </p>
+        ) : null}
+        {children ? (
+          <p className={cn(title ? "mt-1" : false, "text-primary")}>{children}</p>
+        ) : null}
+      </div>
+      {onDismiss ? (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label={dismissLabel}
+          className={cn(
+            "-m-1 shrink-0 rounded-full p-1 text-quiet transition hover:bg-buzz-paper08 hover:text-primary",
+            focusRingClass,
+          )}
+        >
+          <X size={16} aria-hidden />
+        </button>
+      ) : null}
     </div>
   );
 }
