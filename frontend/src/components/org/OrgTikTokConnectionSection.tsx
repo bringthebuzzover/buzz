@@ -148,7 +148,7 @@ export default function OrgTikTokConnectionSection({
     <Card
       kind="panel"
       pad="card"
-      className="flex min-h-[13.25rem] flex-col gap-4"
+      className="flex flex-col gap-4"
       data-testid="org-tiktok-section"
     >
       <h2 className={TEXT.h3}>TikTok identity</h2>
