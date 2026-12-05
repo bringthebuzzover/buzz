@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import errors
 from app.deps.auth import CurrentOrg, get_current_user
 from app.deps.db import get_db
+from app.deps.flags import require_tiktok_identity
 from app.exceptions import BuzzAPIException
 from app.models.organization import Organization
 from app.models.user import User
@@ -55,7 +56,6 @@ from app.services.orgs import (
 from app.services.posts import list_org_posts
 from app.services.shipping_change_requests import get_my_state as get_shipping_request_state
 from app.services.shipping_change_requests import submit_request as submit_shipping_request
-from app.deps.flags import require_tiktok_identity
 from app.services.tiktok import TikTokClient, get_tiktok_client
 from app.services.tiktok_connection import tiktok_disconnect, tiktok_refresh_profile
 from app.services.tiktok_link import get_connection_for_org

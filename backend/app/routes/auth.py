@@ -19,6 +19,7 @@ from app import errors
 from app.config import settings
 from app.deps.auth import CurrentBrand, get_current_user
 from app.deps.db import get_db
+from app.deps.flags import require_tiktok_identity
 from app.exceptions import BuzzAPIException
 from app.models.enums import OrgUserStatus, PortalRole
 from app.models.user import User
@@ -87,7 +88,6 @@ from app.services.onboarding import (
 )
 from app.services.org_connect import org_may_connect_instagram
 from app.services.password_reset import request_password_reset, reset_password
-from app.deps.flags import require_tiktok_identity
 from app.services.tiktok import TikTokClient, get_tiktok_client
 from app.services.tiktok_connection import tiktok_bind_start, tiktok_callback
 
