@@ -2071,7 +2071,11 @@ export interface paths {
          * Get Public Config
          * @description Public, unauthenticated feature flags the SPA needs before login.
          *
-         *     Lets the brand-apply page hide itself when self-registration is disabled.
+         *     Lets the brand-apply page hide itself when self-registration is disabled,
+         *     and carries the flag values that keep the SPA and API in step. The SPA
+         *     renders what this reports rather than deciding on its own, so a
+         *     half-finished deploy (new frontend, old API) cannot show a feature the
+         *     API will refuse.
          */
         get: operations["get_public_config_api_config_get"];
         put?: never;
@@ -5988,6 +5992,10 @@ export interface components {
         PublicConfigResponse: {
             /** Brandselfregistrationenabled */
             brandSelfRegistrationEnabled: boolean;
+            /** Features */
+            features?: {
+                [key: string]: boolean;
+            };
         };
         /**
          * PublicDropCatalogItem
