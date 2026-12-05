@@ -55,6 +55,7 @@ from app.services.orgs import (
 from app.services.posts import list_org_posts
 from app.services.shipping_change_requests import get_my_state as get_shipping_request_state
 from app.services.shipping_change_requests import submit_request as submit_shipping_request
+from app.deps.flags import require_tiktok_identity
 from app.services.tiktok import TikTokClient, get_tiktok_client
 from app.services.tiktok_connection import tiktok_disconnect, tiktok_refresh_profile
 from app.services.tiktok_link import get_connection_for_org
@@ -204,6 +205,7 @@ async def disconnect_my_tiktok(
     user: CurrentOrg,
     db: AsyncSession = Depends(get_db),
     tt: TikTokClient = Depends(get_tiktok_client),
+    _flag: None = require_tiktok_identity,
 ) -> APIResponse:
     """Revoke TikTok when possible; always clear the local connection row."""
 
@@ -219,6 +221,7 @@ async def refresh_my_tiktok_profile(
     user: CurrentOrg,
     db: AsyncSession = Depends(get_db),
     tt: TikTokClient = Depends(get_tiktok_client),
+    _flag: None = require_tiktok_identity,
 ) -> APIResponse:
     """Fetch the latest TikTok profile snapshot for the linked account."""
 

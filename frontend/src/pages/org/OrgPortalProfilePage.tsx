@@ -24,11 +24,8 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { StatePanel } from "../../components/ui/StatePanel";
 import { fieldClass, fieldLabelClass } from "../../theme/controls";
 import { cn } from "../../theme/cn";
-import {
-  useOrgProfile,
-  useUpdateOrgProfile,
-  type OrgProfileUpdate,
-} from "../../api/hooks/useOrgHooks";
+import { useOrgProfile, useUpdateOrgProfile, type OrgProfileUpdate } from "../../api/hooks/useOrgHooks";
+import { useFeatureFlag } from "../../api/hooks/useFeatureFlags";
 import EduEmailRotatePanel from "../../components/org/EduEmailRotatePanel";
 import IgChangeRequestPanel from "../../components/org/IgChangeRequestPanel";
 import IgPreviousAccountBanner from "../../components/org/IgPreviousAccountBanner";
@@ -54,6 +51,9 @@ import { isTikTokLinkedStatus } from "../../types/orgTikTok";
 
 export default function OrgPortalProfilePage() {
   const { data, isLoading, error: loadError } = useOrgProfile();
+  // Server is the authority: the card renders what /api/config reports, so a
+  // half-finished deploy cannot show TikTok while the API refuses it.
+  const { enabled: tiktokEnabled } = useFeatureFlag("tiktok_identity");
   const handleOnlyProfile = useRef<typeof data>();
   const update = useUpdateOrgProfile((profile, payload) => {
     if (Object.keys(payload).length === 1 && "tiktokHandle" in payload) {
@@ -105,11 +105,15 @@ export default function OrgPortalProfilePage() {
 
   useEffect(() => {
     if (!data || tiktokModal !== null) return;
+    // With the flag off the feature does not exist, so a stale ?tiktok=…
+
+    // URL must not open a modal that could only fail.
+    if (!tiktokEnabled) return;
     // Resume the connect modal after the OAuth redirect: a success marker shows
     // the result card, an error marker shows the failure inside the same modal.
     const stage = tiktokStageFromStatus(searchParams.get("tiktok"), Boolean(tiktokError));
     if (stage) setTiktokModal(stage);
-  }, [data, searchParams, tiktokError, tiktokModal]);
+  }, [data, searchParams, tiktokError, tiktokModal, tiktokEnabled]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -276,6 +280,7 @@ export default function OrgPortalProfilePage() {
               effectiveHandle={data.tiktokHandle}
               onConnect={() => setTiktokModal("handle")}
               onSaveManualHandle={saveManualTiktokHandle}
+              featureEnabled={tiktokEnabled}
             />
           </div>
         </div>
@@ -387,7 +392,7 @@ export default function OrgPortalProfilePage() {
         </form>
       </div>
 
-      {tiktokModal ? (
+      {tiktokModal && tiktokEnabled ? (
         <TikTokConnectModal
           initialStage={tiktokModal}
           hasConnection={isTikTokLinkedStatus(data.tiktokConnectionStatus)}

@@ -84,6 +84,12 @@ jest.mock("../../components/org/OrgShippingAddressPanel", () => ({
   default: () => null,
 }));
 
+const mockFeatureFlag: { enabled: boolean } = { enabled: true };
+
+jest.mock("../../api/hooks/useFeatureFlags", () => ({
+  useFeatureFlag: () => ({ enabled: mockFeatureFlag.enabled, isLoading: false }),
+}));
+
 jest.mock("../../api/hooks/useTikTokHooks", () => ({
   useTikTokBindStart: () => mockBindStart,
   useTikTokDisconnect: () => ({ mutateAsync: jest.fn(), isPending: false }),
@@ -134,6 +140,7 @@ describe("OrgPortalProfilePage TikTok", () => {
     mockProfile.tiktokHandle = "club";
     mockProfile.tiktokProfile = null;
     delete mockAuthUser.impersonatedBy;
+    mockFeatureFlag.enabled = true;
   });
 
   it("shows the identity card without an inline handle input", () => {
@@ -145,6 +152,34 @@ describe("OrgPortalProfilePage TikTok", () => {
     // The handle is collected in the connect modal, not on the page.
     expect(container.querySelector('[data-testid="org-tiktok-draft-handle"]')).toBeNull();
     expect(container.querySelector("#org-profile-form")).toBeTruthy();
+  });
+
+  it("keeps the TikTok card's slot but offers nothing when the flag is off", () => {
+    mockFeatureFlag.enabled = false;
+    const { container } = renderWithProviders(<OrgPortalProfilePage />, {
+      route: "/org/profile",
+      path: "/org/profile",
+    });
+    // The column stays so the row does not reflow when the flag flips,
+    // but there is no handle and no action that could only fail.
+    expect(container.querySelector('[data-testid="org-tiktok-section"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="org-tiktok-unavailable"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="org-tiktok-connect"]')).toBeNull();
+    expect(container.querySelector('[data-testid="org-tiktok-edit-handle"]')).toBeNull();
+    expect(container.querySelector('[data-testid="org-tiktok-manual-handle"]')).toBeNull();
+  });
+
+  it("does not auto-open the connect modal from a stale URL when the flag is off", async () => {
+    mockFeatureFlag.enabled = false;
+    renderWithProviders(<OrgPortalProfilePage />, {
+      route: "/org/profile?tiktok=connected",
+      path: "/org/profile",
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // A bookmark or back-button URL must not open a modal the API would refuse.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("opens the connect modal from the card", async () => {

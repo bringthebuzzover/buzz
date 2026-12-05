@@ -278,17 +278,15 @@ export function useBrandApply() {
   });
 }
 
-/** Public feature flags (whether brand self-registration is enabled). */
-export function usePublicConfig() {
-  return useQuery({
-    queryKey: ["public-config"],
-    queryFn: async () => {
-      const { data } = await apiFetch<PublicConfigResponse>("/api/config");
-      return data;
-    },
-    staleTime: 5 * 60_000,
-  });
-}
+/**
+ * Public feature flags (whether brand self-registration is enabled).
+ *
+ * One query for `/api/config` lives in `useFeatureFlags.ts`, so the SPA does not
+ * fetch and cache the same payload twice under the same key.
+ */
+export { usePublicConfig } from "./useFeatureFlags";
+// Re-exported so existing imports of the type keep working.
+export type { PublicConfigResponse as PublicConfigPayload } from "./useFeatureFlags";
 
 export function useBrandLogin() {
   return useMutation({

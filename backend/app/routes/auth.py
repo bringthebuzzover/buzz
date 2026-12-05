@@ -87,6 +87,7 @@ from app.services.onboarding import (
 )
 from app.services.org_connect import org_may_connect_instagram
 from app.services.password_reset import request_password_reset, reset_password
+from app.deps.flags import require_tiktok_identity
 from app.services.tiktok import TikTokClient, get_tiktok_client
 from app.services.tiktok_connection import tiktok_bind_start, tiktok_callback
 
@@ -208,7 +209,11 @@ async def instagram_bind_start(
     )
 
 
-@router.post("/tiktok/bind-start", response_model=DataResponse[TiktokBindStartResponse])
+@router.post(
+    "/tiktok/bind-start",
+    response_model=DataResponse[TiktokBindStartResponse],
+    dependencies=[require_tiktok_identity],
+)
 async def tiktok_bind_start_route(
     response: Response,
     user: User = Depends(get_current_user),
@@ -226,7 +231,10 @@ async def tiktok_bind_start_route(
 @router.post(
     "/tiktok/callback",
     response_model=DataResponse[OkResponse],
-    dependencies=[Depends(rate_limited("tiktok_callback", limit=20, window=60))],
+    dependencies=[
+        require_tiktok_identity,
+        Depends(rate_limited("tiktok_callback", limit=20, window=60)),
+    ],
 )
 async def tiktok_callback_route(
     payload: TiktokCallbackRequest,
