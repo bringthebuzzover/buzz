@@ -1,7 +1,9 @@
 import {
   carrierLabel,
+  knownDestination,
   mergeShipment,
   omitShipment,
+  shipmentDestination,
 } from "./shipments";
 
 describe("shipments", () => {
@@ -9,6 +11,17 @@ describe("shipments", () => {
     expect(carrierLabel("ups")).toBe("UPS");
     expect(carrierLabel("fedex")).toBe("FedEx");
     expect(carrierLabel("unknown")).toBe("Unknown");
+  });
+
+  it("omits an unknown destination and keeps a known one", () => {
+    const bare = { id: "1", trackingNumber: "1Z", carrier: "ups", trackUrl: null };
+    const addressed = {
+      ...bare,
+      shippingAddressSnapshot: { formatted: "2301 Bancroft Way, Berkeley, CA 94720" },
+    };
+    expect(knownDestination(bare)).toBeNull();
+    expect(shipmentDestination(bare)).toBe("Destination unknown");
+    expect(knownDestination(addressed)).toBe("2301 Bancroft Way, Berkeley, CA 94720");
   });
 
   it("merges by id and omits by id", () => {

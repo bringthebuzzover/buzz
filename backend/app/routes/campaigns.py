@@ -85,7 +85,7 @@ async def set_campaign_delivered(
     user: CurrentOrg,
     db: AsyncSession = Depends(get_db),
 ) -> APIResponse:
-    """Org says "I got it": it has the product (a fact, never a gate)."""
+    """Org says "I received the package": it has the product (a fact, never a gate)."""
 
     await set_my_campaign_delivered(db, user, application_id, payload.delivered)
     return api_response(data=OkResponse())

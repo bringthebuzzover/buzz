@@ -35,6 +35,8 @@ export type BrandAggregateMetrics = {
 export type EngagementTimeSeriesPoint = {
   /** Timestamp at which engagement was sampled. */
   timestamp: number;
-  /** Total engagement (likes + comments) at this point. */
+  /** Cumulative engagement (likes + comments) up to this point. */
   engagement: number;
+  /** Cumulative Instagram insights reach up to this point. */
+  reach: number;
 };

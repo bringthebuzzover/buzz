@@ -352,7 +352,26 @@ class BrandAggregateResponse(CamelModel):
 
 
 class EngagementSeriesPoint(CamelModel):
-    """One bucket in the engagement time series (§8.1)."""
+    """One bucket in the engagement/reach time series (§8.1).
+
+    Both values are cumulative totals up to the bucket's end, so the last point
+    equals the aggregate's ``total_engagement`` / ``total_reach``.
+    """
 
     timestamp: int
     engagement: int
+    reach: int
+
+
+class BrandTopRegion(CamelModel):
+    """Share of a brand's reported activity from one BEA region (§8.1).
+
+    ``region`` is ``None`` for participants whose state is unknown (erased orgs
+    and rows from before ship-to was collected); the client labels that bucket
+    rather than hiding the activity.
+    """
+
+    region: str | None
+    reach: int
+    engagement: int
+    post_count: int

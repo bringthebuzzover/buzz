@@ -162,6 +162,8 @@ test("org campaign detail shows per-org tracking links", async ({ page }) => {
   await page.getByRole("heading", { name: "Game Day Hoodies" }).click();
   await expect(page).toHaveURL(/\/org\/campaigns\//);
   const links = page.locator('[data-testid^="track-link-"]');
+  await expect(links).toHaveCount(0);
+  await page.getByTestId("org-tracking-open").click();
   await expect(links.first()).toBeVisible();
   await expect(links.first()).toHaveAttribute("href", /ups\.com|fedex\.com/);
 });
