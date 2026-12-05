@@ -160,4 +160,69 @@ describe("TikTokConnectModal", () => {
     expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
     expect(window.location.href).toBe("https://www.tiktok.com/authorize");
   });
+
+  it("hides the count row when the profile has no counts yet", () => {
+    renderWithProviders(
+      <TikTokConnectModal
+        initialStage="success"
+        hasConnection
+        tiktokProfile={{
+          handle: "test_org",
+          displayName: "Test Org",
+          avatarUrl: null,
+          bioDescription: null,
+          followerCount: null,
+          followingCount: null,
+          likesCount: null,
+          videoCount: null,
+          isVerified: false,
+          profileUrl: null,
+          syncedAt: null,
+        }}
+        effectiveHandle="test_org"
+        initialDraftHandle="test_org"
+        onSaveDraftHandle={jest.fn()}
+        initialError={null}
+        onClose={jest.fn()}
+      />,
+    );
+    const dialog = document.querySelector('[role="dialog"]')!;
+    // Three em dashes read as broken data, not as "not synced yet".
+    expect(dialog.querySelector('[data-testid="tiktok-success-stats"]')).toBeNull();
+    expect(dialog.textContent).not.toContain("—");
+    // The account row itself still renders, so the card is not empty.
+    expect(dialog.textContent).toContain("@test_org");
+    expect(dialog.querySelector('[data-testid="tiktok-success-avatar"]')).toBeTruthy();
+  });
+
+  it("shows the count row as soon as one count is known", () => {
+    renderWithProviders(
+      <TikTokConnectModal
+        initialStage="success"
+        hasConnection
+        tiktokProfile={{
+          handle: "test_org",
+          displayName: "Test Org",
+          avatarUrl: null,
+          bioDescription: null,
+          followerCount: 12400,
+          followingCount: null,
+          likesCount: null,
+          videoCount: null,
+          isVerified: false,
+          profileUrl: null,
+          syncedAt: null,
+        }}
+        effectiveHandle="test_org"
+        initialDraftHandle="test_org"
+        onSaveDraftHandle={jest.fn()}
+        initialError={null}
+        onClose={jest.fn()}
+      />,
+    );
+    const stats = document.querySelector('[data-testid="tiktok-success-stats"]');
+    expect(stats).toBeTruthy();
+    expect(stats!.textContent).toContain("12.4K");
+    expect(stats!.textContent).toContain("Followers");
+  });
 });

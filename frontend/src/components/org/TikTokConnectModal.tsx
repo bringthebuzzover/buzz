@@ -119,6 +119,15 @@ export default function TikTokConnectModal({
   const linkedHandle = atTikTokHandle(effectiveHandle);
   const profileUrl = tiktokProfileUrl(effectiveHandle);
 
+  // TikTok's profile payload fills these lazily: a freshly connected or seeded
+  // org comes back with all three null, and three em dashes read as broken data
+  // rather than as "not synced yet". One known count is enough to show the row.
+  const followerCount = tiktokProfile?.followerCount;
+  const likesCount = tiktokProfile?.likesCount;
+  const videoCount = tiktokProfile?.videoCount;
+  const hasCounts =
+    followerCount != null || likesCount != null || videoCount != null;
+
   const onContinue = async () => {
     if (submittingRef.current || cancelledRef.current) return;
     submittingRef.current = true;
@@ -235,24 +244,19 @@ export default function TikTokConnectModal({
             </>
           ) : null}
 
-          <div className="border-t border-line" />
-          <dl
-            className="grid grid-cols-3 gap-4 px-4 py-4"
-            data-testid="tiktok-success-stats"
-          >
-            <Stat
-              label="Followers"
-              value={formatCompactCount(tiktokProfile?.followerCount)}
-            />
-            <Stat
-              label="Likes"
-              value={formatCompactCount(tiktokProfile?.likesCount)}
-            />
-            <Stat
-              label="Videos"
-              value={formatCompactCount(tiktokProfile?.videoCount)}
-            />
-          </dl>
+          {hasCounts ? (
+            <>
+              <div className="border-t border-line" />
+              <dl
+                className="grid grid-cols-3 gap-4 px-4 py-4"
+                data-testid="tiktok-success-stats"
+              >
+                <Stat label="Followers" value={formatCompactCount(followerCount)} />
+                <Stat label="Likes" value={formatCompactCount(likesCount)} />
+                <Stat label="Videos" value={formatCompactCount(videoCount)} />
+              </dl>
+            </>
+          ) : null}
         </div>
 
         {/* Footer: the quiet confirmation on the left, the only action on the
