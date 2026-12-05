@@ -13,11 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import errors
 from app.deps.auth import CurrentOrg, get_current_user
 from app.deps.db import get_db
+from app.deps.flags import require_tiktok_identity
 from app.exceptions import BuzzAPIException
 from app.models.organization import Organization
 from app.models.user import User
 from app.response import APIResponse, DataResponse, api_response
-from app.schemas.acks import OrgOnboardingResponse
+from app.schemas.acks import OrgOnboardingResponse, TiktokDisconnectResponse
 from app.schemas.address import (
     AddressPreviewResponse,
     AddressSuggestionItem,
@@ -37,6 +38,7 @@ from app.schemas.orgs import (
     OrgShippingChangeRequestCreate,
     OrgShippingChangeRequestResponse,
     OrgShippingChangeRequestState,
+    OrgTiktokProfileResponse,
 )
 from app.schemas.posts import PostResponse
 from app.security.rate_limit import rate_limited
@@ -54,6 +56,9 @@ from app.services.orgs import (
 from app.services.posts import list_org_posts
 from app.services.shipping_change_requests import get_my_state as get_shipping_request_state
 from app.services.shipping_change_requests import submit_request as submit_shipping_request
+from app.services.tiktok import TikTokClient, get_tiktok_client
+from app.services.tiktok_connection import tiktok_disconnect, tiktok_refresh_profile
+from app.services.tiktok_link import get_connection_for_org
 
 router = APIRouter(prefix="/orgs", tags=["orgs"])
 
@@ -171,7 +176,9 @@ async def get_my_org(
     """Return the caller org's profile (JWT + ``org`` role + ``active``)."""
 
     org = await _require_org_profile(db, user)
-    return api_response(data=await enrich_org_profile(db, org, build_org_profile(org, user)))
+    connection = await get_connection_for_org(db, org.id)
+    profile = build_org_profile(org, user, connection=connection)
+    return api_response(data=await enrich_org_profile(db, org, profile))
 
 
 @router.patch("/me", response_model=DataResponse[OrgProfileResponse])
@@ -185,7 +192,46 @@ async def update_my_org(
 
     org = await _require_org_profile(db, user)
     org = await update_org_profile(db, org, payload, addresses)
-    return api_response(data=await enrich_org_profile(db, org, build_org_profile(org, user)))
+    connection = await get_connection_for_org(db, org.id)
+    profile = build_org_profile(org, user, connection=connection)
+    return api_response(data=await enrich_org_profile(db, org, profile))
+
+
+@router.post(
+    "/me/tiktok/disconnect",
+    response_model=DataResponse[TiktokDisconnectResponse],
+)
+async def disconnect_my_tiktok(
+    user: CurrentOrg,
+    db: AsyncSession = Depends(get_db),
+    tt: TikTokClient = Depends(get_tiktok_client),
+) -> APIResponse:
+    """Revoke TikTok when possible; always clear the local connection row.
+
+    Deliberately not gated on the feature flag: disconnect is the way an org
+    removes a link it already made, and it works locally even with no
+    credentials. Gating it would trap an org with a live link — and its handle
+    on display — behind a flag someone else turned off.
+    """
+
+    revoked = await tiktok_disconnect(db, user, tt)
+    return api_response(data=TiktokDisconnectResponse(revoked=revoked))
+
+
+@router.post(
+    "/me/tiktok/refresh-profile",
+    response_model=DataResponse[OrgTiktokProfileResponse],
+)
+async def refresh_my_tiktok_profile(
+    user: CurrentOrg,
+    db: AsyncSession = Depends(get_db),
+    tt: TikTokClient = Depends(get_tiktok_client),
+    _flag: None = require_tiktok_identity,
+) -> APIResponse:
+    """Fetch the latest TikTok profile snapshot for the linked account."""
+
+    profile = await tiktok_refresh_profile(db, user, tt)
+    return api_response(data=profile)
 
 
 @router.get(

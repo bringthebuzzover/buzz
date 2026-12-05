@@ -89,7 +89,7 @@ export default function IgChangeRequestPanel({
                 type="button"
                 data-testid="ig-change-open"
                 onClick={() => setOpen(true)}
-                className={cn(quietLinkClass, "self-start")}
+                className={cn(quietLinkClass, "mt-auto self-start")}
               >
                 <Pencil size={14} aria-hidden />
                 Request change

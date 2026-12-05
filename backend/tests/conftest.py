@@ -8,8 +8,9 @@ back on teardown — see ``db_session`` below.
 The constraint tests in ``test_constraints.py`` need to flush/commit and
 then catch ``IntegrityError`` from a second statement. We use SQLAlchemy's
 standard "join an external transaction" recipe so the session runs inside
-a SAVEPOINT that is automatically restarted after each commit; that way a
-failing commit only burns the savepoint, never the outer transaction.
+a SAVEPOINT managed by ``join_transaction_mode="create_savepoint"``; new
+session transactions get new savepoints, and a failing commit never ends
+the outer transaction.
 
 We deliberately do NOT use a session-scoped async engine. pytest-asyncio
 1.x creates one event loop per test, so a session-scoped async fixture
@@ -27,17 +28,16 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient, Cookies
-from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.orm import Session, SessionTransaction
 
 from app.config import settings
 from app.deps.db import get_db
+from app.exceptions import BuzzAPIException
 from app.main import app
 from app.models import Base, User
 from app.models.application import DropApplication
@@ -74,6 +74,11 @@ from app.services.instagram import (
     ShortLivedToken,
     canonical_instagram_handle,
     get_instagram_client,
+)
+from app.services.tiktok import (
+    TiktokProfile,
+    TiktokTokenBundle,
+    get_tiktok_client,
 )
 
 _SCHEMA_READY = False
@@ -131,25 +136,18 @@ async def engine() -> AsyncIterator[AsyncEngine]:
 async def db_session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     """Per-test ``AsyncSession`` rolled back at teardown.
 
-    Implements the standard "join an external transaction" pattern so
-    tests can ``commit()`` mid-body (the constraint tests do this) without
-    leaking state to neighbouring tests.
+    SQLAlchemy manages session SAVEPOINTs via ``create_savepoint`` inside
+    an external transaction, so tests can commit or roll back mid-body
+    without ending the outer transaction or leaking state to other tests.
     """
 
     connection = await engine.connect()
     outer_txn = await connection.begin()
 
-    session_factory = async_sessionmaker(bind=connection, expire_on_commit=False)
+    session_factory = async_sessionmaker(
+        bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
+    )
     session = session_factory()
-    await session.begin_nested()
-
-    @event.listens_for(session.sync_session, "after_transaction_end")
-    def _restart_savepoint(sync_session: Session, transaction: SessionTransaction) -> None:
-        # When the SAVEPOINT used by the session ends (either normal commit
-        # or rollback after IntegrityError), open a fresh one so subsequent
-        # session operations stay isolated from the outer transaction.
-        if transaction.nested and transaction.parent is not None and not transaction.parent.nested:
-            sync_session.begin_nested()
 
     try:
         yield session
@@ -284,6 +282,151 @@ async def app_client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_address_client, None)
+
+
+class FakeTikTokClient:
+    """In-memory TikTok client for OAuth bind tests."""
+
+    def __init__(
+        self,
+        *,
+        open_id: str = "tt_open_1",
+        username: str = "campusclub",
+        display_name: str = "Club",
+        avatar_url: str = "https://p16-sign.tiktokcdn-us.com/avatar.jpeg",
+        bio_description: str = "Campus life",
+        is_verified: bool = False,
+        follower_count: int = 4200,
+        likes_count: int = 12800,
+        video_count: int = 37,
+        include_stats: bool = True,
+    ) -> None:
+        self.open_id = open_id
+        self.username = username
+        self.display_name = display_name
+        self.avatar_url = avatar_url
+        self.bio_description = bio_description
+        self.is_verified = is_verified
+        self.follower_count = follower_count
+        self.likes_count = likes_count
+        self.video_count = video_count
+        self.include_stats = include_stats
+        self.seen_code: str | None = None
+        self.revoke_calls: list[str] = []
+        self.revoke_ok = True
+        self.revoke_error: BaseException | None = None
+        self.exchange_error: BuzzAPIException | None = None
+        self.profile_fetch_calls = 0
+        self.profile_fetch_error: BaseException | None = None
+        self.refresh_calls = 0
+        self.refresh_token_issued: str | None = None
+        self.refresh_expires_in: int | None = 86400
+        self.refresh_scope: tuple[str, ...] | None = (
+            "user.info.basic",
+            "user.info.profile",
+            "user.info.stats",
+        )
+        self.refresh_error: BuzzAPIException | None = None
+        self.videos: list[object] = []
+        self.video_pages: list[list[object]] | None = None
+        self.list_videos_calls = 0
+        self.list_videos_error: BaseException | None = None
+
+    def build_authorize_url(self, state: str) -> str:
+        return f"https://www.tiktok.com/v2/auth/authorize/?state={state}"
+
+    async def exchange_code(self, code: str) -> TiktokTokenBundle:
+        if self.exchange_error is not None:
+            raise self.exchange_error
+        self.seen_code = code
+        return TiktokTokenBundle(
+            access_token="fake-tt-access",
+            refresh_token="fake-tt-refresh",
+            open_id=self.open_id,
+            scope=(
+                "user.info.basic",
+                "user.info.profile",
+                "user.info.stats",
+            ),
+            expires_in=3600,
+            refresh_expires_in=86400,
+        )
+
+    async def fetch_profile(self, access_token: str, open_id: str) -> TiktokProfile:
+        self.profile_fetch_calls += 1
+        if self.profile_fetch_error is not None:
+            raise self.profile_fetch_error
+        return TiktokProfile(
+            open_id=open_id,
+            username=self.username,
+            display_name=self.display_name,
+            avatar_url=self.avatar_url,
+            bio_description=self.bio_description,
+            profile_deep_link=f"https://www.tiktok.com/@{self.username}",
+            is_verified=self.is_verified,
+            follower_count=self.follower_count if self.include_stats else None,
+            following_count=120 if self.include_stats else None,
+            likes_count=self.likes_count if self.include_stats else None,
+            video_count=self.video_count if self.include_stats else None,
+        )
+
+    async def refresh_access_token(self, refresh_token: str) -> TiktokTokenBundle:
+        self.refresh_calls += 1
+        if self.refresh_error is not None:
+            raise self.refresh_error
+        # Real TikTok rotates the refresh token on every refresh, so the fake
+        # must too; otherwise a rotated-token regression would pass here.
+        issued = f"{refresh_token}-rotated-{self.refresh_calls}"
+        self.refresh_token_issued = issued
+        return TiktokTokenBundle(
+            access_token="fake-tt-access-refreshed",
+            refresh_token=issued,
+            open_id=self.open_id,
+            scope=self.refresh_scope,
+            expires_in=3600,
+            refresh_expires_in=self.refresh_expires_in,
+        )
+
+    async def list_videos(
+        self,
+        access_token: str,
+        *,
+        cursor: int | None = None,
+        max_count: int = 20,
+    ) -> tuple[list[object], int | None]:
+        self.list_videos_calls += 1
+        if self.list_videos_error is not None:
+            raise self.list_videos_error
+        if self.video_pages is not None:
+            index = 0 if cursor is None else cursor
+            if index < 0 or index >= len(self.video_pages):
+                return [], None
+            nxt = index + 1 if index + 1 < len(self.video_pages) else None
+            return list(self.video_pages[index]), nxt
+        return list(self.videos), None
+
+    async def revoke(self, token: str, *, token_type_hint: str = "access_token") -> bool:
+        self.revoke_calls.append(token)
+        if self.revoke_error is not None:
+            raise self.revoke_error
+        return self.revoke_ok
+
+
+@pytest.fixture
+def tiktok_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "TIKTOK_CLIENT_KEY", "test-key")
+    monkeypatch.setattr(settings, "TIKTOK_CLIENT_SECRET", "test-secret")
+    monkeypatch.setattr(settings, "TIKTOK_REDIRECT_URI", "https://test/api/auth/tiktok/callback")
+
+
+@pytest_asyncio.fixture
+def fake_tiktok(tiktok_settings) -> AsyncIterator[FakeTikTokClient]:
+    fake = FakeTikTokClient()
+    app.dependency_overrides[get_tiktok_client] = lambda: fake
+    try:
+        yield fake
+    finally:
+        app.dependency_overrides.pop(get_tiktok_client, None)
 
 
 @pytest_asyncio.fixture

@@ -97,7 +97,7 @@ TABLES: dict[str, TableSpec] = {
     ),
     "organizations": TableSpec(
         Organization,
-        hidden=frozenset(),
+        hidden=frozenset({"tiktok_oauth_pending_digest"}),
         patchable=frozenset(
             {
                 "org_name",
@@ -151,7 +151,7 @@ TABLES: dict[str, TableSpec] = {
     ),
     "social_posts": TableSpec(
         SocialPost,
-        hidden=frozenset(),
+        hidden=frozenset({"source_account"}),
         patchable=frozenset(),
         filterable=frozenset({"id", "org_id", "platform", "external_id"}),
     ),
@@ -404,7 +404,7 @@ async def patch_table_row(
     if table == "users":
         await _patch_user(db, row, updates)
     elif table == "organizations":
-        _patch_org(row, updates)
+        await _patch_org(db, row, updates)
     elif table == "brands":
         await _patch_brand(db, row, updates)
     elif table == "drop_applications":
@@ -453,12 +453,25 @@ async def _patch_user(db: AsyncSession, user: User, updates: dict[str, Any]) -> 
         user.instagram_username = handle
 
 
-def _patch_org(org: Organization, updates: dict[str, Any]) -> None:
+async def _patch_org(db: AsyncSession, org: Organization, updates: dict[str, Any]) -> None:
+    from app.services.tiktok_link import assert_manual_tiktok_editable, get_connection_for_org
+
     if "category" in updates:
         _set_category(org, updates.pop("category"))
     if "member_count" in updates:
         org.member_count = _nonneg_int(updates.pop("member_count"), "member_count")
     if "tiktok_handle" in updates:
+        locked_org = await db.scalar(
+            select(Organization)
+            .where(Organization.id == org.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked_org is None:
+            raise BuzzAPIException(errors.NOT_FOUND, "Organization not found.", status_code=404)
+        org = locked_org
+        connection = await get_connection_for_org(db, org.id)
+        assert_manual_tiktok_editable(connection)
         raw = updates.pop("tiktok_handle")
         org.tiktok_handle = canonical_instagram_handle(raw) or None if raw else None
     for key, value in updates.items():

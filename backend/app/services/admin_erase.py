@@ -202,6 +202,7 @@ def _clear_user_identity(user: User, *, bump: bool) -> None:
 def _scrub_org_profile(org: Organization) -> None:
     org.org_name = TOMBSTONE_ORG_NAME
     org.tiktok_handle = None
+    org.tiktok_oauth_pending_digest = None
     org.member_count = None
     org.category = None
     org.city = None

@@ -34,6 +34,7 @@ from app.models import (
     NotifyMe,
     Organization,
     OrgIgChangeRequest,
+    OrgTiktokConnection,
     PostCampaignLink,
     PostCampaignSuggestion,
     SocialPost,
@@ -50,6 +51,7 @@ from app.models.enums import (
     SocialMediaType,
     SuggestionMatchReason,
 )
+from app.security.token_crypto import encrypt_token
 from app.timeutils import utcnow
 
 
@@ -592,4 +594,55 @@ async def test_allocated_units_check_rejects_negative(db_session: AsyncSession) 
             text("UPDATE drop_applications SET allocated_units = -1 WHERE id = :id"),
             {"id": app.id},
         )
+        await db_session.flush()
+
+
+@pytest.mark.asyncio
+async def test_org_tiktok_one_row_per_org(db_session: AsyncSession) -> None:
+    org, *_ = await _seed_org_brand_drop_post(db_session, "tt1")
+    now = utcnow()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="open_a",
+            access_token=encrypt_token("tok"),
+            access_token_expires_at=now,
+        )
+    )
+    await db_session.flush()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="open_b",
+            access_token=encrypt_token("tok2"),
+            access_token_expires_at=now,
+        )
+    )
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
+
+
+@pytest.mark.asyncio
+async def test_org_tiktok_open_id_unique(db_session: AsyncSession) -> None:
+    org_a, *_ = await _seed_org_brand_drop_post(db_session, "tt2")
+    org_b, *_ = await _seed_org_brand_drop_post(db_session, "tt3")
+    now = utcnow()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org_a.id,
+            open_id="shared_open",
+            access_token=encrypt_token("tok"),
+            access_token_expires_at=now,
+        )
+    )
+    await db_session.flush()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org_b.id,
+            open_id="shared_open",
+            access_token=encrypt_token("tok2"),
+            access_token_expires_at=now,
+        )
+    )
+    with pytest.raises(IntegrityError):
         await db_session.flush()

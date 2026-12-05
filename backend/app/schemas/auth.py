@@ -26,6 +26,13 @@ class InstagramCallbackRequest(BaseModel):
     state: str
 
 
+class TiktokCallbackRequest(BaseModel):
+    """Body for ``POST /api/auth/tiktok/callback``."""
+
+    code: str
+    state: str
+
+
 class DevLoginRequest(BaseModel):
     """Body for the dev-only ``POST /api/auth/dev-login`` (both optional).
 

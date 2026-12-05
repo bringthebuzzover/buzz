@@ -17,6 +17,7 @@ import { safeHttpUrl } from "../../utils/safeHttpUrl";
 import { Button, Select } from "../forms/controls";
 import PostCard from "../posts/PostCard";
 import { formatInsightCount } from "../posts/insightMetrics";
+import { relativePostTime } from "../../utils/relativePostTime";
 import { Card, CardHeader } from "../ui/Card";
 import { Chip } from "../ui/Chip";
 import { entityLinkClass } from "../ui/navItem";
@@ -185,7 +186,18 @@ export default function ApiDropOrgTable({
                         <span title={p.caption}>{p.caption || "Post"}</span>
                       )
                     }
-                    meta={`${formatInsightCount(p.likes)} likes · ${formatInsightCount(p.comments)} comments`}
+                    meta={
+                      <>
+                        {p.platform === "instagram" || p.platform === "tiktok" ? (
+                          <Chip>{p.platform === "tiktok" ? "TikTok" : "Instagram"}</Chip>
+                        ) : null}
+                        <span>{`${formatInsightCount(p.likes)} likes · ${formatInsightCount(
+                          p.comments,
+                        )} comments · ${relativePostTime(p.postedAt)}${
+                          p.metricsStale ? " · Final figures (account no longer connected)" : ""
+                        }`}</span>
+                      </>
+                    }
                   />
                 );
               })}

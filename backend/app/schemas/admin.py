@@ -23,6 +23,7 @@ from pydantic.alias_generators import to_camel
 from app.models.enums import DropStage, SeatProgress
 from app.schemas.auth import UserResponse
 from app.schemas.common import CamelModel, to_epoch_ms, to_epoch_ms_required
+from app.schemas.orgs import OrgTiktokProfileResponse
 from app.schemas.shipments import ShipmentItem
 
 
@@ -462,6 +463,7 @@ class AdminOrgDetail(CamelModel):
     ig_bind_mismatch_acked_at: datetime | None = None
     instagram_username: str | None
     tiktok_handle: str | None
+    tiktok_profile: OrgTiktokProfileResponse | None = None
     follower_count: int | None
     member_count: int | None
     city: str | None

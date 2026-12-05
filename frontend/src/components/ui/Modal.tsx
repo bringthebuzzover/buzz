@@ -26,6 +26,7 @@ import { cn } from "../../theme/cn";
  */
 export function Modal({
   onClose,
+  onCloseStart,
   title,
   description,
   /** Visually hide the title while keeping it for screen readers. */
@@ -46,6 +47,8 @@ export function Modal({
   children,
 }: {
   onClose: () => void;
+  /** Called before the close animation, so pending work can be cancelled immediately. */
+  onCloseStart?: () => void;
   title: string;
   description?: ReactNode;
   hideTitle?: boolean;
@@ -59,6 +62,8 @@ export function Modal({
   const timerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onCloseStartRef = useRef(onCloseStart);
+  onCloseStartRef.current = onCloseStart;
   const dismissibleRef = useRef(dismissible);
   dismissibleRef.current = dismissible;
 
@@ -81,6 +86,7 @@ export function Modal({
       if (!dismissibleRef.current) return;
       if (closingRef.current) return;
       closingRef.current = true;
+      onCloseStartRef.current?.();
       setOpen(false);
 
       const execute = () => {
@@ -197,14 +203,40 @@ export function ModalActions({
   cancelLabel = "Cancel",
   cancelDisabled = false,
   cancelTestId,
+  /** Mobile-only: primary full width on top, Cancel as a quiet line below. */
+  stackOnMobile = false,
   children,
 }: {
   onCancel?: () => void;
   cancelLabel?: string;
   cancelDisabled?: boolean;
   cancelTestId?: string;
+  stackOnMobile?: boolean;
   children?: ReactNode;
 }) {
+  if (stackOnMobile) {
+    // `flex-col-reverse` puts the primary first without moving it in the DOM, so
+    // the tab order still reaches Cancel before the destructive-for-flow action.
+    return (
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
+        {onCancel ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-10 px-5"
+            data-testid={cancelTestId}
+            disabled={cancelDisabled}
+            onClick={onCancel}
+          >
+            {cancelLabel}
+          </Button>
+        ) : null}
+        <div className="flex sm:contents [&>button]:w-full sm:[&>button]:w-auto">
+          {children}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center justify-end gap-3">
       {onCancel ? (

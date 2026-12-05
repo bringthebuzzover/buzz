@@ -1,10 +1,4 @@
-import {
-  formatInsightCount,
-  formatSkipRate,
-  formatWatchMs,
-  INSIGHT_MISSING,
-  insightMetricsFor,
-} from "./insightMetrics";
+import { formatInsightCount, INSIGHT_MISSING, insightMetricsFor } from "./insightMetrics";
 
 describe("formatInsightCount", () => {
   it("renders an em dash for missing values and zero as zero", () => {
@@ -16,85 +10,46 @@ describe("formatInsightCount", () => {
   });
 });
 
-describe("formatWatchMs", () => {
-  it("converts stored milliseconds into a duration", () => {
-    expect(formatWatchMs(null)).toBe(INSIGHT_MISSING);
-    expect(formatWatchMs(0)).toBe("0s");
-    expect(formatWatchMs(1200)).toBe("1.2s");
-    expect(formatWatchMs(48000)).toBe("48s");
-    expect(formatWatchMs(125000)).toBe("2m 5s");
-  });
-});
-
-describe("formatSkipRate", () => {
-  it("renders Graph's percentage without scaling it again", () => {
-    expect(formatSkipRate(null)).toBe(INSIGHT_MISSING);
-    expect(formatSkipRate(undefined)).toBe(INSIGHT_MISSING);
-    expect(formatSkipRate(Number.NaN)).toBe(INSIGHT_MISSING);
-    expect(formatSkipRate(0)).toBe("0%");
-    expect(formatSkipRate(0.4)).toBe("0.4%");
-    expect(formatSkipRate(18.5)).toBe("18.5%");
-    expect(formatSkipRate(37)).toBe("37%");
-    // The live bug: 62.8 percentage points were shown as 6280%.
-    expect(formatSkipRate(62.8)).toBe("62.8%");
-    expect(formatSkipRate(100)).toBe("100%");
-  });
-
-  it("never renders a skip rate above 100%", () => {
-    expect(formatSkipRate(100.04)).toBe("100%");
-    expect(formatSkipRate(100.06)).toBe("100%");
-    expect(formatSkipRate(6280)).toBe("100%");
-    expect(formatSkipRate(-4)).toBe("0%");
-  });
-});
-
 describe("insightMetricsFor", () => {
-  it("lists feed insights and hides reel-only metrics", () => {
+  const FULL = {
+    platform: "instagram",
+    reach: 4100,
+    views: 12400,
+    shares: 12,
+  };
+
+  it("lists Views, Shares, Reach in that order for Instagram", () => {
+    expect(insightMetricsFor(FULL)?.map((metric) => metric.label)).toEqual([
+      "Views",
+      "Shares",
+      "Reach",
+    ]);
+  });
+
+  it("keeps the order and drops only the tiles with no stored value", () => {
+    const metrics = insightMetricsFor({ platform: "instagram", reach: 900, shares: 0 });
+    // Views had no stored value: dropped, and the survivors keep their order.
+    expect(metrics?.map((metric) => metric.label)).toEqual(["Shares", "Reach"]);
+    expect(metrics?.find((metric) => metric.key === "shares")?.value).toBe("0");
+  });
+
+  it("shows nothing but Views and Shares for TikTok", () => {
+    // TikTok reports plays, not unique accounts, so a Reach tile would lie.
     const labels = insightMetricsFor({
-      platform: "instagram",
-      mediaProductType: "FEED",
-      reach: 10,
-      views: null,
-      saved: 0,
+      platform: "tiktok",
+      reach: 999,
+      views: 41000,
+      shares: 12,
     })?.map((metric) => metric.label);
-    expect(labels).toEqual([
-      "Reach",
-      "Views",
-      "Saves",
-      "Shares",
-      "Total interactions",
-      "Profile visits",
-      "Profile activity",
-      "Follows",
-    ]);
+    expect(labels).toEqual(["Views", "Shares"]);
   });
 
-  it("lists reel insights and hides profile metrics", () => {
-    const metrics = insightMetricsFor({
-      platform: "instagram",
-      mediaProductType: "REELS",
-      reach: 500,
-      igReelsAvgWatchTime: 1200,
-      reelsSkipRate: 62.8,
-    });
-    expect(metrics?.map((metric) => metric.label)).toEqual([
-      "Reach",
-      "Views",
-      "Saves",
-      "Shares",
-      "Total interactions",
-      "Avg watch time",
-      "Total watch time",
-      "Skip rate",
-    ]);
-    expect(metrics?.find((metric) => metric.key === "igReelsAvgWatchTime")?.value).toBe(
-      "1.2s",
-    );
-    expect(metrics?.find((metric) => metric.key === "views")?.value).toBe(INSIGHT_MISSING);
-    expect(metrics?.find((metric) => metric.key === "reelsSkipRate")?.value).toBe("62.8%");
+  it("renders no insights at all when nothing has synced", () => {
+    expect(insightMetricsFor({ platform: "instagram" })).toEqual([]);
+    expect(insightMetricsFor({ platform: "tiktok" })).toEqual([]);
   });
 
-  it("skips non-Instagram posts", () => {
-    expect(insightMetricsFor({ platform: "tiktok", reach: 10 })).toBeNull();
+  it("skips unknown platforms", () => {
+    expect(insightMetricsFor({ platform: "linkedin", reach: 10 })).toBeNull();
   });
 });

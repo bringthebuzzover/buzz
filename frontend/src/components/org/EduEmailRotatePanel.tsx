@@ -139,7 +139,7 @@ export default function EduEmailRotatePanel({
         <button
           type="button"
           onClick={() => setShowForm(true)}
-          className={cn(quietLinkClass, "self-start")}
+          className={cn(quietLinkClass, "mt-auto self-start")}
         >
           <Pencil size={14} aria-hidden />
           Change school email

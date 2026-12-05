@@ -771,6 +771,22 @@ async def get_org_detail(db: AsyncSession, user_id: UUID) -> dict[str, Any]:
 
     erased = user.status == OrgUserStatus.ERASED.value
     connect_action = await org_connect_action(db, user)
+    tiktok_connection = None
+    if org is not None and not erased:
+        from app.services.tiktok_link import (
+            get_connection_for_org,
+            project_tiktok_profile,
+        )
+
+        tiktok_connection = await get_connection_for_org(db, org.id)
+        # The typed handle is the manual fallback. Keep showing the stored
+        # value so an admin can see what reappears after disconnect; the
+        # linked username is on ``tiktok_profile.handle``.
+        tiktok_effective = org.tiktok_handle
+        tiktok_profile_wire = project_tiktok_profile(tiktok_connection)
+    else:
+        tiktok_effective = None
+        tiktok_profile_wire = None
     return {
         "user_id": user.id,
         "org_id": org.id if org is not None else None,
@@ -797,7 +813,8 @@ async def get_org_detail(db: AsyncSession, user_id: UUID) -> dict[str, Any]:
             None if erased else (org.ig_bind_mismatch_acked_at if org is not None else None)
         ),
         "instagram_username": None if erased else user.instagram_username,
-        "tiktok_handle": None if erased else (org.tiktok_handle if org is not None else None),
+        "tiktok_handle": None if erased else tiktok_effective,
+        "tiktok_profile": None if erased else tiktok_profile_wire,
         "follower_count": None if erased else (org.follower_count if org is not None else None),
         "member_count": None if erased else (org.member_count if org is not None else None),
         "city": None if erased else (org.city if org is not None else None),
