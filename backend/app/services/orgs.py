@@ -13,12 +13,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
 from app.exceptions import BuzzAPIException
+from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.orgs import OrgProfileResponse, OrgProfileUpdate
 from app.services.address import AddressClient, addresses_match, apply_to_org
 from app.services.ig_change_requests import latest_approved_switch
 from app.services.instagram import canonical_instagram_handle
+from app.services.tiktok_link import (
+    assert_manual_tiktok_editable,
+    effective_tiktok_handle,
+    get_connection_for_org,
+    project_tiktok_profile,
+    tiktok_connection_status,
+)
 
 _SHIPPING_KEYS = frozenset(
     {
@@ -41,7 +49,12 @@ async def get_org_for_user(db: AsyncSession, user: User) -> Organization | None:
     return org
 
 
-def build_org_profile(org: Organization, user: User) -> OrgProfileResponse:
+def build_org_profile(
+    org: Organization,
+    user: User,
+    *,
+    connection: OrgTiktokConnection | None = None,
+) -> OrgProfileResponse:
     """Serialize an org profile with identity fields from ``user``."""
 
     return OrgProfileResponse(
@@ -51,7 +64,9 @@ def build_org_profile(org: Organization, user: User) -> OrgProfileResponse:
         edu_email=user.edu_email or "",
         pending_edu_email=user.pending_edu_email,
         instagram_handle=canonical_instagram_handle(user.instagram_username),
-        tiktok_handle=org.tiktok_handle,
+        tiktok_handle=effective_tiktok_handle(org, connection),
+        tiktok_connection_status=tiktok_connection_status(connection),
+        tiktok_profile=project_tiktok_profile(connection),
         follower_count=org.follower_count,
         member_count=org.member_count,
         category=org.category,
@@ -94,6 +109,18 @@ async def update_org_profile(
     """Apply the provided (set) fields of ``payload`` to ``org`` and flush."""
 
     data = payload.model_dump(exclude_unset=True)
+    if "tiktok_handle" in data:
+        locked_org = await db.scalar(
+            select(Organization)
+            .where(Organization.id == org.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked_org is None:
+            raise ValueError("Organization disappeared while updating profile")
+        org = locked_org
+        connection = await get_connection_for_org(db, org.id)
+        assert_manual_tiktok_editable(connection)
     shipping = {k: data.pop(k) for k in list(data) if k in _SHIPPING_KEYS}
     if shipping:
         locked_org = await db.scalar(

@@ -19,6 +19,14 @@ class InstagramBindStartResponse(CamelModel):
     authorize_url: str
 
 
+class TiktokBindStartResponse(CamelModel):
+    authorize_url: str
+
+
+class TiktokDisconnectResponse(CamelModel):
+    revoked: bool
+
+
 class OkResponse(CamelModel):
     """Generic success ack (logout, notify, unlink, dismiss, password flows)."""
 

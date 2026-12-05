@@ -8,6 +8,7 @@
  *
  * `readOnly` (links closed after the wrap grace period) hides all mutating affordances.
  */
+import { useState } from "react";
 import { Camera, Music2 } from "lucide-react";
 import IgPreviousAccountBanner from "./IgPreviousAccountBanner";
 import {
@@ -15,6 +16,7 @@ import {
   useDismissSuggestion,
   useLinkPost,
   useOrgPosts,
+  useOrgProfile,
   useRefreshOrgPosts,
   useSuggestions,
   useUnlinkPost,
@@ -24,18 +26,28 @@ import {
 import { Button, ErrorBanner } from "../forms/controls";
 import PostCard from "../posts/PostCard";
 import { formatInsightCount } from "../posts/insightMetrics";
+import { relativePostTime } from "../../utils/relativePostTime";
 import { Card, CardHeader } from "../ui/Card";
 import { Chip } from "../ui/Chip";
+import { Tabs } from "../ui/Tabs";
 import { CompactEmptyState, Loader } from "../ui/EmptyState";
 import { RemoteImage } from "../ui/RemoteImage";
 import { TEXT } from "../../theme/tokens";
 import { quietLinkClass } from "../ui/navItem";
 import { cn } from "../../theme/cn";
+import { normalizeTiktokConnectionStatus } from "../../types/orgTikTok";
 
 type Props = {
   applicationId: string;
   readOnly?: boolean;
 };
+
+type PlatformTab = "instagram" | "tiktok";
+
+const PLATFORM_TABS = [
+  { id: "instagram" as const, label: "Instagram" },
+  { id: "tiktok" as const, label: "TikTok" },
+];
 
 /** Pen row and card actions: 36px pills. */
 const pillClass = "h-9 px-4";
@@ -45,14 +57,36 @@ function PlatformIcon({ platform }: { platform: string }) {
   return <Icon size={12} aria-hidden className="shrink-0" />;
 }
 
+/** Platform name for a suggestion row. Unknown platforms stay unnamed. */
+function platformLabel(platform: string): string | null {
+  if (platform === "instagram") return "Instagram";
+  if (platform === "tiktok") return "TikTok";
+  return null;
+}
+
 export default function ApiPostSelector({ applicationId, readOnly = false }: Props) {
   const { data: posts, isLoading } = useOrgPosts();
+  const { data: profile } = useOrgProfile();
   const refreshPosts = useRefreshOrgPosts();
   const { data: suggestions } = useSuggestions(applicationId);
   const link = useLinkPost(applicationId);
   const unlink = useUnlinkPost(applicationId);
   const accept = useAcceptSuggestion(applicationId);
   const dismiss = useDismissSuggestion(applicationId);
+
+  // Instagram and TikTok are listed separately: the two platforms report
+  // different metrics, so mixing them in one list invites comparing a TikTok
+  // view count with Instagram reach.
+  const [platformTab, setPlatformTab] = useState<PlatformTab>("instagram");
+  const instagramPosts = (posts ?? []).filter((p: PostItem) => p.platform === "instagram");
+  const tiktokPosts = (posts ?? []).filter((p: PostItem) => p.platform === "tiktok");
+  const platformPosts = platformTab === "instagram" ? instagramPosts : tiktokPosts;
+  const tiktokEmptyMessage = {
+    unlinked: "Connect TikTok on your profile to sync your videos here.",
+    connected: "No TikTok videos have been synced yet.",
+    reconnect_required: "Reconnect TikTok on your profile to sync your videos here.",
+    disabled: "TikTok isn't connected yet.",
+  }[normalizeTiktokConnectionStatus(profile?.tiktokConnectionStatus)];
 
   const busy =
     link.isPending ||
@@ -95,11 +129,30 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
                   className="h-14 w-14 shrink-0 rounded-buzzCard object-cover"
                 />
                 <div className="min-w-0 flex-1 basis-40">
-                  <p className={cn(TEXT.body, "truncate font-medium text-primary")}>
+                  <p className={cn(TEXT.body, "line-clamp-2 font-medium text-primary")}>
                     {s.caption || "(no caption)"}
                   </p>
-                  <p className="mt-1 text-xs text-quiet">
-                    {s.matchReason.replace(/_/g, " ")} · {s.likes} likes
+                  <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-quiet">
+                    <PlatformIcon platform={s.platform} />
+                    {platformLabel(s.platform) ? (
+                      <span className="font-medium text-muted">
+                        {platformLabel(s.platform)}
+                      </span>
+                    ) : null}
+                    <span aria-hidden>·</span>
+                    <span>
+                      {`${formatInsightCount(s.likes)} likes · ${formatInsightCount(
+                        s.comments,
+                      )} comments`}
+                    </span>
+                    {s.metricsStale ? (
+                      <>
+                        <span aria-hidden>·</span>
+                        <span data-testid="suggestion-stale-marker">
+                          Final figures (account no longer connected)
+                        </span>
+                      </>
+                    ) : null}
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-2">
@@ -146,13 +199,25 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
           }
         />
 
+        <Tabs
+          label="Post platform"
+          tabs={PLATFORM_TABS}
+          value={platformTab}
+          onChange={setPlatformTab}
+          className="mb-5"
+        />
+
         {isLoading ? (
           <Loader label="Loading your posts…" className="py-8" />
-        ) : !posts || posts.length === 0 ? (
-          <CompactEmptyState>No posts found for your account yet.</CompactEmptyState>
+        ) : platformPosts.length === 0 ? (
+          <CompactEmptyState>
+            {platformTab === "tiktok"
+              ? tiktokEmptyMessage
+              : "No Instagram posts found for your account yet."}
+          </CompactEmptyState>
         ) : (
-          <ul className="flex flex-col gap-3">
-            {posts.map((post: PostItem) => {
+          <ul className="flex flex-col gap-3" data-testid={`post-list-${platformTab}`}>
+            {platformPosts.map((post: PostItem) => {
               const linkedHere = post.linkedApplicationId === applicationId;
               const conflict = post.linkedApplicationId != null && !linkedHere;
               return (
@@ -164,7 +229,17 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
                   meta={
                     <>
                       <PlatformIcon platform={post.platform} />
-                      {`${formatInsightCount(post.likes)} likes · ${formatInsightCount(post.comments)} comments`}
+                      <span>{`${formatInsightCount(post.likes)} likes · ${formatInsightCount(post.comments)} comments`}</span>
+                      <span aria-hidden>·</span>
+                      <span>{relativePostTime(post.postedAt)}</span>
+                      {post.metricsStale ? (
+                        <>
+                          <span aria-hidden>·</span>
+                          <span data-testid="post-stale-marker">
+                            Final figures (account no longer connected)
+                          </span>
+                        </>
+                      ) : null}
                     </>
                   }
                   aside={

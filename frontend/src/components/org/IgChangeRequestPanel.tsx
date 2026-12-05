@@ -63,7 +63,7 @@ export default function IgChangeRequestPanel({
 
   return (
     <>
-      <Card kind="panel" pad="card" className="flex flex-col gap-5">
+      <Card kind="panel" pad="card" className="flex min-h-[13.25rem] flex-col gap-5">
         <h2 className={TEXT.h3}>Instagram identity</h2>
         {pending ? (
           <div className="flex flex-col gap-5" data-testid="ig-change-pending">
@@ -89,7 +89,7 @@ export default function IgChangeRequestPanel({
                 type="button"
                 data-testid="ig-change-open"
                 onClick={() => setOpen(true)}
-                className={cn(quietLinkClass, "self-start")}
+                className={cn(quietLinkClass, "mt-auto self-start")}
               >
                 <Pencil size={14} aria-hidden />
                 Request change

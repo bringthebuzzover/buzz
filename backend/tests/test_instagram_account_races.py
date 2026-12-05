@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -25,17 +26,25 @@ from app.jobs import metric_sync
 from app.jobs.metric_sync import _store_follower_count
 from app.models.org_connect_token import OrgConnectToken
 from app.models.org_ig_change_request import OrgIgChangeRequest
+from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.models.social_post import SocialPost
 from app.models.user import User
 from app.models.verification_token import EmailVerificationToken
 from app.security.session import lock_user
 from app.security.token_crypto import decrypt_token
-from app.services import admin_erase, auth, ig_change_requests, onboarding, org_connect
+from app.services import (
+    admin_erase,
+    auth,
+    ig_change_requests,
+    onboarding,
+    org_connect,
+    tiktok_connection,
+)
 from app.services.instagram_token import clear_stale_instagram_token
 from app.timeutils import utcnow
 
-from .conftest import FakeInstagramClient, make_org, make_user, persist
+from .conftest import FakeInstagramClient, FakeTikTokClient, make_org, make_user, persist
 
 
 def _verified_database_url(raw):
@@ -434,6 +443,140 @@ async def test_stale_cleanup_cannot_revoke_new_account(account_db):
         await stale.commit()
         await winner.refresh(user)
         assert (user.token_version, user.instagram_access_token) == (version, token)
+
+
+@pytest.mark.parametrize("success_first", [False, True])
+@pytest.mark.parametrize("failure", ["partial", "profile", "storage", "wrong_account"])
+async def test_tiktok_callback_serializes_grant_cleanup(
+    account_db, monkeypatch, success_first, failure
+):
+    """Cleanup must finish before another exchange, or preserve the committed owner's grant."""
+    factory, success_uid, success_oid = account_db
+    failed_uid = uuid.uuid4()
+    entered, release = asyncio.Event(), asyncio.Event()
+    live_tokens = set()
+    open_id = f"fake-tiktok-{success_uid.hex}"
+
+    class GrantClient(FakeTikTokClient):
+        async def exchange_code(self, code):
+            bundle = await super().exchange_code(code)
+            live_tokens.add(code)
+            if self is first_tt:
+                entered.set()
+                await asyncio.wait_for(release.wait(), 5)
+            return replace(
+                bundle,
+                access_token=code,
+                scope=(
+                    ("user.info.basic",)
+                    if self is failed_tt and failure == "partial"
+                    else bundle.scope
+                ),
+            )
+
+        async def revoke(self, token, *, token_type_hint="access_token"):
+            live_tokens.clear()
+            return await super().revoke(token, token_type_hint=token_type_hint)
+
+    success_tt, failed_tt = GrantClient(open_id=open_id), GrantClient(open_id=open_id)
+    first_tt = success_tt if success_first else failed_tt
+    if failure == "profile":
+        failed_tt.profile_fetch_error = BuzzAPIException(
+            errors.HTTP_ERROR, "TikTok profile fetch failed.", status_code=502
+        )
+    try:
+        async with factory() as db:
+            failed_user = make_user(instagram_user_id=f"fake-ig-{failed_uid.hex}")
+            failed_user.id = failed_uid
+            await persist(db, failed_user)
+            failed_org = await make_org(db, failed_user)
+            failed_oid = failed_org.id
+            for oid in (success_oid, failed_oid):
+                org = await db.get(Organization, oid)
+                org.tiktok_oauth_pending_digest = tiktok_connection.tiktok_oauth_state_digest(
+                    "state"
+                )
+            if failure == "wrong_account":
+                db.add(
+                    OrgTiktokConnection(
+                        org_id=failed_oid,
+                        open_id=f"fake-old-{failed_uid.hex}",
+                        access_token="fake-old-access",
+                        access_token_expires_at=utcnow(),
+                        reconnect_required=True,
+                    )
+                )
+            await db.commit()
+
+        async with factory() as success_db, factory() as failed_db, factory() as observer:
+            if failure == "storage":
+                original_flush = failed_db.flush
+
+                async def fail_storage(*args, **kwargs):
+                    if any(isinstance(row, OrgTiktokConnection) for row in failed_db.new):
+                        raise RuntimeError("fake storage failure")
+                    return await original_flush(*args, **kwargs)
+
+                monkeypatch.setattr(failed_db, "flush", fail_storage)
+
+            async def callback(db, uid, oid, tt, code):
+                try:
+                    await tiktok_connection.tiktok_callback(
+                        db,
+                        await db.get(User, uid),
+                        tt,
+                        code=code,
+                        bind_user_id=uid,
+                        bind_org_id=oid,
+                        state_jti="state",
+                    )
+                except BuzzAPIException as exc:
+                    await db.commit()  # The callback route turns typed failures into responses.
+                    return exc
+                except RuntimeError as exc:
+                    await db.rollback()
+                    return exc
+                await db.commit()
+
+            operations = [
+                (success_db, success_uid, success_oid, success_tt, "fake-success"),
+                (failed_db, failed_uid, failed_oid, failed_tt, "fake-failure"),
+            ]
+            if not success_first:
+                operations.reverse()
+            second_pid = await operations[1][0].scalar(text("SELECT pg_backend_pid()"))
+            tasks = []
+            try:
+                tasks.append(asyncio.create_task(callback(*operations[0])))
+                await asyncio.wait_for(entered.wait(), 5)
+                tasks.append(asyncio.create_task(callback(*operations[1])))
+                async with asyncio.timeout(4):
+                    while not await observer.scalar(
+                        text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), {"pid": second_pid}
+                    ):
+                        await asyncio.sleep(0.01)
+                assert operations[1][3].seen_code is None
+                release.set()
+                results = await asyncio.wait_for(asyncio.gather(*tasks), 10)
+                assert results[0 if success_first else 1] is None
+                assert isinstance(
+                    results[1 if success_first else 0], (BuzzAPIException, RuntimeError)
+                )
+                row = await observer.get(OrgTiktokConnection, success_oid)
+                assert row.open_id == open_id
+                assert decrypt_token(row.access_token) in live_tokens
+                assert failed_tt.revoke_calls == ([] if success_first else ["fake-failure"])
+            finally:
+                release.set()
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+    finally:
+        async with factory() as db:
+            await db.execute(delete(Organization).where(Organization.user_id == failed_uid))
+            await db.execute(delete(User).where(User.id == failed_uid))
+            await db.commit()
 
 
 async def test_stale_follower_refresh_cannot_overwrite_reconnected_account(account_db):

@@ -53,6 +53,8 @@ class TestAdminTablesCatalog:
         assert users_cols["eduEmail"]["hidden"] is False
         assert users_cols["eduEmail"]["writable"] is True
         assert users_cols["status"]["writable"] is False
+        posts_cols = {col["name"]: col for col in by_name["social_posts"]["columns"]}
+        assert posts_cols["sourceAccount"]["hidden"] is True
 
 
 class TestAdminTablesQuery:

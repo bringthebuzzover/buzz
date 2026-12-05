@@ -155,6 +155,10 @@ class Settings(BaseSettings):
         default="buzz_oauth_state",
         description="Short-lived cookie binding the OAuth state to the browser.",
     )
+    TIKTOK_OAUTH_STATE_COOKIE_NAME: str = Field(
+        default="buzz_tiktok_oauth_state",
+        description="Short-lived cookie binding TikTok OAuth state (separate from Instagram).",
+    )
 
     # --- Instagram OAuth (buzz-ops engineering/architecture.md §3.4) ---
     INSTAGRAM_CLIENT_ID: str = Field(default="")
@@ -184,6 +188,29 @@ class Settings(BaseSettings):
             "(/access_token) and refresh (/refresh_access_token) stay "
             "unversioned — Meta's token references omit a version prefix."
         ),
+    )
+
+    # --- TikTok OAuth (optional org profile link) ---
+    TIKTOK_CLIENT_KEY: str = Field(default="")
+    TIKTOK_CLIENT_SECRET: str = Field(default="")
+    TIKTOK_REDIRECT_URI: str = Field(default="")
+    TIKTOK_SCOPES: str = Field(
+        default="user.info.basic,user.info.profile,user.info.stats,video.list"
+    )
+    TIKTOK_AUTHORIZE_URL: str = Field(
+        default="https://www.tiktok.com/v2/auth/authorize/",
+    )
+    TIKTOK_TOKEN_URL: str = Field(
+        default="https://open.tiktokapis.com/v2/oauth/token/",
+    )
+    TIKTOK_REVOKE_URL: str = Field(
+        default="https://open.tiktokapis.com/v2/oauth/revoke/",
+    )
+    TIKTOK_USER_INFO_URL: str = Field(
+        default="https://open.tiktokapis.com/v2/user/info/",
+    )
+    TIKTOK_VIDEO_LIST_URL: str = Field(
+        default="https://open.tiktokapis.com/v2/video/list/",
     )
 
     # --- Google Address Validation + Places (org ship-to) ---
