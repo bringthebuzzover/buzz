@@ -19848,7 +19848,7 @@
     },
     "/api/orgs/me/tiktok/disconnect": {
       "post": {
-        "description": "Revoke TikTok when possible; always clear the local connection row.",
+        "description": "Revoke TikTok when possible; always clear the local connection row.\n\nDeliberately not gated on the feature flag: disconnect is the way an org\nremoves a link it already made, and it works locally even with no\ncredentials. Gating it would trap an org with a live link \u2014 and its handle\non display \u2014 behind a flag someone else turned off.",
         "operationId": "disconnect_my_tiktok_api_orgs_me_tiktok_disconnect_post",
         "parameters": [
           {

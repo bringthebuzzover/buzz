@@ -205,9 +205,14 @@ async def disconnect_my_tiktok(
     user: CurrentOrg,
     db: AsyncSession = Depends(get_db),
     tt: TikTokClient = Depends(get_tiktok_client),
-    _flag: None = require_tiktok_identity,
 ) -> APIResponse:
-    """Revoke TikTok when possible; always clear the local connection row."""
+    """Revoke TikTok when possible; always clear the local connection row.
+
+    Deliberately not gated on the feature flag: disconnect is the way an org
+    removes a link it already made, and it works locally even with no
+    credentials. Gating it would trap an org with a live link — and its handle
+    on display — behind a flag someone else turned off.
+    """
 
     revoked = await tiktok_disconnect(db, user, tt)
     return api_response(data=TiktokDisconnectResponse(revoked=revoked))

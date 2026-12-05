@@ -57,9 +57,16 @@ async def _bind_state(
 
 @pytest.mark.asyncio
 async def test_bind_start_requires_tiktok_config(app_client: AsyncClient, db_session) -> None:
+    """No credentials means the flag is off, so the route is not published: 404.
+
+    It used to be 400 from the service. The gate now answers first because a
+    flag enabled without credentials is a deploy bug, not a user error.
+    """
+
     headers, _org, _user = await _active_org(db_session)
     resp = await app_client.post("/api/auth/tiktok/bind-start", headers=headers)
-    assert resp.status_code == 400
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "NOT_FOUND"
 
 
 @pytest.mark.asyncio

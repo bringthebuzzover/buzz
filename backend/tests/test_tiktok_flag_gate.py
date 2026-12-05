@@ -16,9 +16,10 @@ from app.config import settings
 from app.flags import Flag
 from tests.conftest import make_org, make_user, mint_access_token, persist
 
+# Disconnect is deliberately absent: it is the way an org removes a link it
+# already made, and it must keep working even with the flag off.
 TIKTOK_ROUTES = [
     ("POST", "/api/auth/tiktok/bind-start"),
-    ("POST", "/api/orgs/me/tiktok/disconnect"),
     ("POST", "/api/orgs/me/tiktok/refresh-profile"),
 ]
 
@@ -99,3 +100,20 @@ async def test_flag_on_keeps_the_routes_alive(
 
     assert response.status_code == 200
     assert "authorizeUrl" in response.json()["data"]
+
+
+@pytest.mark.asyncio
+async def test_disconnect_stays_available_with_the_flag_off(
+    app_client: AsyncClient, db_session, flag_off
+) -> None:
+    """Gating disconnect would trap an org with a live link behind a flag it
+    cannot influence, so it stays open and clears the row locally."""
+
+    headers = await _org_headers(db_session)
+    assert flags.is_enabled(Flag.TIKTOK_IDENTITY) is False
+
+    response = await app_client.post("/api/orgs/me/tiktok/disconnect", headers=headers)
+
+    assert response.status_code == 200
+    # No credentials, so nothing was revoked at TikTok, but the local row is gone.
+    assert response.json()["data"]["revoked"] is False

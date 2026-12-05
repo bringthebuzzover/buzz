@@ -2542,6 +2542,11 @@ export interface paths {
         /**
          * Disconnect My Tiktok
          * @description Revoke TikTok when possible; always clear the local connection row.
+         *
+         *     Deliberately not gated on the feature flag: disconnect is the way an org
+         *     removes a link it already made, and it works locally even with no
+         *     credentials. Gating it would trap an org with a live link — and its handle
+         *     on display — behind a flag someone else turned off.
          */
         post: operations["disconnect_my_tiktok_api_orgs_me_tiktok_disconnect_post"];
         delete?: never;
