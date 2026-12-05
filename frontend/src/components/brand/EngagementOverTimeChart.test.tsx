@@ -219,3 +219,41 @@ it("shows both series values in the hover tooltip", () => {
   expect(tooltip?.textContent).toContain("Engagement");
   expect(tooltip?.textContent).toContain("Reach");
 });
+
+it("clears hover markers when switching to a shorter series", () => {
+  const longSeries = Array.from({ length: 30 }, (_, i) => ({
+    timestamp: Date.UTC(2026, 10, 1 + i),
+    engagement: (i + 1) * 10,
+    reach: (i + 1) * 100,
+  }));
+  const shortSeries = longSeries.slice(0, 12);
+
+  const onRangeChange = jest.fn();
+  const { container, rerender } = render(longSeries, {
+    range: "month",
+    onRangeChange,
+  });
+  const svg = container.querySelector("svg") as SVGSVGElement;
+  svg.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 720, height: 240, right: 720, bottom: 240, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+  act(() => {
+    svg.dispatchEvent(
+      new MouseEvent("pointermove", { clientX: 640, clientY: 120, bubbles: true }),
+    );
+  });
+  expect(container.querySelector(".bg-surface-pop")).toBeTruthy();
+
+  rerender(
+    <EngagementOverTimeChart
+      points={shortSeries}
+      range="year"
+      onRangeChange={onRangeChange}
+    />,
+  );
+  expect(container.querySelector(".bg-surface-pop")).toBeNull();
+  const hoverDots = Array.from(svg.querySelectorAll("circle")).filter(
+    (c) => c.getAttribute("r") === "4",
+  );
+  expect(hoverDots).toHaveLength(0);
+});

@@ -40,6 +40,8 @@ class HealthStatusResponse(CamelModel):
 
 class PublicConfigResponse(CamelModel):
     brand_self_registration_enabled: bool
+    """Feature flags resolved by the API. A key absent from this map is off."""
+    features: dict[str, bool] = Field(default_factory=dict)
 
 
 class InstagramDeauthorizeResponse(CamelModel):

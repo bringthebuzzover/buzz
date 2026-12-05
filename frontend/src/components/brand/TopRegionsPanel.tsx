@@ -58,6 +58,7 @@ export default function TopRegionsPanel({
       // Ties keep the API's canonical BEA order. `sort` is stable, so returning
       // 0 preserves it; sorting by name here would silently reorder the zero
       // rows out of BEA sequence. Unknown always ranks last.
+      if (a.region === b.region) return 0;
       if (a.region === null) return 1;
       if (b.region === null) return -1;
       return 0;

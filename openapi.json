@@ -11111,6 +11111,13 @@
           "brandSelfRegistrationEnabled": {
             "title": "Brandselfregistrationenabled",
             "type": "boolean"
+          },
+          "features": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Features",
+            "type": "object"
           }
         },
         "required": [
@@ -18659,7 +18666,7 @@
     },
     "/api/config": {
       "get": {
-        "description": "Public, unauthenticated feature flags the SPA needs before login.\n\nLets the brand-apply page hide itself when self-registration is disabled.",
+        "description": "Public, unauthenticated feature flags the SPA needs before login.\n\nLets the brand-apply page hide itself when self-registration is disabled,\nand carries the flag values that keep the SPA and API in step. The SPA\nrenders what this reports rather than deciding on its own, so a\nhalf-finished deploy (new frontend, old API) cannot show a feature the\nAPI will refuse.",
         "operationId": "get_public_config_api_config_get",
         "responses": {
           "200": {

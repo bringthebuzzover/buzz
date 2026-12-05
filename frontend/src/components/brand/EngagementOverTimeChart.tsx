@@ -11,7 +11,7 @@
  * Both series are cumulative (the API sums to each bucket's end), so the curve
  * rises and the last point matches the KPI tiles above it.
  */
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { EngagementTimeSeriesPoint } from "../../types/metrics";
 import { pulse } from "../../theme/palette";
@@ -50,11 +50,6 @@ const RANGE_OPTIONS = [
   { id: "year" as const, label: "Year" },
 ];
 
-/**
- * Axis and header label. The year view spans 365 days, so a bare "Dec 27 →
- * Nov 27" reads backwards; add the year only when the span crosses one.
- * Same-month spans (Week, Month) stay terse.
- */
 /**
  * Axis and header label. Add the year when the span crosses a calendar year
  * (otherwise a 365-day Year view reads "Dec 27 → Nov 27", backwards) or when
@@ -174,6 +169,10 @@ export default function EngagementOverTimeChart({
 }: EngagementOverTimeChartProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    setHoverIdx(null);
+  }, [range, points.length]);
 
   const chart = useMemo(() => {
     if (points.length === 0) return null;
@@ -344,7 +343,15 @@ export default function EngagementOverTimeChart({
               key={`x-${index}`}
               x={chart.xs[index]}
               y={PADDING.top + INNER_HEIGHT + 16}
-              textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"}
+              textAnchor={
+                points.length === 1
+                  ? "end"
+                  : index === 0
+                    ? "start"
+                    : index === points.length - 1
+                      ? "end"
+                      : "middle"
+              }
               className="fill-quiet text-buzzMicro"
             >
               {formatRangeDate(points[index].timestamp, chart.spansYears)}
@@ -381,7 +388,7 @@ export default function EngagementOverTimeChart({
             strokeLinejoin="round"
           />
 
-          {hoverIdx != null ? (
+          {hovered && hoverIdx != null ? (
             <g>
               <line
                 x1={chart.xs[hoverIdx]}

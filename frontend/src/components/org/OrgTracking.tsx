@@ -10,6 +10,7 @@ import { focusRingClass } from "../../theme/controls";
 import { MOTION } from "../../theme/motion";
 import { cn } from "../../theme/cn";
 import { carrierLabel, knownDestination, type Shipment } from "../../utils/shipments";
+import { safeHttpUrl } from "../../utils/safeHttpUrl";
 
 export function OrgTracking({ shipments }: { shipments: Shipment[] }) {
   const [open, setOpen] = useState(false);
@@ -24,6 +25,7 @@ export function OrgTracking({ shipments }: { shipments: Shipment[] }) {
         {summary}.{" "}
         <button
           type="button"
+          aria-haspopup="dialog"
           data-testid="org-tracking-open"
           className={cn(
             "text-accent hover:underline hover:text-buzz-yellowHover",
@@ -40,24 +42,25 @@ export function OrgTracking({ shipments }: { shipments: Shipment[] }) {
           <ul className="flex flex-col gap-5" data-testid="org-tracking-modal">
             {shipments.map((shipment) => {
               const destination = knownDestination(shipment);
+              const trackHref = safeHttpUrl(shipment.trackUrl);
               return (
                 <li key={shipment.id} className={cn(TEXT.body, "flex flex-col gap-1 text-primary")}>
                   <span className="text-xs text-quiet">{carrierLabel(shipment.carrier)}</span>
-                  {shipment.trackUrl ? (
+                  {trackHref ? (
                     <a
-                      href={shipment.trackUrl}
+                      href={trackHref}
                       target="_blank"
                       rel="noopener noreferrer"
                       data-testid={`track-link-${shipment.id}`}
                       className={cn(
-                        "underline decoration-buzz-paper30 underline-offset-4 transition hover:decoration-primary",
+                        "break-all underline decoration-buzz-paper30 underline-offset-4 transition hover:decoration-primary",
                         focusRingClass,
                       )}
                     >
                       #{shipment.trackingNumber}
                     </a>
                   ) : (
-                    <span>#{shipment.trackingNumber}</span>
+                    <span className="break-all">#{shipment.trackingNumber}</span>
                   )}
                   {destination ? (
                     <span className="max-w-sm text-xs text-quiet">Destination: {destination}</span>
