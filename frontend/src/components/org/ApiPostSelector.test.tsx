@@ -51,6 +51,11 @@ const mockLink = jest.fn();
 const mockProfile = jest.fn(
   (): { data: undefined | { tiktokConnectionStatus: string } } => ({ data: undefined }),
 );
+const mockTikTokFlag = { enabled: true, isLoading: false };
+
+jest.mock("../../api/hooks/useFeatureFlags", () => ({
+  useFeatureFlag: () => mockTikTokFlag,
+}));
 
 jest.mock("../../api/hooks/useOrgHooks", () => ({
   useOrgPosts: () => mockPosts(),
@@ -68,6 +73,8 @@ describe("ApiPostSelector insights", () => {
     mockProfile.mockReturnValue({ data: undefined });
     mockSuggestions.mockReturnValue({ data: [] });
     mockLink.mockClear();
+    mockTikTokFlag.enabled = true;
+    mockTikTokFlag.isLoading = false;
   });
 
   it.each([
@@ -191,5 +198,34 @@ describe("ApiPostSelector insights", () => {
       <ApiPostSelector applicationId={APPLICATION_ID} readOnly />,
     );
     expect(view).toContain("Final figures (account no longer connected)");
+  });
+
+  it("hides the TikTok tab and empty state when tiktok_identity flag is false", () => {
+    mockTikTokFlag.enabled = false;
+    mockPosts.mockReturnValue({ isLoading: false, data: [] });
+    const { container } = renderWithProviders(
+      <ApiPostSelector applicationId={APPLICATION_ID} readOnly />,
+    );
+    // eslint-disable-next-line testing-library/no-container
+    expect(container.querySelector('[data-testid="tab-tiktok"]')).toBeNull();
+    // eslint-disable-next-line testing-library/no-container
+    expect(container.querySelector('[role="tablist"]')).toBeNull();
+    const text = container.textContent ?? "";
+    expect(text).toContain("No Instagram posts found for your account yet.");
+    expect(text).not.toContain("TikTok");
+  });
+
+  it("does not render a dangling separator when relativePostTime is empty", () => {
+    mockPosts.mockReturnValue({
+      isLoading: false,
+      data: [post({ postedAt: Number.NaN, metricsStale: false })],
+    });
+    const { container } = renderWithProviders(
+      <ApiPostSelector applicationId={APPLICATION_ID} readOnly />,
+    );
+    // eslint-disable-next-line testing-library/no-container
+    const listItem = container.querySelector('[data-testid="post-list-instagram"] li');
+    const meta = listItem?.querySelector("p.text-quiet");
+    expect(meta?.textContent).toBe("820 likes · 53 comments");
   });
 });

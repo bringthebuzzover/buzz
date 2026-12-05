@@ -9,8 +9,8 @@
  * `readOnly` (links closed after the wrap grace period) hides all mutating affordances.
  */
 import { useState } from "react";
-import { Camera, Music2 } from "lucide-react";
 import IgPreviousAccountBanner from "./IgPreviousAccountBanner";
+import { useFeatureFlag } from "../../api/hooks/useFeatureFlags";
 import {
   useAcceptSuggestion,
   useDismissSuggestion,
@@ -25,8 +25,7 @@ import {
 } from "../../api/hooks/useOrgHooks";
 import { Button, ErrorBanner } from "../forms/controls";
 import PostCard from "../posts/PostCard";
-import { formatInsightCount } from "../posts/insightMetrics";
-import { relativePostTime } from "../../utils/relativePostTime";
+import { PostMeta } from "../posts/PostMeta";
 import { Card, CardHeader } from "../ui/Card";
 import { Chip } from "../ui/Chip";
 import { Tabs } from "../ui/Tabs";
@@ -52,19 +51,8 @@ const PLATFORM_TABS = [
 /** Pen row and card actions: 36px pills. */
 const pillClass = "h-9 px-4";
 
-function PlatformIcon({ platform }: { platform: string }) {
-  const Icon = platform === "instagram" ? Camera : Music2;
-  return <Icon size={12} aria-hidden className="shrink-0" />;
-}
-
-/** Platform name for a suggestion row. Unknown platforms stay unnamed. */
-function platformLabel(platform: string): string | null {
-  if (platform === "instagram") return "Instagram";
-  if (platform === "tiktok") return "TikTok";
-  return null;
-}
-
 export default function ApiPostSelector({ applicationId, readOnly = false }: Props) {
+  const { enabled: tiktokEnabled } = useFeatureFlag("tiktok_identity");
   const { data: posts, isLoading } = useOrgPosts();
   const { data: profile } = useOrgProfile();
   const refreshPosts = useRefreshOrgPosts();
@@ -78,9 +66,10 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
   // different metrics, so mixing them in one list invites comparing a TikTok
   // view count with Instagram reach.
   const [platformTab, setPlatformTab] = useState<PlatformTab>("instagram");
+  const activeTab: PlatformTab = tiktokEnabled ? platformTab : "instagram";
   const instagramPosts = (posts ?? []).filter((p: PostItem) => p.platform === "instagram");
   const tiktokPosts = (posts ?? []).filter((p: PostItem) => p.platform === "tiktok");
-  const platformPosts = platformTab === "instagram" ? instagramPosts : tiktokPosts;
+  const platformPosts = activeTab === "instagram" ? instagramPosts : tiktokPosts;
   const tiktokEmptyMessage = {
     unlinked: "Connect TikTok on your profile to sync your videos here.",
     connected: "No TikTok videos have been synced yet.",
@@ -133,26 +122,14 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
                     {s.caption || "(no caption)"}
                   </p>
                   <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-quiet">
-                    <PlatformIcon platform={s.platform} />
-                    {platformLabel(s.platform) ? (
-                      <span className="font-medium text-muted">
-                        {platformLabel(s.platform)}
-                      </span>
-                    ) : null}
-                    <span aria-hidden>·</span>
-                    <span>
-                      {`${formatInsightCount(s.likes)} likes · ${formatInsightCount(
-                        s.comments,
-                      )} comments`}
-                    </span>
-                    {s.metricsStale ? (
-                      <>
-                        <span aria-hidden>·</span>
-                        <span data-testid="suggestion-stale-marker">
-                          Final figures (account no longer connected)
-                        </span>
-                      </>
-                    ) : null}
+                    <PostMeta
+                      platform={s.platform}
+                      showPlatformLabel
+                      likes={s.likes}
+                      comments={s.comments}
+                      metricsStale={s.metricsStale}
+                      staleTestId="suggestion-stale-marker"
+                    />
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-2">
@@ -199,24 +176,26 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
           }
         />
 
-        <Tabs
-          label="Post platform"
-          tabs={PLATFORM_TABS}
-          value={platformTab}
-          onChange={setPlatformTab}
-          className="mb-5"
-        />
+        {tiktokEnabled ? (
+          <Tabs
+            label="Post platform"
+            tabs={PLATFORM_TABS}
+            value={activeTab}
+            onChange={setPlatformTab}
+            className="mb-5"
+          />
+        ) : null}
 
         {isLoading ? (
           <Loader label="Loading your posts…" className="py-8" />
         ) : platformPosts.length === 0 ? (
           <CompactEmptyState>
-            {platformTab === "tiktok"
+            {tiktokEnabled && activeTab === "tiktok"
               ? tiktokEmptyMessage
               : "No Instagram posts found for your account yet."}
           </CompactEmptyState>
         ) : (
-          <ul className="flex flex-col gap-3" data-testid={`post-list-${platformTab}`}>
+          <ul className="flex flex-col gap-3" data-testid={`post-list-${activeTab}`}>
             {platformPosts.map((post: PostItem) => {
               const linkedHere = post.linkedApplicationId === applicationId;
               const conflict = post.linkedApplicationId != null && !linkedHere;
@@ -227,20 +206,14 @@ export default function ApiPostSelector({ applicationId, readOnly = false }: Pro
                   thumb={post.thumbnailUrl ?? post.mediaUrl}
                   caption={post.caption || "(no caption)"}
                   meta={
-                    <>
-                      <PlatformIcon platform={post.platform} />
-                      <span>{`${formatInsightCount(post.likes)} likes · ${formatInsightCount(post.comments)} comments`}</span>
-                      <span aria-hidden>·</span>
-                      <span>{relativePostTime(post.postedAt)}</span>
-                      {post.metricsStale ? (
-                        <>
-                          <span aria-hidden>·</span>
-                          <span data-testid="post-stale-marker">
-                            Final figures (account no longer connected)
-                          </span>
-                        </>
-                      ) : null}
-                    </>
+                    <PostMeta
+                      platform={post.platform}
+                      likes={post.likes}
+                      comments={post.comments}
+                      postedAt={post.postedAt}
+                      metricsStale={post.metricsStale}
+                      staleTestId="post-stale-marker"
+                    />
                   }
                   aside={
                     readOnly ? (

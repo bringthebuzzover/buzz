@@ -16,8 +16,7 @@ import { orgCategoryLabel } from "../../types/orgCategory";
 import { safeHttpUrl } from "../../utils/safeHttpUrl";
 import { Button, Select } from "../forms/controls";
 import PostCard from "../posts/PostCard";
-import { formatInsightCount } from "../posts/insightMetrics";
-import { relativePostTime } from "../../utils/relativePostTime";
+import { PostMeta } from "../posts/PostMeta";
 import { Card, CardHeader } from "../ui/Card";
 import { Chip } from "../ui/Chip";
 import { entityLinkClass } from "../ui/navItem";
@@ -186,11 +185,16 @@ export default function ApiDropOrgTable({
                         <span title={p.caption}>{p.caption || "Post"}</span>
                       )
                     }
-                    meta={`${formatInsightCount(p.likes)} likes · ${formatInsightCount(
-                      p.comments,
-                    )} comments · ${relativePostTime(p.postedAt)}${
-                      p.metricsStale ? " · Final figures (account no longer connected)" : ""
-                    }`}
+                    meta={
+                      <PostMeta
+                        platform={p.platform}
+                        showPlatformLabel
+                        likes={p.likes}
+                        comments={p.comments}
+                        postedAt={p.postedAt}
+                        metricsStale={p.metricsStale}
+                      />
+                    }
                   />
                 );
               })}

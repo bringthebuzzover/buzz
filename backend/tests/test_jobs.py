@@ -1651,3 +1651,46 @@ async def test_failure_run_updates_marker_and_inserts_when_missing(db_session, m
     assert inserted.summary == {"error": "job failed"}
     still = list(await db_session.scalars(select(JobRun).where(JobRun.job == "token_cleanup")))
     assert len(still) == 2
+
+
+async def test_metric_sync_skips_stale_source_account_posts(db_session) -> None:
+    """IG posts from a replaced account keep their figures without failing refresh."""
+
+    user, org = await _eligible_sync_org(db_session, suffix="src")
+    user.instagram_user_id = "ig-current"
+    old_ts = utcnow() - timedelta(days=2)
+    stale_post = _raw_post(
+        org.id,
+        caption="old account post",
+        posted_at=utcnow() - timedelta(days=3),
+        likes=55,
+        comments=7,
+        ext="old-media-1",
+    )
+    stale_post.source_account = "ig-previous"
+    stale_post.metrics_updated_at = old_ts
+    live_post = _raw_post(
+        org.id,
+        caption="current account post",
+        posted_at=utcnow() - timedelta(days=1),
+        likes=10,
+        comments=1,
+        ext="live-media-1",
+    )
+    live_post.source_account = "ig-current"
+    db_session.add_all([stale_post, live_post])
+    await db_session.flush()
+
+    seen_media_ids: list[str] = []
+
+    class _TrackingIG(FakeInstagramClient):
+        async def fetch_media(self, long_token: str, media_id: str) -> MediaFields:
+            seen_media_ids.append(media_id)
+            return await super().fetch_media(long_token, media_id)
+
+    result = await sync_metrics(db_session, _TrackingIG())
+    assert result["failures"] == 0
+    assert seen_media_ids == ["live-media-1"]
+    await db_session.refresh(stale_post)
+    assert stale_post.likes == 55
+    assert stale_post.metrics_updated_at == old_ts

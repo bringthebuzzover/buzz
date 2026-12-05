@@ -67,3 +67,30 @@ async def test_config_reports_off_when_the_flag_is_off(
     # Stated explicitly as false, so the SPA does not have to guess from absence.
     assert response.json()["data"]["features"] == {"tiktok_identity": False}
     assert Flag.TIKTOK_IDENTITY.value == "tiktok_identity"
+
+
+@pytest.mark.asyncio
+async def test_config_keeps_tiktok_identity_on_in_staging_without_oauth_creds(
+    app_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        flags,
+        "settings",
+        type(
+            "S",
+            (),
+            {
+                "ENVIRONMENT": "staging",
+                "BRAND_SELF_REGISTRATION_ENABLED": True,
+                "TIKTOK_CLIENT_KEY": "",
+                "TIKTOK_CLIENT_SECRET": "",
+                "TIKTOK_REDIRECT_URI": "",
+            },
+        )(),
+    )
+
+    response = await app_client.get("/api/config")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["features"] == {"tiktok_identity": True}
+    assert flags.is_enabled(Flag.TIKTOK_IDENTITY) is False

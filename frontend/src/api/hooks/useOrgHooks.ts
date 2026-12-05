@@ -24,6 +24,15 @@ type OrgProfileWire = Omit<
 export type OrgProfile = Omit<OrgProfileWire, "tiktokConnectionStatus"> & {
   tiktokConnectionStatus: TiktokConnectionStatus;
 };
+
+function normalizeOrgProfile(data: OrgProfileWire): OrgProfile {
+  return {
+    ...data,
+    tiktokConnectionStatus: normalizeTiktokConnectionStatus(
+      data.tiktokConnectionStatus,
+    ),
+  };
+}
 export type OrgIgChangeRequest =
   components["schemas"]["OrgIgChangeRequestResponse"];
 export type OrgIgChangeRequestState =
@@ -48,12 +57,7 @@ export function useOrgProfile() {
     queryKey: ["org-profile"],
     queryFn: async () => {
       const { data } = await apiFetch<OrgProfileWire>("/api/orgs/me");
-      return {
-        ...data,
-        tiktokConnectionStatus: normalizeTiktokConnectionStatus(
-          data.tiktokConnectionStatus,
-        ),
-      };
+      return normalizeOrgProfile(data);
     },
     enabled: status === "authenticated",
   });
@@ -138,15 +142,18 @@ export function useUpdateOrgProfile(
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: OrgProfileUpdate) => {
-      const { data } = await apiFetch<OrgProfile>("/api/orgs/me", {
+      const { data } = await apiFetch<OrgProfileWire>("/api/orgs/me", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      return data;
+      return normalizeOrgProfile(data);
     },
     onSuccess: (data, payload) => {
-      const profile = queryClient.setQueryData(["org-profile"], data);
+      const profile = queryClient.setQueryData(
+        ["org-profile"],
+        normalizeOrgProfile(data),
+      );
       onSaved?.(profile, payload);
     },
   });

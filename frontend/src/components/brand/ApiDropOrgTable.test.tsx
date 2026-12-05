@@ -201,4 +201,38 @@ describe("ApiDropOrgTable", () => {
     expect(view).not.toContain("Address pending");
     expect(view).not.toContain("Manage shipments");
   });
+
+  it("shows the platform label and icon on each post row and omits dangling separator", () => {
+    const view = renderToString(
+      <ApiDropOrgTable
+        applicants={[
+          {
+            ...erased,
+            accountErased: false,
+            orgName: "Multi Platform Club",
+            attributedPostCount: 2,
+            posts: [
+              { ...linkedPost, id: "ig-post", platform: "instagram", views: 500 },
+              {
+                ...linkedPost,
+                id: "tt-post",
+                platform: "tiktok",
+                url: "https://www.tiktok.com/@club/video/1",
+                caption: "TikTok clip",
+                postedAt: Number.NaN,
+                reach: null,
+                views: 2500,
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+    expect(view).toContain("Instagram");
+    expect(view).toContain("TikTok");
+    expect(view).toContain("lucide-camera");
+    expect(view).toContain("lucide-music-2");
+    expect(view).not.toContain("comments</span><span aria-hidden=\"true\">·</span><span></span>");
+    expect(view).not.toMatch(/comments\s*·\s*(?:<|$)/);
+  });
 });

@@ -1114,3 +1114,38 @@ async def test_profile_fetch_gap_disconnect_does_not_overwrite_new_account(
     assert row.avatar_url == "https://cdn.test/swapped.jpg"
     assert row.refresh_token is not None
     assert decrypt_token(row.refresh_token) == "swapped-refresh"
+
+
+@pytest.mark.asyncio
+async def test_manual_handle_and_config_stay_available_without_oauth_creds(
+    app_client: AsyncClient, db_session
+) -> None:
+    headers, org, _user = await _active_org(db_session)
+
+    cfg = await app_client.get("/api/config")
+    assert cfg.status_code == 200
+    assert cfg.json()["data"]["features"]["tiktok_identity"] is True
+
+    patched = await app_client.patch(
+        "/api/orgs/me",
+        headers=headers,
+        json={"tiktokHandle": "@manual_without_oauth"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["data"]["tiktokConnectionStatus"] == TiktokConnectionStatus.DISABLED.value
+    assert patched.json()["data"]["tiktokHandle"] == "manual_without_oauth"
+    await db_session.refresh(org)
+    assert org.tiktok_handle == "manual_without_oauth"
+
+    bind_resp = await app_client.post("/api/auth/tiktok/bind-start", headers=headers)
+    assert bind_resp.status_code == 404
+    assert (
+        await app_client.post(
+            "/api/auth/tiktok/callback",
+            headers=headers,
+            json={"code": "c", "state": "s"},
+        )
+    ).status_code == 404
+    assert (
+        await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
+    ).status_code == 404

@@ -197,3 +197,68 @@ class TestAdminTablesPatch:
         )
         assert res.status_code == 400
         assert res.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    async def test_patches_org_category_member_count_and_tiktok_handle_together(
+        self, app_client: AsyncClient, db_session
+    ) -> None:
+        user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, user, org_name="Combo Club")
+        org.category = "social"
+        org.member_count = 10
+        org.tiktok_handle = "old_handle"
+        await db_session.flush()
+
+        res = await app_client.patch(
+            f"/api/admin/tables/organizations/{org.id}",
+            json={
+                "fields": {
+                    "category": "fraternity",
+                    "memberCount": 75,
+                    "tiktokHandle": "@next_handle",
+                }
+            },
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 200, res.text
+        row = res.json()["data"]["row"]
+        assert row["category"] == "fraternity"
+        assert row["memberCount"] == 75
+        assert row["tiktokHandle"] == "next_handle"
+
+        await db_session.refresh(org)
+        assert org.category == "fraternity"
+        assert org.member_count == 75
+        assert org.tiktok_handle == "next_handle"
+
+    async def test_rejects_org_tiktok_handle_when_connected_without_mutating_other_fields(
+        self, app_client: AsyncClient, db_session
+    ) -> None:
+        from datetime import timedelta
+
+        from app.models.org_tiktok_connection import OrgTiktokConnection
+        from app.security.token_crypto import encrypt_token
+        from app.timeutils import utcnow
+
+        user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, user, org_name="Connected Club")
+        org.category = "social"
+        org.member_count = 20
+        db_session.add(
+            OrgTiktokConnection(
+                org_id=org.id,
+                open_id="tt-admin-lock",
+                access_token=encrypt_token("tok"),
+                access_token_expires_at=utcnow() + timedelta(hours=1),
+            )
+        )
+        await db_session.flush()
+
+        res = await app_client.patch(
+            f"/api/admin/tables/organizations/{org.id}",
+            json={"fields": {"category": "fraternity", "memberCount": 99, "tiktokHandle": "nope"}},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 409
+        await db_session.refresh(org)
+        assert org.category == "social"
+        assert org.member_count == 20

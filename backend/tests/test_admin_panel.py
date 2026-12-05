@@ -19,6 +19,7 @@ from app.models.enums import (
     ApplicationDecision,
     BrandStatus,
     OrgUserStatus,
+    Platform,
     PortalRole,
     SocialMediaProductType,
 )
@@ -692,6 +693,104 @@ class TestHealth:
         data = res.json()["data"]
         assert _signal(data, "silent", "posts_never_refreshed")["count"] == 1
         assert _signal(data, "pipeline", "metric_sync")["count"] == 1
+
+    async def test_tiktok_posts_excluded_from_posts_missing_insights(
+        self, app_client: AsyncClient, db_session
+    ):
+        """TikTok exposes no Instagram insights endpoint; omitting views is not IG scope debt."""
+
+        user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, user)
+        tt = await make_social_post(db_session, org, caption="tiktok video")
+        tt.platform = Platform.TIKTOK.value
+        tt.external_id = "tt-no-views"
+        tt.metrics_updated_at = utcnow()
+        tt.reach = None
+        tt.views = None
+        tt.total_interactions = None
+
+        ig = await make_social_post(db_session, org, caption="ig missing insights")
+        ig.platform = Platform.INSTAGRAM.value
+        ig.external_id = "ig-no-insights"
+        ig.metrics_updated_at = utcnow()
+        ig.reach = None
+        ig.views = None
+        ig.total_interactions = None
+        await db_session.flush()
+
+        res = await app_client.get("/api/admin/health", headers=await admin_headers(db_session))
+        data = res.json()["data"]
+        assert _signal(data, "silent", "posts_missing_insights")["count"] == 1
+
+    async def test_frozen_and_stale_source_posts_excluded_from_metric_sync_stale(
+        self, app_client: AsyncClient, db_session
+    ):
+        """Frozen posts and posts from disconnected/replaced accounts cannot refresh."""
+
+        from app.models.org_tiktok_connection import OrgTiktokConnection
+        from app.security.token_crypto import encrypt_token
+
+        user = await persist(
+            db_session, make_user(role=PortalRole.ORG, instagram_user_id="ig-live")
+        )
+        org = await make_org(db_session, user)
+        db_session.add(
+            OrgTiktokConnection(
+                org_id=org.id,
+                open_id="tt-live",
+                access_token=encrypt_token("tok"),
+                access_token_expires_at=utcnow() + timedelta(hours=1),
+            )
+        )
+        stale_ts = utcnow() - timedelta(hours=30)
+
+        frozen = await make_social_post(db_session, org, caption="frozen")
+        frozen.external_id = "ig-frozen"
+        frozen.metrics_frozen_at = utcnow()
+        frozen.metrics_updated_at = stale_ts
+
+        ig_old = await make_social_post(db_session, org, caption="ig old account")
+        ig_old.external_id = "ig-old"
+        ig_old.source_account = "ig-replaced"
+        ig_old.metrics_updated_at = stale_ts
+
+        tt_old = await make_social_post(db_session, org, caption="tt old account")
+        tt_old.platform = Platform.TIKTOK.value
+        tt_old.external_id = "tt-old"
+        tt_old.source_account = "tt-replaced"
+        tt_old.metrics_updated_at = stale_ts
+
+        # Disconnected TikTok org: recorded source_account is stale.
+        disconnected_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        disconnected_org = await make_org(db_session, disconnected_user, org_name="Disconnected TT")
+        tt_disc = await make_social_post(db_session, disconnected_org, caption="tt disconnected")
+        tt_disc.platform = Platform.TIKTOK.value
+        tt_disc.external_id = "tt-disc"
+        tt_disc.source_account = "tt-gone"
+        tt_disc.metrics_updated_at = stale_ts
+
+        # Still refreshable: legacy null source_account, live IG, live TikTok.
+        ig_legacy = await make_social_post(db_session, org, caption="ig legacy")
+        ig_legacy.external_id = "ig-legacy"
+        ig_legacy.source_account = None
+        ig_legacy.metrics_updated_at = stale_ts
+
+        ig_live = await make_social_post(db_session, org, caption="ig live")
+        ig_live.external_id = "ig-live-post"
+        ig_live.source_account = "ig-live"
+        ig_live.metrics_updated_at = stale_ts
+
+        tt_live = await make_social_post(db_session, org, caption="tt live")
+        tt_live.platform = Platform.TIKTOK.value
+        tt_live.external_id = "tt-live-post"
+        tt_live.source_account = "tt-live"
+        tt_live.metrics_updated_at = stale_ts
+
+        await db_session.flush()
+
+        res = await app_client.get("/api/admin/health", headers=await admin_headers(db_session))
+        data = res.json()["data"]
+        assert _signal(data, "pipeline", "metric_sync")["count"] == 3
 
 
 class TestAdminSeatDecisions:

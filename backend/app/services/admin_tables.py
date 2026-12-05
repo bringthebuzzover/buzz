@@ -456,10 +456,8 @@ async def _patch_user(db: AsyncSession, user: User, updates: dict[str, Any]) -> 
 async def _patch_org(db: AsyncSession, org: Organization, updates: dict[str, Any]) -> None:
     from app.services.tiktok_link import assert_manual_tiktok_editable, get_connection_for_org
 
-    if "category" in updates:
-        _set_category(org, updates.pop("category"))
-    if "member_count" in updates:
-        org.member_count = _nonneg_int(updates.pop("member_count"), "member_count")
+    # Lock and refresh before mutating any column so populate_existing=True
+    # does not wipe prior edits in the same PATCH.
     if "tiktok_handle" in updates:
         locked_org = await db.scalar(
             select(Organization)
@@ -474,6 +472,10 @@ async def _patch_org(db: AsyncSession, org: Organization, updates: dict[str, Any
         assert_manual_tiktok_editable(connection)
         raw = updates.pop("tiktok_handle")
         org.tiktok_handle = canonical_instagram_handle(raw) or None if raw else None
+    if "category" in updates:
+        _set_category(org, updates.pop("category"))
+    if "member_count" in updates:
+        org.member_count = _nonneg_int(updates.pop("member_count"), "member_count")
     for key, value in updates.items():
         if isinstance(value, str):
             value = value.strip() or None

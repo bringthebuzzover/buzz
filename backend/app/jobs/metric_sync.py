@@ -47,7 +47,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,6 +88,17 @@ _INSIGHT_COLUMNS = (
     "ig_reels_avg_watch_time",
     "ig_reels_video_view_total_time",
 )
+
+
+def _source_account_clause(user: User) -> Any:
+    """Match legacy rows (null provenance) or rows belonging to ``user``."""
+
+    if user.instagram_user_id is None:
+        return SocialPost.source_account.is_(None)
+    return or_(
+        SocialPost.source_account.is_(None),
+        SocialPost.source_account == user.instagram_user_id,
+    )
 
 
 def _parse_ts(value: str) -> datetime | None:
@@ -404,6 +415,7 @@ class _MetricBatch:
                         or post_metrics_are_frozen(current_post)
                         or current_post.external_id != external_id
                         or current_post.org_id != org.id
+                        or current_post.source_account not in (None, user.instagram_user_id)
                     ):
                         continue
                     post = current_post
@@ -655,6 +667,7 @@ async def sync_metrics_for_orgs(
                     SocialPost.metrics_frozen_at.is_(None),
                     SocialPost.external_id.notlike("frozen-%"),
                     SocialPost.external_id.notlike("erased-%"),
+                    _source_account_clause(user),
                 )
             )
         )

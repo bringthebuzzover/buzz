@@ -35,6 +35,7 @@ from app.models.enums import (
     BrandStatus,
     DropStage,
     OrgUserStatus,
+    Platform,
     PortalRole,
     SocialMediaProductType,
 )
@@ -42,6 +43,7 @@ from app.models.job_run import JobRun
 from app.models.notify_me import NotifyMe
 from app.models.org_ig_change_request import OrgIgChangeRequest
 from app.models.org_shipping_change_request import OrgShippingChangeRequest
+from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.models.post_link import PostCampaignLink
 from app.models.post_suggestion import PostCampaignSuggestion
@@ -272,6 +274,9 @@ async def _signal_counts(db: AsyncSession, now: datetime) -> dict[str, int]:
         "posts_missing_insights": await _scalar_int(
             db,
             select(func.count(SocialPost.id)).where(
+                # TikTok exposes no insights endpoint (reach/total_interactions
+                # are always NULL, and view_count may be omitted).
+                SocialPost.platform == Platform.INSTAGRAM.value,
                 SocialPost.metrics_updated_at.is_not(None),
                 SocialPost.reach.is_(None),
                 SocialPost.views.is_(None),
@@ -303,9 +308,30 @@ async def _signal_counts(db: AsyncSession, now: datetime) -> dict[str, int]:
         # --- Inferred pipeline health ---
         "metric_sync_stale": await _scalar_int(
             db,
-            select(func.count(SocialPost.id)).where(
+            select(func.count(SocialPost.id))
+            .join(Organization, Organization.id == SocialPost.org_id)
+            .join(User, User.id == Organization.user_id)
+            .outerjoin(
+                OrgTiktokConnection,
+                OrgTiktokConnection.org_id == SocialPost.org_id,
+            )
+            .where(
                 SocialPost.posted_at >= metric_cutoff,
                 SocialPost.media_product_type != SocialMediaProductType.STORY.value,
+                SocialPost.metrics_frozen_at.is_(None),
+                or_(
+                    SocialPost.source_account.is_(None),
+                    and_(
+                        SocialPost.platform == Platform.INSTAGRAM.value,
+                        User.instagram_user_id.is_not(None),
+                        SocialPost.source_account == User.instagram_user_id,
+                    ),
+                    and_(
+                        SocialPost.platform == Platform.TIKTOK.value,
+                        OrgTiktokConnection.open_id.is_not(None),
+                        SocialPost.source_account == OrgTiktokConnection.open_id,
+                    ),
+                ),
                 or_(
                     SocialPost.metrics_updated_at.is_(None),
                     SocialPost.metrics_updated_at < stale_before,
