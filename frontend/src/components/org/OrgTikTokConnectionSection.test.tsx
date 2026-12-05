@@ -57,6 +57,33 @@ describe("OrgTikTokConnectionSection", () => {
     expect(onConnect).toHaveBeenCalled();
   });
 
+  it("keeps a typed manual handle visible and editable while OAuth is unlinked", () => {
+    const { container } = renderWithProviders(
+      <OrgTikTokConnectionSection
+        status="unlinked"
+        effectiveHandle="samplecampusorg"
+        onConnect={() => {}}
+      />,
+    );
+    // The org's own typed handle must not be replaced by "Not connected".
+    expect(container.textContent).not.toContain("Not connected");
+    expect(
+      container.querySelector('[data-testid="org-tiktok-manual-handle"]')?.textContent,
+    ).toBe("@samplecampusorg");
+    // Both paths stay available: connect via OAuth, or edit the handle inline.
+    expect(container.querySelector('[data-testid="org-tiktok-connect"]')).toBeTruthy();
+    const edit = container.querySelector(
+      '[data-testid="org-tiktok-edit-handle"]',
+    ) as HTMLButtonElement;
+    expect(edit).toBeTruthy();
+    act(() => edit.click());
+    const input = container.querySelector(
+      '[data-testid="org-tiktok-manual-handle-input"]',
+    ) as HTMLInputElement;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe("samplecampusorg");
+  });
+
   it("shows only the handle and disconnect when linked", () => {
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection

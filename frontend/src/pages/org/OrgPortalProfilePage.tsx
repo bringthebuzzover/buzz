@@ -250,7 +250,13 @@ export default function OrgPortalProfilePage() {
       {header}
 
       <div className="flex flex-col gap-6">
-        <div className="grid items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {/*
+          `items-start` + a shared min-height on each card: the row keeps one
+          stable height across TikTok states, but a card that grows for its own
+          reason (email verification form, manual handle edit) no longer drags
+          the other two taller with it.
+        */}
+        <div className="grid items-start gap-6 md:grid-cols-2 lg:grid-cols-3">
           <div className="md:col-span-2 lg:col-span-1">
             <EduEmailRotatePanel
               liveEmail={data.eduEmail}

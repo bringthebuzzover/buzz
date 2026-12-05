@@ -87,12 +87,14 @@ export default function OrgTikTokConnectionSection({
 
   const linked = isTikTokLinkedStatus(status);
   const disabled = status === "disabled";
+  /** Unlinked is "OAuth is on, nothing connected yet"; the typed handle is still ours. */
+  const manualOnly = disabled || status === "unlinked";
   const showConnect = canTikTokConnect(status) && !viewingAs;
   const showReconnect = status === "reconnect_required" && !viewingAs;
   const showDisconnect = linked && !viewingAs;
-  const showManualEdit = disabled && !viewingAs && !editing;
+  const showManualEdit = manualOnly && !viewingAs && !editing;
 
-  const profileUrl = linked || disabled ? tiktokProfileUrl(effectiveHandle) : null;
+  const profileUrl = linked || manualOnly ? tiktokProfileUrl(effectiveHandle) : null;
   const handleDisplay = atTikTokHandle(effectiveHandle);
   const verified = Boolean(status === "connected" && effectiveHandle);
   const manualBusy = savingHandle || updateProfile.isPending;
@@ -146,7 +148,7 @@ export default function OrgTikTokConnectionSection({
     <Card
       kind="panel"
       pad="card"
-      className="flex h-full flex-col gap-4"
+      className="flex min-h-[13.25rem] flex-col gap-4"
       data-testid="org-tiktok-section"
     >
       <h2 className={TEXT.h3}>TikTok identity</h2>
@@ -170,7 +172,7 @@ export default function OrgTikTokConnectionSection({
             ) : null}
           </p>
         </div>
-      ) : disabled ? (
+      ) : manualOnly ? (
         editing && !viewingAs ? (
           <form
             onSubmit={(e) => void onSaveManual(e)}
@@ -214,13 +216,22 @@ export default function OrgTikTokConnectionSection({
         ) : (
           <div>
             <p className="text-xs text-quiet">Handle</p>
-            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-primary">
-              <HandleValue
-                profileUrl={profileUrl}
-                handleDisplay={handleDisplay}
-                testId="org-tiktok-manual-handle"
-              />
-            </p>
+            {effectiveHandle || disabled ? (
+              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-primary">
+                <HandleValue
+                  profileUrl={profileUrl}
+                  handleDisplay={handleDisplay}
+                  testId="org-tiktok-manual-handle"
+                />
+              </p>
+            ) : (
+              <p
+                className="mt-1 text-sm text-primary"
+                data-testid="org-tiktok-none"
+              >
+                Not connected
+              </p>
+            )}
           </div>
         )
       ) : (

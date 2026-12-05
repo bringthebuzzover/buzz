@@ -48,6 +48,7 @@ from app.services.tiktok import (
     TikTokClient,
     TiktokRotatedRefreshError,
     TiktokVideo,
+    tiktok_configured,
 )
 from app.services.tiktok_connection import _apply_rotated_refresh, _apply_token_bundle
 from app.services.tiktok_link import (
@@ -237,9 +238,18 @@ async def sync_tiktok_metrics(db: AsyncSession, tt: TikTokClient) -> dict[str, A
             "tiktok_truncated",
             "tiktok_skipped_token",
             "tiktok_skipped_scope",
+            "tiktok_skipped_unconfigured",
         ),
         0,
     )
+
+    # Without credentials every refresh would be sent with an empty client key,
+    # be classified as temporary, and leave rows reporting "connected" for up to
+    # a year while nothing syncs. Skip the run and say so in the stats instead.
+    if not tiktok_configured():
+        stats["tiktok_skipped_unconfigured"] = 1
+        logger.warning("tiktok sync skipped: credentials are not configured")
+        return stats
 
     rows = list(
         await db.execute(

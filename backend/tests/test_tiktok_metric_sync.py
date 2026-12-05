@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app import errors
+from app.config import settings
 from app.exceptions import BuzzAPIException
 from app.jobs.tiktok_metric_sync import _MAX_PAGES, sync_tiktok_metrics
 from app.models.enums import Platform
@@ -875,3 +876,31 @@ async def test_refresh_without_video_list_updates_scope_and_skips(
     assert stats["tiktok_posts_discovered"] == 0
     assert fake_tiktok.refresh_calls == 1
     assert fake_tiktok.list_videos_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_sync_skips_entirely_when_credentials_are_unconfigured(
+    db_session, fake_tiktok: FakeTikTokClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Removing the provider keys must stop the run instead of failing per org.
+
+    Otherwise every org is asked for a refresh with an empty client key, those
+    errors look temporary, and rows keep reporting "connected" while nothing syncs.
+    """
+
+    org = await _connected_org(db_session)
+    fake_tiktok.videos = [_video("v1")]
+    monkeypatch.setattr(settings, "TIKTOK_CLIENT_KEY", "")
+    monkeypatch.setattr(settings, "TIKTOK_CLIENT_SECRET", "")
+
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    assert stats["tiktok_skipped_unconfigured"] == 1
+    assert stats["tiktok_orgs"] == 0
+    assert stats["tiktok_posts_discovered"] == 0
+    assert not fake_tiktok.list_videos_calls
+    connection = await db_session.scalar(
+        select(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id)
+    )
+    assert connection is not None
+    assert connection.reconnect_required is False
