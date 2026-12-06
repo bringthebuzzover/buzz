@@ -245,6 +245,7 @@ class AdminStageCount(CamelModel):
 
 
 class AdminOverviewResponse(CamelModel):
+    test_org_login_enabled: bool = False
     generated_at: datetime
     queues: list[AdminQueueItem]
     stages: list[AdminStageCount] = []

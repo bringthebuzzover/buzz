@@ -104,3 +104,17 @@ def test_per_org_flag_targets_nobody_until_targeting_exists(
         ),
     )
     assert flags.is_enabled(Flag.TIKTOK_IDENTITY) is False
+
+
+def test_staging_test_org_login_is_staging_only_and_not_public(env) -> None:
+    env("development")
+    assert flags.is_enabled(Flag.STAGING_TEST_ORG_LOGIN) is False
+    assert "staging_test_org_login" not in flags.public_flags()
+
+    env("staging")
+    assert flags.is_enabled(Flag.STAGING_TEST_ORG_LOGIN) is True
+    assert "staging_test_org_login" not in flags.public_flags()
+
+    env("production")
+    assert flags.is_enabled(Flag.STAGING_TEST_ORG_LOGIN) is False
+    assert "staging_test_org_login" not in flags.public_flags()

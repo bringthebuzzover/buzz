@@ -3039,6 +3039,11 @@
             "title": "Stages",
             "type": "array"
           },
+          "testOrgLoginEnabled": {
+            "default": false,
+            "title": "Testorgloginenabled",
+            "type": "boolean"
+          },
           "warnings": {
             "items": {
               "$ref": "#/components/schemas/AdminWarningItem"
@@ -11497,6 +11502,13 @@
         "title": "SuggestionResponse",
         "type": "object"
       },
+      "TestOrgLoginRequest": {
+        "additionalProperties": false,
+        "description": "No identity selection is accepted by the test-org login endpoint.",
+        "properties": {},
+        "title": "TestOrgLoginRequest",
+        "type": "object"
+      },
       "TiktokBindStartResponse": {
         "properties": {
           "authorizeUrl": {
@@ -15769,6 +15781,66 @@
           }
         },
         "summary": "Admin Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/admin/test-org-login": {
+      "post": {
+        "description": "Replace the admin session with a fixed, audited, 15-minute org session.",
+        "operationId": "start_test_org_session_api_auth_admin_test_org_login_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestOrgLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_TokenResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Start Test Org Session",
         "tags": [
           "auth"
         ]

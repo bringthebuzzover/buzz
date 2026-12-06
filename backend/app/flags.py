@@ -60,6 +60,7 @@ class Flag(StrEnum):
     """Every flag, by key. Keys are stable: they appear in API payloads."""
 
     TIKTOK_IDENTITY = "tiktok_identity"
+    STAGING_TEST_ORG_LOGIN = "staging_test_org_login"
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +114,16 @@ _REGISTRY: Final[dict[Flag, FlagSpec]] = {
         # environment enables the flag without OAuth credentials; OAuth routes
         # and sync still check is_enabled() (which enforces requires).
         public_requires_configured=False,
+    ),
+    Flag.STAGING_TEST_ORG_LOGIN: FlagSpec(
+        key=Flag.STAGING_TEST_ORG_LOGIN,
+        description=(
+            "Allow admins to start a capped 15-minute session for the fixed "
+            "synthetic test organization on staging."
+        ),
+        environments={"development": False, "staging": True, "production": False},
+        public_requires_configured=False,
+        owner="engineering",
     ),
 }
 
