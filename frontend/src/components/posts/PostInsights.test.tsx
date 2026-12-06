@@ -1,41 +1,59 @@
 import { renderToString } from "react-dom/server";
 import PostInsights from "./PostInsights";
-import { INSIGHT_MISSING } from "./insightMetrics";
 
 describe("PostInsights", () => {
-  it("renders feed metrics with an em dash for values Graph did not store", () => {
+  it("renders Views, Shares and Reach in that order, in both platforms", () => {
+    const view = renderToString(
+      <PostInsights post={{ platform: "instagram", reach: 4100, views: 12400, shares: 12 }} />,
+    );
+    // No platform heading: the row above already identifies the platform.
+    expect(view).not.toContain("Instagram insights");
+    const order = ["Views", "Shares", "Reach"].map((label) => view.indexOf(label));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(view).toContain("12,400");
+    expect(view).toContain("4,100");
+  });
+
+  it("drops the insights we no longer show", () => {
     const view = renderToString(
       <PostInsights
         post={{
           platform: "instagram",
-          mediaProductType: "FEED",
-          reach: 1240,
-          views: null,
-          saved: 0,
-          shares: 18,
-          totalInteractions: 88,
-          profileVisits: 12,
-          profileActivity: null,
-          follows: 2,
-        }}
+          reach: 900,
+          views: 2100,
+          shares: 0,
+          // Stored on the post, but no longer rendered.
+          saved: 7,
+        } as never}
       />,
     );
-    expect(view).toContain("Instagram insights");
-    expect(view).toContain("Reach");
-    expect(view).toContain("1,240");
-    expect(view).toContain("Views");
-    expect(view).toContain(INSIGHT_MISSING);
-    expect(view).toContain("Saves");
-    expect(view).toContain(">0<");
-    expect(view).not.toContain("Avg watch time");
-    expect(view).not.toContain("undefined");
-    expect(view).not.toContain("NaN");
+    for (const label of [
+      "Saves",
+      "Avg watch time",
+      "Total watch time",
+      "Skip rate",
+      "Profile visits",
+      "Follows",
+      "Total interactions",
+      "Profile activity",
+    ]) {
+      expect(view).not.toContain(label);
+    }
   });
 
-  it("renders nothing for a non-Instagram post", () => {
+  it("shows no insight block at all when nothing has synced", () => {
+    expect(renderToString(<PostInsights post={{ platform: "instagram" }} />)).toBe("");
+  });
+
+  it("uses the same tile layout for TikTok with no Reach tile", () => {
     const view = renderToString(
-      <PostInsights post={{ platform: "tiktok", mediaProductType: "FEED", reach: 1 }} />,
+      <PostInsights post={{ platform: "tiktok", reach: 999, views: 41000, shares: 12 }} />,
     );
-    expect(view).toBe("");
+    expect(view).not.toContain("TikTok insights");
+    expect(view).toContain("Views");
+    expect(view).toContain("41,000");
+    expect(view).toContain("Shares");
+    expect(view).not.toContain("Reach");
   });
 });

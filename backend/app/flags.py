@@ -88,6 +88,7 @@ class FlagSpec:
     description: str
     environments: dict[Environment, bool] = field(default_factory=dict)
     requires: tuple[str, ...] = ()
+    public_requires_configured: bool = True
     per_org: bool = False
     owner: str = "engineering"
 
@@ -108,6 +109,10 @@ _REGISTRY: Final[dict[Flag, FlagSpec]] = {
             "TIKTOK_CLIENT_SECRET",
             "TIKTOK_REDIRECT_URI",
         ),
+        # Manual TikTok handle editing and the TikTok tab still work when the
+        # environment enables the flag without OAuth credentials; OAuth routes
+        # and sync still check is_enabled() (which enforces requires).
+        public_requires_configured=False,
     ),
 }
 
@@ -144,7 +149,12 @@ def is_configured(flag: Flag) -> bool:
     return all(_setting_present(name) for name in spec(flag).requires)
 
 
-def is_enabled(flag: Flag, *, org: Organization | None = None) -> bool:
+def is_enabled(
+    flag: Flag,
+    *,
+    org: Organization | None = None,
+    require_configured: bool = True,
+) -> bool:
     """Evaluate a flag for this process and, when relevant, this organization.
 
     This is the server-side authority. Call it in routes and services; never
@@ -157,7 +167,7 @@ def is_enabled(flag: Flag, *, org: Organization | None = None) -> bool:
     rule = spec(flag)
     if not rule.environments.get(environment(), False):
         return False
-    if not is_configured(flag):
+    if require_configured and not is_configured(flag):
         # A missing credential means the feature cannot work, so it must not
         # half-exist. Surfaced by misconfigured_flags() rather than failing
         # silently.
@@ -182,7 +192,14 @@ def public_flags(*, org: Organization | None = None) -> dict[str, bool]:
     A flag missing from the payload is off: clients default to disabled.
     """
 
-    return {flag.value: is_enabled(flag, org=org) for flag in _PUBLIC}
+    return {
+        flag.value: is_enabled(
+            flag,
+            org=org,
+            require_configured=spec(flag).public_requires_configured,
+        )
+        for flag in _PUBLIC
+    }
 
 
 def misconfigured_flags() -> list[Flag]:

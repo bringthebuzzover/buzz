@@ -98,7 +98,7 @@ export default function EduEmailRotatePanel({
   };
 
   return (
-    <Card kind="panel" pad="card" className="flex flex-col gap-5 text-left">
+    <Card kind="panel" pad="card" className="flex h-full flex-col gap-5 text-left">
       <h2 className={TEXT.h3}>School email</h2>
       <div>
         <p className="text-xs text-quiet">Email</p>
@@ -139,7 +139,7 @@ export default function EduEmailRotatePanel({
         <button
           type="button"
           onClick={() => setShowForm(true)}
-          className={cn(quietLinkClass, "self-start")}
+          className={cn(quietLinkClass, "mt-auto self-start")}
         >
           <Pencil size={14} aria-hidden />
           Change school email

@@ -1463,6 +1463,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/tiktok/bind-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tiktok Bind Start Route
+         * @description Mint TikTok OAuth state for the signed-in active org (profile link only).
+         */
+        post: operations["tiktok_bind_start_route_api_auth_tiktok_bind_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/tiktok/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tiktok Callback Route
+         * @description Complete TikTok profile bind for the authenticated org (no session mint).
+         */
+        post: operations["tiktok_callback_route_api_auth_tiktok_callback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/verify-email": {
         parameters: {
             query?: never;
@@ -2490,6 +2530,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orgs/me/tiktok/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disconnect My Tiktok
+         * @description Revoke TikTok when possible; always clear the local connection row.
+         */
+        post: operations["disconnect_my_tiktok_api_orgs_me_tiktok_disconnect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orgs/me/tiktok/refresh-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh My Tiktok Profile
+         * @description Fetch the latest TikTok profile snapshot for the linked account.
+         */
+        post: operations["refresh_my_tiktok_profile_api_orgs_me_tiktok_refresh_profile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orgs/onboarding": {
         parameters: {
             query?: never;
@@ -3437,6 +3517,7 @@ export interface components {
             status: string;
             /** Tiktokhandle */
             tiktokHandle: string | null;
+            tiktokProfile?: components["schemas"]["OrgTiktokProfileResponse"] | null;
             /** University */
             university: string | null;
             /**
@@ -4130,6 +4211,11 @@ export interface components {
             mediaUrl: string | null;
             /** Metricsfrozenat */
             metricsFrozenAt?: number | null;
+            /**
+             * Metricsstale
+             * @default false
+             */
+            metricsStale: boolean;
             /** Platform */
             platform: string;
             /** Postedat */
@@ -4976,6 +5062,15 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** DataResponse[OrgTiktokProfileResponse] */
+        DataResponse_OrgTiktokProfileResponse_: {
+            data?: components["schemas"]["OrgTiktokProfileResponse"] | null;
+            error?: components["schemas"]["ErrorDetail"] | null;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** DataResponse[PostResponse] */
         DataResponse_PostResponse_: {
             data?: components["schemas"]["PostResponse"] | null;
@@ -5033,6 +5128,24 @@ export interface components {
         /** DataResponse[ShipmentItem] */
         DataResponse_ShipmentItem_: {
             data?: components["schemas"]["ShipmentItem"] | null;
+            error?: components["schemas"]["ErrorDetail"] | null;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** DataResponse[TiktokBindStartResponse] */
+        DataResponse_TiktokBindStartResponse_: {
+            data?: components["schemas"]["TiktokBindStartResponse"] | null;
+            error?: components["schemas"]["ErrorDetail"] | null;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** DataResponse[TiktokDisconnectResponse] */
+        DataResponse_TiktokDisconnectResponse_: {
+            data?: components["schemas"]["TiktokDisconnectResponse"] | null;
             error?: components["schemas"]["ErrorDetail"] | null;
             /** Meta */
             meta?: {
@@ -5807,8 +5920,10 @@ export interface components {
             shippingState?: string | null;
             /** State */
             state: string | null;
+            tiktokConnectionStatus: components["schemas"]["TiktokConnectionStatus"];
             /** Tiktokhandle */
             tiktokHandle: string | null;
+            tiktokProfile?: components["schemas"]["OrgTiktokProfileResponse"] | null;
             /** University */
             university: string;
         };
@@ -5912,6 +6027,34 @@ export interface components {
             pending?: components["schemas"]["OrgShippingChangeRequestResponse"] | null;
         };
         /**
+         * OrgTiktokProfileResponse
+         * @description Read-only TikTok account snapshot from the org's OAuth connection.
+         */
+        OrgTiktokProfileResponse: {
+            /** Avatarurl */
+            avatarUrl?: string | null;
+            /** Biodescription */
+            bioDescription?: string | null;
+            /** Displayname */
+            displayName?: string | null;
+            /** Followercount */
+            followerCount?: number | null;
+            /** Followingcount */
+            followingCount?: number | null;
+            /** Handle */
+            handle?: string | null;
+            /** Isverified */
+            isVerified?: boolean | null;
+            /** Likescount */
+            likesCount?: number | null;
+            /** Profileurl */
+            profileUrl?: string | null;
+            /** Syncedat */
+            syncedAt?: number | null;
+            /** Videocount */
+            videoCount?: number | null;
+        };
+        /**
          * PostResponse
          * @description One of the caller org's social posts (architecture §7.4.2).
          *
@@ -5951,6 +6094,11 @@ export interface components {
             mediaType: string;
             /** Mediaurl */
             mediaUrl: string | null;
+            /**
+             * Metricsstale
+             * @default false
+             */
+            metricsStale: boolean;
             /** Metricsupdatedat */
             metricsUpdatedAt: number | null;
             /**
@@ -6159,6 +6307,13 @@ export interface components {
             /** Matchreason */
             matchReason: string;
             /**
+             * Metricsstale
+             * @default false
+             */
+            metricsStale: boolean;
+            /** Platform */
+            platform: string;
+            /**
              * Postid
              * Format: uuid
              */
@@ -6169,6 +6324,32 @@ export interface components {
             thumbnailUrl: string | null;
             /** Url */
             url: string;
+        };
+        /** TiktokBindStartResponse */
+        TiktokBindStartResponse: {
+            /** Authorizeurl */
+            authorizeUrl: string;
+        };
+        /**
+         * TiktokCallbackRequest
+         * @description Body for ``POST /api/auth/tiktok/callback``.
+         */
+        TiktokCallbackRequest: {
+            /** Code */
+            code: string;
+            /** State */
+            state: string;
+        };
+        /**
+         * TiktokConnectionStatus
+         * @description Org profile TikTok OAuth surface (wire-only; not a PG enum).
+         * @enum {string}
+         */
+        TiktokConnectionStatus: "disabled" | "unlinked" | "connected" | "reconnect_required";
+        /** TiktokDisconnectResponse */
+        TiktokDisconnectResponse: {
+            /** Revoked */
+            revoked: boolean;
         };
         /**
          * TokenResponse
@@ -8867,6 +9048,72 @@ export interface operations {
             };
         };
     };
+    tiktok_bind_start_route_api_auth_tiktok_bind_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_TiktokBindStartResponse_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
+    tiktok_callback_route_api_auth_tiktok_callback_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TiktokCallbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_OkResponse_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
     verify_email_endpoint_api_auth_verify_email_post: {
         parameters: {
             query?: never;
@@ -10795,6 +11042,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataResponse_OrgShippingChangeRequestResponse_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
+    disconnect_my_tiktok_api_orgs_me_tiktok_disconnect_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_TiktokDisconnectResponse_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
+    refresh_my_tiktok_profile_api_orgs_me_tiktok_refresh_profile_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_OrgTiktokProfileResponse_"];
                 };
             };
             /** @description Unprocessable Entity */

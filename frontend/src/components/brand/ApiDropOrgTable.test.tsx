@@ -45,6 +45,7 @@ const linkedPost: BrandDropPost = {
   postedAt: 1,
   likes: 410,
   comments: 22,
+  metricsStale: false,
   platform: "instagram",
   reach: 900,
   views: null,
@@ -112,7 +113,7 @@ describe("ApiDropOrgTable", () => {
     );
   });
 
-  it("shows Instagram insights on a linked post, including an em dash for missing values", () => {
+  it("shows only the Instagram insights that have values", () => {
     const view = renderToString(
       <ApiDropOrgTable
         applicants={[{ ...erased, accountErased: false, orgName: "Campus Club", attributedPostCount: 1, attributedLikes: 410, attributedComments: 22, attributedEngagement: 432, posts: [linkedPost] }]}
@@ -122,15 +123,16 @@ describe("ApiDropOrgTable", () => {
     expect(view).toContain("1 post · 410 likes · 22 comments · 432 engagement");
     expect(view).toContain("410 likes");
     expect(view).toContain("22 comments");
-    expect(view).toContain("Instagram insights");
     expect(view).toContain("Reach");
     expect(view).toContain("900");
-    expect(view).toContain("Views");
-    expect(view).toContain(INSIGHT_MISSING);
-    expect(view).toContain("Saves");
+    // Metrics Graph never stored are omitted, not rendered as dashes.
+    expect(view).not.toContain(INSIGHT_MISSING);
     expect(view).toContain("Shares");
-    expect(view).toContain("Profile visits");
-    expect(view).toContain("Follows");
+    // This fixture stores no views, so the tile is dropped, not dashed.
+    expect(view).not.toContain("Views");
+    // Insights we no longer show, even when the post stores them.
+    expect(view).not.toContain("Saves");
+    expect(view).not.toContain("Profile visits");
     expect(view).not.toContain("Avg watch time");
     expect(view).not.toContain("undefined");
     expect(view).not.toContain("NaN");
@@ -161,41 +163,20 @@ describe("ApiDropOrgTable", () => {
     expect(view).not.toContain("image-fallback");
   });
 
-  it("renders a reel skip rate as a percentage and never above 100%", () => {
+  it("labels a post from a replaced account as final", () => {
     const view = renderToString(
       <ApiDropOrgTable
         applicants={[
           {
             ...erased,
             accountErased: false,
-            orgName: "Epsilon Nu Tau",
-            posts: [
-              {
-                ...linkedPost,
-                caption: "Purpose philanthropy",
-                mediaType: "VIDEO",
-                mediaProductType: "REELS",
-                reelsSkipRate: 62.8,
-                igReelsAvgWatchTime: 9600,
-                igReelsVideoViewTotalTime: 11880000,
-              },
-              {
-                ...linkedPost,
-                id: "post-2",
-                caption: "Impossible stored rate",
-                mediaType: "VIDEO",
-                mediaProductType: "REELS",
-                reelsSkipRate: 6280,
-              },
-            ],
+            orgName: "Campus Club",
+            posts: [{ ...linkedPost, metricsStale: true, caption: "Old account post" }],
           },
         ]}
       />,
     );
-    expect(view).toContain("Skip rate");
-    expect(view).toContain("62.8%");
-    expect(view).toContain("100%");
-    expect(view).not.toContain("6280%");
+    expect(view).toContain("Final figures (account no longer connected)");
   });
 
   it("renders read-only tracking and hides Address pending when canEditShipments is false", () => {
@@ -219,5 +200,39 @@ describe("ApiDropOrgTable", () => {
     expect(view).toContain("See tracking details.");
     expect(view).not.toContain("Address pending");
     expect(view).not.toContain("Manage shipments");
+  });
+
+  it("shows the platform label and icon on each post row and omits dangling separator", () => {
+    const view = renderToString(
+      <ApiDropOrgTable
+        applicants={[
+          {
+            ...erased,
+            accountErased: false,
+            orgName: "Multi Platform Club",
+            attributedPostCount: 2,
+            posts: [
+              { ...linkedPost, id: "ig-post", platform: "instagram", views: 500 },
+              {
+                ...linkedPost,
+                id: "tt-post",
+                platform: "tiktok",
+                url: "https://www.tiktok.com/@club/video/1",
+                caption: "TikTok clip",
+                postedAt: Number.NaN,
+                reach: null,
+                views: 2500,
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+    expect(view).toContain("Instagram");
+    expect(view).toContain("TikTok");
+    expect(view).toContain("lucide-camera");
+    expect(view).toContain("lucide-music-2");
+    expect(view).not.toContain("comments</span><span aria-hidden=\"true\">·</span><span></span>");
+    expect(view).not.toMatch(/comments\s*·\s*(?:<|$)/);
   });
 });

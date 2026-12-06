@@ -16,8 +16,28 @@ from pydantic import ConfigDict, Field, field_serializer, field_validator, model
 from pydantic.alias_generators import to_camel
 
 from app.constants import ADDRESS_CHANGE_REASON_MAX_LENGTH, ADDRESS_CHANGE_REASON_MIN_LENGTH
-from app.models.enums import OrgCategory
+from app.models.enums import OrgCategory, TiktokConnectionStatus
 from app.schemas.common import CamelModel, to_epoch_ms
+
+
+class OrgTiktokProfileResponse(CamelModel):
+    """Read-only TikTok account snapshot from the org's OAuth connection."""
+
+    display_name: str | None = None
+    handle: str | None = None
+    avatar_url: str | None = None
+    bio_description: str | None = None
+    profile_url: str | None = None
+    is_verified: bool | None = None
+    follower_count: int | None = None
+    following_count: int | None = None
+    likes_count: int | None = None
+    video_count: int | None = None
+    synced_at: datetime | None = None
+
+    @field_serializer("synced_at")
+    def _epoch(self, value: datetime | None) -> int | None:
+        return to_epoch_ms(value)
 
 
 class OrgProfileResponse(CamelModel):
@@ -30,6 +50,8 @@ class OrgProfileResponse(CamelModel):
     pending_edu_email: str | None = None
     instagram_handle: str
     tiktok_handle: str | None
+    tiktok_connection_status: TiktokConnectionStatus
+    tiktok_profile: OrgTiktokProfileResponse | None = None
     follower_count: int | None
     member_count: int | None
     category: str | None
@@ -199,7 +221,7 @@ class OrgProfileUpdate(CamelModel):
     @classmethod
     def _optional_non_blank(cls, value: str | None) -> str | None:
         if value is not None:
-            value = value.strip()
+            value = value.strip().lstrip("@").strip()
             if not value:
                 raise ValueError("must not be blank")
         return value

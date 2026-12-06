@@ -5,8 +5,34 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../client";
 import { useAuth } from "../../contexts/AuthContext";
 import type { components } from "../generated/schema";
+import {
+  normalizeTiktokConnectionStatus,
+  type TiktokConnectionStatus,
+} from "../../types/orgTikTok";
 
-export type OrgProfile = components["schemas"]["OrgProfileResponse"];
+type OrgProfileWire = Omit<
+  components["schemas"]["OrgProfileResponse"],
+  "tiktokConnectionStatus"
+> & {
+  /** Loose until every deploy emits the OpenAPI enum. */
+  tiktokConnectionStatus?:
+    | components["schemas"]["TiktokConnectionStatus"]
+    | string
+    | null;
+};
+
+export type OrgProfile = Omit<OrgProfileWire, "tiktokConnectionStatus"> & {
+  tiktokConnectionStatus: TiktokConnectionStatus;
+};
+
+function normalizeOrgProfile(data: OrgProfileWire): OrgProfile {
+  return {
+    ...data,
+    tiktokConnectionStatus: normalizeTiktokConnectionStatus(
+      data.tiktokConnectionStatus,
+    ),
+  };
+}
 export type OrgIgChangeRequest =
   components["schemas"]["OrgIgChangeRequestResponse"];
 export type OrgIgChangeRequestState =
@@ -30,8 +56,8 @@ export function useOrgProfile() {
   return useQuery({
     queryKey: ["org-profile"],
     queryFn: async () => {
-      const { data } = await apiFetch<OrgProfile>("/api/orgs/me");
-      return data;
+      const { data } = await apiFetch<OrgProfileWire>("/api/orgs/me");
+      return normalizeOrgProfile(data);
     },
     enabled: status === "authenticated",
   });
@@ -110,19 +136,25 @@ export function useSubmitOrgShippingChangeRequest() {
   });
 }
 
-export function useUpdateOrgProfile() {
+export function useUpdateOrgProfile(
+  onSaved?: (profile: OrgProfile, payload: OrgProfileUpdate) => void,
+) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: OrgProfileUpdate) => {
-      const { data } = await apiFetch<OrgProfile>("/api/orgs/me", {
+      const { data } = await apiFetch<OrgProfileWire>("/api/orgs/me", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      return data;
+      return normalizeOrgProfile(data);
     },
-    onSuccess: (data) => {
-      queryClient.setQueryData(["org-profile"], data);
+    onSuccess: (data, payload) => {
+      const profile = queryClient.setQueryData(
+        ["org-profile"],
+        normalizeOrgProfile(data),
+      );
+      onSaved?.(profile, payload);
     },
   });
 }

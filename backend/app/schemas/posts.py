@@ -69,6 +69,9 @@ class PostResponse(CamelModel):
     created_at: datetime
     linked_application_id: uuid.UUID | None = None
     linked_drop_id: uuid.UUID | None = None
+    # True when the post came from an account the org no longer has linked, so
+    # its counts are final and will not refresh. Display-only.
+    metrics_stale: bool = False
 
     @field_serializer("posted_at", "metrics_updated_at", "created_at")
     def _epoch(self, value: datetime | None) -> int | None:
@@ -99,8 +102,10 @@ class SuggestionResponse(CamelModel):
     posted_at: datetime
     likes: int
     comments: int
+    platform: str
     match_reason: str
     match_evidence: str
+    metrics_stale: bool = False
 
     @field_serializer("posted_at")
     def _epoch(self, value: datetime) -> int | None:

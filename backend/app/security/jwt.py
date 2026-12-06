@@ -30,6 +30,7 @@ from app.timeutils import utcnow
 ACCESS_TOKEN_TYPE = "access"
 REFRESH_TOKEN_TYPE = "refresh"
 OAUTH_STATE_TOKEN_TYPE = "oauth_state"
+TIKTOK_OAUTH_STATE_TOKEN_TYPE = "tiktok_oauth_state"
 VIEW_AS_TOKEN_TYPE = "view_as"
 
 # Instagram OAuth ``state.next``: public drop page only (PRODUCT §6.3.4).
@@ -66,6 +67,7 @@ class TokenPayload(BaseModel):
     imp_ver: int | None = None  # admin token_version at impersonation mint
     imp_readonly: bool | None = None  # impersonation session may not mutate
     bind: str | None = None  # user id for Connect Instagram OAuth bind
+    bind_org: str | None = None  # org id for TikTok profile OAuth bind
     next: str | None = None  # allowlisted post-OAuth SPA path (public drop)
     prefill: str | None = None
 
@@ -221,6 +223,27 @@ def create_oauth_state_token(
         claims["next"] = allowed_next
     if prefill and re.fullmatch(r"[A-Za-z0-9_-]{1,256}", prefill):
         claims["prefill"] = prefill
+    return _encode(claims)
+
+
+def create_tiktok_oauth_state_token(
+    *,
+    bind_user_id: uuid.UUID | str,
+    bind_org_id: uuid.UUID | str,
+) -> str:
+    """Signed CSRF ``state`` for the optional TikTok profile OAuth bind."""
+
+    issued = utcnow()
+    claims: dict[str, Any] = {
+        "sub": "tiktok_oauth",
+        "type": TIKTOK_OAUTH_STATE_TOKEN_TYPE,
+        "nonce": uuid.uuid4().hex,
+        "iat": issued,
+        "exp": issued + timedelta(minutes=settings.OAUTH_STATE_TTL_MINUTES),
+        "jti": uuid.uuid4().hex,
+        "bind": str(bind_user_id),
+        "bind_org": str(bind_org_id),
+    }
     return _encode(claims)
 
 

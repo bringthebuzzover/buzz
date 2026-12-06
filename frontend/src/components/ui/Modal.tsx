@@ -26,6 +26,7 @@ import { cn } from "../../theme/cn";
  */
 export function Modal({
   onClose,
+  onCloseStart,
   title,
   description,
   /** Visually hide the title while keeping it for screen readers. */
@@ -46,6 +47,8 @@ export function Modal({
   children,
 }: {
   onClose: () => void;
+  /** Called before the close animation, so pending work can be cancelled immediately. */
+  onCloseStart?: () => void;
   title: string;
   description?: ReactNode;
   hideTitle?: boolean;
@@ -59,6 +62,8 @@ export function Modal({
   const timerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onCloseStartRef = useRef(onCloseStart);
+  onCloseStartRef.current = onCloseStart;
   const dismissibleRef = useRef(dismissible);
   dismissibleRef.current = dismissible;
 
@@ -81,6 +86,7 @@ export function Modal({
       if (!dismissibleRef.current) return;
       if (closingRef.current) return;
       closingRef.current = true;
+      onCloseStartRef.current?.();
       setOpen(false);
 
       const execute = () => {

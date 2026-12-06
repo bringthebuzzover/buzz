@@ -1,0 +1,77 @@
+/**
+ * Shared metadata line for post cards and suggestion rows: platform badge
+ * (icon + optional name), likes/comments, optional relative time, and the
+ * stale-figures marker when an account is no longer connected.
+ */
+import { Camera, Music2 } from "lucide-react";
+import { formatInsightCount } from "./insightMetrics";
+import { relativePostTime } from "../../utils/relativePostTime";
+
+export function PlatformIcon({ platform }: { platform: string }) {
+  if (platform === "instagram") {
+    return <Camera size={12} aria-hidden className="shrink-0" />;
+  }
+  if (platform === "tiktok") {
+    return <Music2 size={12} aria-hidden className="shrink-0" />;
+  }
+  return null;
+}
+
+/** Human-readable platform name. Unknown platforms stay unnamed. */
+export function platformLabel(platform: string): string | null {
+  if (platform === "instagram") return "Instagram";
+  if (platform === "tiktok") return "TikTok";
+  return null;
+}
+
+export function PostMeta({
+  platform,
+  showPlatformLabel = false,
+  likes,
+  comments,
+  postedAt,
+  metricsStale = false,
+  staleTestId,
+}: {
+  platform: string;
+  showPlatformLabel?: boolean;
+  likes: number;
+  comments: number;
+  postedAt?: number | null;
+  metricsStale?: boolean;
+  staleTestId?: string;
+}) {
+  const label = showPlatformLabel ? platformLabel(platform) : null;
+  const postedTime = postedAt != null ? relativePostTime(postedAt) : "";
+
+  return (
+    <>
+      <PlatformIcon platform={platform} />
+      {label ? (
+        <>
+          <span className="font-medium text-muted">{label}</span>
+          <span aria-hidden>·</span>
+        </>
+      ) : null}
+      <span>
+        {`${formatInsightCount(likes)} likes · ${formatInsightCount(
+          comments,
+        )} comments`}
+      </span>
+      {postedTime ? (
+        <>
+          <span aria-hidden>·</span>
+          <span>{postedTime}</span>
+        </>
+      ) : null}
+      {metricsStale ? (
+        <>
+          <span aria-hidden>·</span>
+          <span data-testid={staleTestId}>
+            Final figures (account no longer connected)
+          </span>
+        </>
+      ) : null}
+    </>
+  );
+}

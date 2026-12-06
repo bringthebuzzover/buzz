@@ -76,7 +76,14 @@ def test_public_payload_always_states_a_value(env) -> None:
     payload = flags.public_flags()
     assert payload == {"tiktok_identity": True}
 
+    env("staging", configured=False)
+    assert flags.public_flags() == {"tiktok_identity": True}
+    assert flags.is_enabled(Flag.TIKTOK_IDENTITY) is False
+
     env("production")
+    assert flags.public_flags() == {"tiktok_identity": False}
+
+    env("production", configured=False)
     assert flags.public_flags() == {"tiktok_identity": False}
 
 
