@@ -1121,6 +1121,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/admin/test-org-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Test Org Session
+         * @description Replace the admin session with a fixed, audited, 15-minute org session.
+         */
+        post: operations["start_test_org_session_api_auth_admin_test_org_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/brand/change-password": {
         parameters: {
             query?: never;
@@ -3644,6 +3664,11 @@ export interface components {
              * @default []
              */
             stages: components["schemas"]["AdminStageCount"][];
+            /**
+             * Testorgloginenabled
+             * @default false
+             */
+            testOrgLoginEnabled: boolean;
             /** Warnings */
             warnings: components["schemas"]["AdminWarningItem"][];
         };
@@ -6325,6 +6350,11 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * TestOrgLoginRequest
+         * @description No identity selection is accepted by the test-org login endpoint.
+         */
+        TestOrgLoginRequest: Record<string, never>;
         /** TiktokBindStartResponse */
         TiktokBindStartResponse: {
             /** Authorizeurl */
@@ -8572,6 +8602,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AdminLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_TokenResponse_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
+    start_test_org_session_api_auth_admin_test_org_login_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestOrgLoginRequest"];
             };
         };
         responses: {
