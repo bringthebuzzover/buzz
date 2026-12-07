@@ -110,8 +110,8 @@ it("puts every filter on one row as a dropdown, not a chip per value", () => {
   );
   expect(tops.size).toBe(1);
   // The old chip-per-value rows are gone.
-  expect(container.textContent).not.toContain("Organizations and brands");
-  expect(container.textContent).not.toContain("All changes");
+  expect(container.textContent).not.toContain("All accounts");
+  expect(container.textContent).not.toContain("Any change");
 });
 
 it("writes the picked value to the URL and refetches with it", () => {

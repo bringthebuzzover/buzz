@@ -194,7 +194,7 @@ export default function BrandSettingsPage() {
               <label htmlFor="brand-name" className={fieldLabelClass}>
                 Brand name
               </label>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 <div className="min-w-0 flex-1">
                   <TextField
                     id="brand-name"
@@ -213,7 +213,7 @@ export default function BrandSettingsPage() {
                 <Button
                   type="submit"
                   fullWidth
-                  className="sm:mt-1 sm:w-auto sm:self-start"
+                  className="sm:w-auto"
                   disabled={updateProfile.isPending || !shownName.trim()}
                   data-testid="brand-name-save"
                 >

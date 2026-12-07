@@ -921,20 +921,20 @@ export default function AdminDropDetailPage() {
                   ) : undefined
                 }
               >
-              <Applicants
-                dropId={data.id}
-                applicants={data.applicants}
-                unitsMode={data.totalProductUnits != null}
-              />
-              {addOrgOpen && (
-                <AddOrgToDropModal
+                <Applicants
                   dropId={data.id}
-                  dropTitle={data.title}
-                  totalProductUnits={data.totalProductUnits}
                   applicants={data.applicants}
-                  onClose={() => setAddOrgOpen(false)}
+                  unitsMode={data.totalProductUnits != null}
                 />
-              )}
+                {addOrgOpen && (
+                  <AddOrgToDropModal
+                    dropId={data.id}
+                    dropTitle={data.title}
+                    totalProductUnits={data.totalProductUnits}
+                    applicants={data.applicants}
+                    onClose={() => setAddOrgOpen(false)}
+                  />
+                )}
               </Panel>
             </>
           )}

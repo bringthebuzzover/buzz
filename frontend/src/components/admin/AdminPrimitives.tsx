@@ -355,7 +355,10 @@ export function Row({
   attention = false,
 }: {
   children: ReactNode;
-  /** Yellow-wash row for a record that is waiting on a decision. */
+  /**
+   * Warm surface for a record that is waiting on a decision: the same
+   * SURFACE.cardWarm the phone card uses, so the table and list agree.
+   */
   attention?: boolean;
 }) {
   return (
@@ -578,7 +581,9 @@ export function FilterSelect({
         onClick={toggleOpen}
         className={cn(
           filterChipClass(Boolean(value)),
-          "max-w-full whitespace-normal text-left",
+          // Never truncate and never wrap inside the pill: the chosen value is
+          // the point of the control. The row wraps whole chips instead.
+          "max-w-full",
         )}
       >
         <span className="min-w-0">{summary}</span>

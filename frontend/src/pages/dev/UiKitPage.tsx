@@ -300,7 +300,7 @@ export default function UiKitPage() {
                 label="Account"
                 options={[
                   { value: null, label: "All accounts" },
-                  { value: "organization", label: "Organizations" },
+                  { value: "organization", label: "Orgs" },
                   { value: "brand", label: "Brands" },
                 ]}
                 value={kAccount}

@@ -31,15 +31,17 @@ const STATUS_FILTERS = [
 ] as const;
 
 const ACCOUNT_FILTERS = [
-  { value: null, label: "Organizations and brands" },
-  { value: "organization", label: "Organizations" },
+  { value: null, label: "All accounts" },
+  { value: "organization", label: "Orgs" },
   { value: "brand", label: "Brands" },
 ] as const;
 
 const CHANGE_FILTERS = [
-  { value: null, label: "All changes" },
+  { value: null, label: "Any change" },
   { value: "instagram", label: "Instagram" },
-  { value: "address", label: "Shipping address" },
+  // "Shipping address" is the longest label and it forced the row to wrap on a
+  // phone; "Address" is the same change in half the width.
+  { value: "address", label: "Address" },
 ] as const;
 
 const HEADERS = ["Account", "Type", "Change", "Status", "Created", ""] as const;
@@ -257,16 +259,9 @@ export default function AdminIgChangeRequestsPage() {
         title="Changes"
         subtitle="Review organization and brand Instagram requests, plus organization shipping address changes."
       />
-      {/* One row on every width: three dropdowns instead of nine chips.
-          `mb-3` and `GAP.tight` match FilterChips, which the other admin
-          queues still use, so the filter-row rhythm is the same across pages. */}
-      <div
-        className={cn(
-          "mb-3 flex flex-wrap items-center",
-          GAP.tight,
-          "min-[361px]:flex-nowrap",
-        )}
-      >
+      {/* Three dropdowns on one row where they fit; the row wraps whole chips
+          rather than clipping a chosen value when they do not. */}
+      <div className={cn("mb-3 flex flex-wrap items-center", GAP.tight)}>
         <FilterSelect
           label="Account"
           options={ACCOUNT_FILTERS}
@@ -302,7 +297,13 @@ export default function AdminIgChangeRequestsPage() {
               <Cell><Link to={ticket.accountTo} className={entityLinkClass}>{ticket.name}</Link></Cell>
               <Cell>{ticket.type}</Cell>
               <Cell>{ticket.change}</Cell>
-              <Cell><Pill tone={statusTone(ticket.status)}>{ticket.status}</Pill></Cell>
+              <Cell>
+                {/* On the warm row the `warn` pill's yellow-on-yellow has no
+                    edge, so pending takes the accent fill here too. */}
+                <Pill tone={ticket.status === "pending" ? "onWarm" : statusTone(ticket.status)}>
+                  {ticket.status}
+                </Pill>
+              </Cell>
               <Cell>{formatDate(ticket.createdAt)}</Cell>
               <Cell align="right"><Link to={ticket.openTo} className={rowActionClass}>Open</Link></Cell>
             </Row>
