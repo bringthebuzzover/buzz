@@ -1,6 +1,7 @@
 /**
  * BrandDropDetailPage — creative editor gating and per-seat decisions.
  */
+/* eslint-disable testing-library/no-container -- shared React DOM render harness. */
 import { act } from "react";
 import { renderWithProviders } from "../../testUtils";
 import { ApiError } from "../../api/errors";

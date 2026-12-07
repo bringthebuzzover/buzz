@@ -91,17 +91,17 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
   }
 
   it("shows ready-to-activate copy and a preparing panel when there is no kit yet", () => {
-    const container = renderLinkDrop();
-    expect(container.textContent).toContain("Your activation kit");
-    expect(container.textContent).toContain("Accepted — ready to activate.");
-    expect(container.textContent).not.toContain("awaiting shipping");
-    expect(container.textContent).toContain("BUZZ is still preparing your activation kit.");
+    const view = renderLinkDrop();
+    expect(view.textContent).toContain("Your activation kit");
+    expect(view.textContent).toContain("Accepted — ready to activate.");
+    expect(view.textContent).not.toContain("awaiting shipping");
+    expect(view.textContent).toContain("BUZZ is still preparing your activation kit.");
   });
 
   it("renders the kit's code, link and instructions with working copy buttons", async () => {
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
-    const container = renderLinkDrop({
+    const view = renderLinkDrop({
       progress: "ready",
       activationKit: {
         id: "kit-1",
@@ -110,11 +110,11 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
         instructions: "Post with #test by Friday.",
       },
     });
-    expect(container.textContent).toContain("TESTCODE");
-    expect(container.textContent).toContain("https://example.com/x");
-    expect(container.textContent).toContain("Post with #test by Friday.");
+    expect(view.textContent).toContain("TESTCODE");
+    expect(view.textContent).toContain("https://example.com/x");
+    expect(view.textContent).toContain("Post with #test by Friday.");
 
-    const copyCode = container.querySelector(
+    const copyCode = view.querySelector(
       '[data-testid="activation-kit-code"]',
     ) as HTMLButtonElement;
     await act(async () => {
@@ -145,12 +145,12 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
       isLoading: false,
       error: null,
     });
-    const { container } = renderWithProviders(<OrgCampaignDetailPage />, {
+    const view = renderWithProviders(<OrgCampaignDetailPage />, {
       route: "/org/campaigns/application-1",
       path: "/org/campaigns/:campaignId",
     });
-    expect(container.textContent).toContain("Accepted — awaiting shipping.");
-    expect(container.textContent).not.toContain("activation kit");
+    expect(view.container.textContent).toContain("Accepted — awaiting shipping.");
+    expect(view.container.textContent).not.toContain("activation kit");
   });
 });
 
