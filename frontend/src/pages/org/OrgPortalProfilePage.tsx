@@ -57,7 +57,6 @@ import {
 } from "../../utils/tiktokReceipt";
 import {
   isTikTokLinkedStatus,
-  normalizeTikTokHandle,
 } from "../../types/orgTikTok";
 
 export default function OrgPortalProfilePage() {
@@ -76,7 +75,6 @@ export default function OrgPortalProfilePage() {
 
   const [orgName, setOrgName] = useState("");
   const [university, setUniversity] = useState("");
-  const [tiktokHandle, setTiktokHandle] = useState("");
   const [memberCount, setMemberCount] = useState("");
   const [category, setCategory] = useState<OrgCategory | "">("");
   const [contactName, setContactName] = useState("");
@@ -94,14 +92,13 @@ export default function OrgPortalProfilePage() {
   // The receipt binds the confirm question (and any discard) to the exact
   // account this navigation created. Read once, then cleared.
   const [tiktokReceipt, setTiktokReceipt] = useState<TikTokReceipt | null>(null);
+  // Guards the single-use receipt against a second effect run.
+  const receiptReadRef = useRef(false);
 
   useEffect(() => {
     if (!data || data === handleOnlyProfile.current) return;
     setOrgName(data.orgName);
     setUniversity(data.university);
-    if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
-      setTiktokHandle(data.tiktokHandle ?? "");
-    }
     setMemberCount(data.memberCount != null ? String(data.memberCount) : "");
     setCategory((data.category as OrgCategory | null) ?? "");
     setContactName(data.contactName ?? "");
@@ -121,7 +118,13 @@ export default function OrgPortalProfilePage() {
     // the result card, an error marker shows the failure inside the same modal.
     const stage = tiktokStageFromStatus(searchParams.get("tiktok"), Boolean(tiktokError));
     if (stage) {
-      if (stage === "success") setTiktokReceipt(readTikTokReceipt());
+      // Read the receipt at most once. A second effect run (React StrictMode in
+      // development) would otherwise read the already-cleared key, get null, and
+      // overwrite the real receipt — silently dropping the confirm question.
+      if (stage === "success" && !receiptReadRef.current) {
+        receiptReadRef.current = true;
+        setTiktokReceipt(readTikTokReceipt());
+      }
       setTiktokModal(stage);
     }
   }, [tiktokEnabled, data, searchParams, tiktokError, tiktokModal]);
@@ -168,13 +171,6 @@ export default function OrgPortalProfilePage() {
     const payload: OrgProfileUpdate = {};
     if (parsedName !== data.orgName) payload.orgName = parsedName;
     if (parsedUni !== data.university) payload.university = parsedUni;
-
-    if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
-      const nextTiktok = normalizeTikTokHandle(tiktokHandle);
-      if (nextTiktok !== (data.tiktokHandle ?? null)) {
-        payload.tiktokHandle = nextTiktok;
-      }
-    }
 
     if (parsedMembers !== (data.memberCount ?? null)) {
       payload.memberCount = parsedMembers;
@@ -251,7 +247,6 @@ export default function OrgPortalProfilePage() {
       if (nextHandle !== (data.tiktokHandle ?? null)) {
         await update.mutateAsync({ tiktokHandle: nextHandle });
       }
-      setTiktokHandle(nextHandle ?? "");
     }
   };
 

@@ -54,6 +54,7 @@ from app.services.tiktok_connection import _apply_rotated_refresh, _apply_token_
 from app.services.tiktok_link import (
     access_token_still_valid,
     connection_needs_reconnect,
+    has_required_tiktok_scopes,
     refresh_token_still_valid,
 )
 
@@ -195,8 +196,8 @@ async def _locked_sync_connection(
     so the in-memory row can outlive a disconnect or account swap. Returns
     ``(row, "")`` only when this run may still write posts for ``open_id``.
     Missing rows, a changed ``open_id``, and ``reconnect_required`` (or any
-    other dead grant) skip as ``"token"``. A grant without ``video.list``
-    skips as ``"scope"``.
+    other dead grant) skip as ``"token"``. A grant that does not cover every
+    required scope skips as ``"scope"``.
     """
 
     row = await db.scalar(
@@ -209,9 +210,14 @@ async def _locked_sync_connection(
         return None, "token"
     if VIDEO_SYNC_SCOPE not in _granted_scopes(row):
         return None, "scope"
+    # A grant that covers video.list but not every required scope can still read
+    # nothing until the org reconnects, and reporting it as a token failure would
+    # blame a healthy token on ops dashboards. Label it a scope skip.
+    if not has_required_tiktok_scopes(row):
+        return None, "scope"
     # ``connection_needs_reconnect`` is the flag plus a grant that can no
-    # longer be refreshed or no longer covers the required scopes. Checked
-    # after scope so an identity-only grant still reports as a scope skip.
+    # longer be refreshed. Checked after scope so an identity-only grant still
+    # reports as a scope skip.
     if connection_needs_reconnect(row):
         return None, "token"
     return row, ""

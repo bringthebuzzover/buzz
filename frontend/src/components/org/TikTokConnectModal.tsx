@@ -197,9 +197,9 @@ export default function TikTokConnectModal({
         {finishInTikTok ? (
           <div data-testid="tiktok-discard-finish-notice">
             <ErrorBanner>
-              TikTok still lists BUZZ in this account&apos;s authorized apps. Remove it
-              in TikTok settings, under Settings and privacy → Security and login →
-              Manage app permissions.
+              TikTok still lists BUZZ in this account&apos;s authorized apps. Open TikTok,
+              go to Settings and privacy → Security and permissions → Apps and
+              services permissions, find BUZZ, and remove access.
             </ErrorBanner>
           </div>
         ) : null}

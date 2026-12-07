@@ -907,6 +907,26 @@ async def test_scope_skip_still_reported_for_a_stored_identity_only_grant(
 
 
 @pytest.mark.asyncio
+async def test_video_list_without_identity_scopes_reports_a_scope_skip(
+    db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    """A grant that holds video.list but misses an identity scope is a scope skip.
+
+    It cannot sync until the org reconnects, but its token is healthy, so
+    reporting it as a token failure would put a false alert on ops dashboards.
+    """
+
+    await _connected_org(db_session, scopes="user.info.basic,video.list")
+    fake_tiktok.videos = [_video("v1")]
+
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    assert stats["tiktok_skipped_scope"] == 1
+    assert stats["tiktok_skipped_token"] == 0
+    assert fake_tiktok.list_videos_calls == 0
+
+
+@pytest.mark.asyncio
 async def test_skips_sync_when_flag_is_off(
     db_session, fake_tiktok: FakeTikTokClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
