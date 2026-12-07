@@ -6,6 +6,12 @@
  * Layout notes: the caption is clamped to two lines so an essay-length caption
  * cannot push the action button out of view, and the thumbnail is a fixed box so
  * cards keep a predictable rhythm regardless of media aspect ratio.
+ *
+ * Below `sm` the insight tiles (Views / Shares / Reach) move up beside the
+ * thumbnail, so the numbers a brand scans first sit next to the picture instead
+ * of under two lines of caption. The caption and the like/time line stay full
+ * width below the pair, in their original order. The thumbnail keeps its 4:5
+ * box at every width — scaled down on phones, never stretched to fill the row.
  */
 import type { ReactNode } from "react";
 import PostInsights from "./PostInsights";
@@ -31,6 +37,7 @@ export default function PostCard({
   hideEmptyThumb?: boolean;
 }) {
   const showThumb = !hideEmptyThumb || displayableImageSrc(thumb) != null;
+  const stackedInsights = <PostInsights post={post} stacked />;
   return (
     <li
       className={cn(
@@ -39,25 +46,30 @@ export default function PostCard({
         "group flex flex-col gap-4 transition-colors hover:border-line sm:flex-row sm:items-start",
       )}
     >
-      <div className="flex min-w-0 flex-1 items-stretch gap-3 sm:items-start sm:gap-4">
-        {showThumb ? (
+      {showThumb ? (
+        <div className="flex items-start gap-3 sm:block">
           <RemoteImage
             src={thumb}
             label="Post"
             alt=""
             fallback="placeholder"
-            className="w-20 shrink-0 self-stretch min-h-[120px] rounded-buzzCard border border-line object-cover sm:h-[120px] sm:w-24 sm:self-auto"
+            className="aspect-[4/5] w-20 shrink-0 rounded-buzzCard border border-line object-cover sm:aspect-auto sm:h-[120px] sm:w-24"
           />
+          <div className="min-w-0 flex-1 sm:hidden">{stackedInsights}</div>
+        </div>
+      ) : null}
+      <div className="min-w-0 flex-1">
+        <div className={cn(TEXT.body, "line-clamp-2 font-medium text-primary")}>
+          {caption}
+        </div>
+        {meta != null ? (
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-quiet">
+            {meta}
+          </p>
         ) : null}
-        <div className="min-w-0 flex-1">
-          <div className={cn(TEXT.body, "line-clamp-2 font-medium text-primary")}>
-            {caption}
-          </div>
-          {meta != null ? (
-            <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-quiet">
-              {meta}
-            </p>
-          ) : null}
+        {/* With a thumbnail the tiles already sit beside it on phones, so this
+            copy is desktop-only; without one there is nothing to pair them with. */}
+        <div className={showThumb ? "hidden sm:block" : undefined}>
           <PostInsights post={post} />
         </div>
       </div>
