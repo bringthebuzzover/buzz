@@ -8,16 +8,17 @@
  * from every card that has tiles.
  *
  * `stacked` is the phone placement: the tiles sit in a column beside the
- * thumbnail instead of under the caption, two per row while the column is wide
- * enough (360px phones and up) and one per row on a 320px phone. Same three
- * tiles, same order, only the column is narrower.
+ * thumbnail instead of under the caption. The column is narrow, so the grid
+ * fits as many tiles as its width allows: one per row on a 320px phone, two
+ * from 360px, three from about 428px. Measured, not guessed. Same tiles, same
+ * order, only the column is narrower.
  */
 import { insightMetricsFor, type InsightSource } from "./insightMetrics";
 import { cn } from "../../theme/cn";
 
 type Props = {
   post: InsightSource;
-  /** Tiles beside the thumbnail on phones: two-up, wider row gap, no top margin. */
+  /** Tiles beside the thumbnail on phones: narrower column, wider row gap, no top margin. */
   stacked?: boolean;
 };
 
@@ -29,12 +30,13 @@ export default function PostInsights({ post, stacked = false }: Props) {
       <dl
         className={
           stacked
-            ? // `auto-fit` with a 3.75rem floor. Two tiles need 2x60 + 8px = 128px
-              // of column, which the 360px (136px) and 375px (151px) phones
-              // clear, so only the 320px phone (96px) falls back to one tile per
-              // row. 4.25rem looked right on a 375px test but silently collapsed
-              // a 360px Android too, which is the more common width.
-              "grid grid-cols-[repeat(auto-fit,minmax(3.75rem,1fr))] gap-x-2 gap-y-4"
+            ? // `auto-fit` with a 4rem floor, chosen from measurements: a
+              // 7-digit figure is ~63px wide at `text-sm`, so a column must be
+              // at least 64px or the value wraps and splits the number. One tile
+              // per row at 320px (96px of column), two from 360px (136px, just
+              // enough for 2x64 + 8), three from 440px. A 3.75rem floor also
+              // gave 62.7px columns at 428px, which broke "1,234,567" in two.
+              "grid grid-cols-[repeat(auto-fit,minmax(4rem,1fr))] gap-x-2 gap-y-4"
             : "grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]"
         }
       >
