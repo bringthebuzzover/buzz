@@ -43,6 +43,7 @@ export function Modal({
    * `onClose` is ignored too: the caller's own handlers stay the single gate.
    */
   dismissible = true,
+  initialFocus = "auto",
   className,
   children,
 }: {
@@ -54,10 +55,13 @@ export function Modal({
   hideTitle?: boolean;
   wide?: boolean;
   dismissible?: boolean;
+  /** `"container"` focuses the dialog surface instead of the first tabbable control (e.g. Close). */
+  initialFocus?: "auto" | "container";
   className?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(true);
+  const contentRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
   const timerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
@@ -123,6 +127,13 @@ export function Modal({
           className={cn("fixed inset-0 z-buzzModal buzz-scrim-atmosphere", MOTION.scrim)}
         />
         <Dialog.Content
+          ref={contentRef}
+          onOpenAutoFocus={(event) => {
+            if (initialFocus === "container") {
+              event.preventDefault();
+              contentRef.current?.focus({ preventScroll: true });
+            }
+          }}
           // Without a description Radix warns unless this is explicitly unset.
           {...(description ? {} : { "aria-describedby": undefined })}
           onCloseAutoFocus={(event) => {
@@ -203,16 +214,24 @@ export function ModalActions({
   cancelLabel = "Cancel",
   cancelDisabled = false,
   cancelTestId,
+  stackOnMobile = false,
   children,
 }: {
   onCancel?: () => void;
   cancelLabel?: string;
   cancelDisabled?: boolean;
   cancelTestId?: string;
+  stackOnMobile?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-end gap-3">
+    <div
+      className={
+        stackOnMobile
+          ? "flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end"
+          : "flex flex-wrap items-center justify-end gap-3"
+      }
+    >
       {onCancel ? (
         <Button
           type="button"

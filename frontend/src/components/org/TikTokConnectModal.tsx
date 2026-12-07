@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { BadgeCheck, Link2 } from "lucide-react";
+import { BadgeCheck, Check, Link2 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import {
   useTikTokBindStart,
@@ -9,6 +9,7 @@ import {
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/generated/schema";
 import { Button, ErrorBanner } from "../forms/controls";
+import { Chip } from "../ui/Chip";
 import { Modal, ModalActions } from "../ui/Modal";
 import { RemoteImage } from "../ui/RemoteImage";
 import { entityLinkClass } from "../ui/navItem";
@@ -17,7 +18,7 @@ import { tiktokProfileUrl } from "../../utils/tiktokProfileUrl";
 import { formatCompactCount } from "../admin/labels";
 import { atTikTokHandle } from "../../types/orgTikTok";
 import { cn } from "../../theme/cn";
-import { TEXT } from "../../theme/tokens";
+import { SURFACE, TEXT } from "../../theme/tokens";
 
 type TiktokProfile = components["schemas"]["OrgTiktokProfileResponse"];
 
@@ -166,26 +167,56 @@ export default function TikTokConnectModal({
   };
 
   if (stage === "success") {
+    const hasStats =
+      tiktokProfile?.followerCount != null ||
+      tiktokProfile?.likesCount != null ||
+      tiktokProfile?.videoCount != null;
+
+    const handleNode = profileUrl ? (
+      <a
+        href={profileUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={cn("text-sm leading-tight hover:underline", entityLinkClass)}
+        data-testid="tiktok-success-handle"
+      >
+        {linkedHandle}
+      </a>
+    ) : (
+      <span className="text-sm leading-tight text-quiet" data-testid="tiktok-success-handle">
+        {linkedHandle}
+      </span>
+    );
+
+    const verifiedBadge = tiktokProfile?.isVerified ? (
+      <BadgeCheck
+        size={16}
+        className="shrink-0 text-accent"
+        aria-label="Verified on TikTok"
+      />
+    ) : null;
+
     return (
       <Modal
         onClose={close}
-        title="TikTok connected"
+        initialFocus="container"
+        title={finishInTikTok ? "TikTok disconnected" : "TikTok connected"}
         description={
-          askToConfirm
-            ? "Check that this is your organization's account."
-            : "This account is now linked to your organization."
+          finishInTikTok ? (
+            "This account was unlinked from BUZZ."
+          ) : askToConfirm ? (
+            <span data-testid="tiktok-confirm-question">
+              Is this your organization&apos;s TikTok account?
+            </span>
+          ) : (
+            "This account is now linked to your organization."
+          )
         }
       >
         {viewingAs ? (
           <ErrorBanner>
             TikTok connect is unavailable while viewing as this organization.
           </ErrorBanner>
-        ) : null}
-
-        {askToConfirm ? (
-          <p className={cn(TEXT.body, "text-primary")} data-testid="tiktok-confirm-question">
-            Is this your organization&apos;s TikTok account?
-          </p>
         ) : null}
 
         {discardError ? (
@@ -205,105 +236,129 @@ export default function TikTokConnectModal({
         ) : null}
 
         <div
-          className="flex flex-col gap-5"
+          className={cn(SURFACE.inset, "flex flex-col gap-4 p-4 sm:p-5")}
           data-testid="tiktok-connect-success"
         >
-          <div className="flex items-start gap-4">
-            <div className="shrink-0" data-testid="tiktok-success-avatar">
-              <RemoteImage
-                src={safeHttpUrl(tiktokProfile?.avatarUrl)}
-                label={linkedHandle}
-                alt=""
-                className="h-14 w-14 rounded-full object-cover"
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs text-quiet">Handle</p>
-              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-primary">
-                {profileUrl ? (
-                  <a
-                    href={profileUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={cn("hover:underline", entityLinkClass)}
-                    data-testid="tiktok-success-handle"
-                  >
-                    {linkedHandle}
-                  </a>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
+              <div className="shrink-0" data-testid="tiktok-success-avatar">
+                <RemoteImage
+                  src={safeHttpUrl(tiktokProfile?.avatarUrl)}
+                  label={tiktokProfile?.displayName || linkedHandle}
+                  alt=""
+                  className="h-12 w-12 rounded-full object-cover min-[360px]:h-14 min-[360px]:w-14"
+                />
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
+                {tiktokProfile?.displayName ? (
+                  <>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-base font-medium leading-tight text-primary">
+                        {tiktokProfile.displayName}
+                      </span>
+                      {verifiedBadge}
+                    </div>
+                    <div className="truncate">{handleNode}</div>
+                  </>
                 ) : (
-                  <span data-testid="tiktok-success-handle">{linkedHandle}</span>
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="min-w-0 truncate">{handleNode}</span>
+                    {verifiedBadge}
+                  </div>
                 )}
-                {tiktokProfile?.isVerified ? (
-                  <BadgeCheck
-                    size={16}
-                    className="shrink-0 text-accent"
-                    aria-label="Verified on TikTok"
-                  />
-                ) : null}
-              </p>
-              {tiktokProfile?.displayName ? (
-                <p className="mt-2 text-sm text-primary">
-                  {tiktokProfile.displayName}
-                </p>
-              ) : null}
+              </div>
             </div>
+            {!finishInTikTok ? (
+              <Chip tone="pending" dot className="hidden shrink-0 sm:inline-flex">
+                Connected
+              </Chip>
+            ) : null}
           </div>
 
           {tiktokProfile?.bioDescription ? (
-            <div>
-              <p className="text-xs text-quiet">Bio</p>
-              <p className="mt-1 text-sm text-primary">
-                {tiktokProfile.bioDescription}
-              </p>
-            </div>
+            <>
+              <div className="border-t border-line" />
+              <div>
+                <p className="text-xs text-quiet">Bio</p>
+                <p className="mt-1 text-sm leading-relaxed text-primary">
+                  {tiktokProfile.bioDescription}
+                </p>
+              </div>
+            </>
           ) : null}
 
-          <div
-            className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-primary"
-            data-testid="tiktok-success-stats"
-          >
-            <span>
-              <span className="text-quiet">Followers </span>
-              {formatCompactCount(tiktokProfile?.followerCount)}
-            </span>
-            <span>
-              <span className="text-quiet">Likes </span>
-              {formatCompactCount(tiktokProfile?.likesCount)}
-            </span>
-            <span>
-              <span className="text-quiet">Videos </span>
-              {formatCompactCount(tiktokProfile?.videoCount)}
-            </span>
-          </div>
+          {hasStats ? (
+            <>
+              <div className="border-t border-line" />
+              <div
+                className="grid grid-cols-3 gap-4"
+                data-testid="tiktok-success-stats"
+              >
+                <div>
+                  <div className={cn(TEXT.metric, "text-primary")}>
+                    {formatCompactCount(tiktokProfile?.followerCount)}
+                  </div>
+                  <div className="mt-0.5 text-xs text-quiet">Followers</div>
+                </div>
+                <div>
+                  <div className={cn(TEXT.metric, "text-primary")}>
+                    {formatCompactCount(tiktokProfile?.likesCount)}
+                  </div>
+                  <div className="mt-0.5 text-xs text-quiet">Likes</div>
+                </div>
+                <div>
+                  <div className={cn(TEXT.metric, "text-primary")}>
+                    {formatCompactCount(tiktokProfile?.videoCount)}
+                  </div>
+                  <div className="mt-0.5 text-xs text-quiet">Videos</div>
+                </div>
+              </div>
+            </>
+          ) : null}
         </div>
 
-        <ModalActions>
-          {askToConfirm && !finishInTikTok ? (
-            <>
-              <Button
-                type="button"
-                onClick={close}
-                data-testid="tiktok-confirm-yes"
-              >
-                Yes, that&apos;s us
-              </Button>
-              <Button
-                type="button"
-                variant="danger"
-                onClick={() => void onDiscard()}
-                loading={discard.isPending}
-                loadingLabel="Disconnecting…"
-                data-testid="tiktok-confirm-no"
-              >
-                No, disconnect
-              </Button>
-            </>
-          ) : (
-            <Button type="button" onClick={close} data-testid="tiktok-success-done">
+        {askToConfirm && !finishInTikTok ? (
+          <ModalActions stackOnMobile>
+            <Button
+              type="button"
+              variant="danger"
+              className="w-full sm:w-auto"
+              onClick={() => void onDiscard()}
+              loading={discard.isPending}
+              loadingLabel="Disconnecting…"
+              data-testid="tiktok-confirm-no"
+            >
+              No, disconnect
+            </Button>
+            <Button
+              type="button"
+              className="w-full sm:w-auto"
+              onClick={close}
+              data-testid="tiktok-confirm-yes"
+            >
+              Yes, that&apos;s us
+            </Button>
+          </ModalActions>
+        ) : (
+          <div className="flex items-center justify-end gap-3 sm:justify-between">
+            {!finishInTikTok ? (
+              <span className="hidden items-center gap-2 text-xs text-quiet sm:flex">
+                <Check size={15} className="shrink-0 text-accent" aria-hidden />
+                Account linked successfully
+              </span>
+            ) : (
+              <span className="hidden sm:block" />
+            )}
+            <Button
+              type="button"
+              className="w-full sm:w-auto"
+              onClick={close}
+              data-testid="tiktok-success-done"
+            >
               Done
             </Button>
-          )}
-        </ModalActions>
+          </div>
+        )}
       </Modal>
     );
   }

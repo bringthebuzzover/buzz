@@ -231,6 +231,8 @@ describe("TikTokConnectModal", () => {
     // The card stays up so the org can read the step only they can finish.
     expect(onClose).not.toHaveBeenCalled();
     expect(document.querySelector('[data-testid="tiktok-discard-finish-notice"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("TikTok disconnected");
+    expect(document.querySelector('[data-testid="tiktok-connect-success"]')?.textContent).not.toContain("Connected");
     expect(document.querySelector('[data-testid="tiktok-confirm-no"]')).toBeNull();
     expect(document.querySelector('[data-testid="tiktok-success-done"]')).not.toBeNull();
   });
@@ -256,5 +258,40 @@ describe("TikTokConnectModal", () => {
     });
     expect(document.querySelector('[data-testid="tiktok-confirm-question"]')).toBeNull();
     expect(document.querySelector('[data-testid="tiktok-success-done"]')).not.toBeNull();
+  });
+
+  it("hides the stats block when all counts are absent and shows it when any count is present", () => {
+    const { unmount } = renderConnect({
+      initialStage: "success",
+      hasConnection: true,
+      effectiveHandle: "buzz.test",
+      tiktokProfile: { displayName: "BUZZ Test" },
+    });
+    expect(document.querySelector('[data-testid="tiktok-success-stats"]')).toBeNull();
+    unmount();
+
+    renderConnect({
+      initialStage: "success",
+      hasConnection: true,
+      effectiveHandle: "buzz.test",
+      tiktokProfile: { displayName: "BUZZ Test", videoCount: 2 },
+    });
+    const stats = document.querySelector('[data-testid="tiktok-success-stats"]');
+    expect(stats).not.toBeNull();
+    expect(stats?.textContent).toContain("2");
+  });
+
+  it("focuses the dialog container instead of the close button on open", () => {
+    renderConnect({
+      initialStage: "success",
+      hasConnection: true,
+      effectiveHandle: "buzz.test",
+      connectMode: "new",
+      confirmOpenId: "oid-1",
+    });
+    const dialog = document.querySelector('[role="dialog"]');
+    const closeButton = document.querySelector('[aria-label="Close"]');
+    expect(document.activeElement).toBe(dialog);
+    expect(document.activeElement).not.toBe(closeButton);
   });
 });
