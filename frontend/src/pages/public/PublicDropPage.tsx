@@ -349,6 +349,7 @@ function ActiveOrgActions({
     return (
       <DropApplyForm
         dropId={dropId}
+        onCancel={() => setApplying(false)}
         onSuccess={() => {
           setApplying(false);
           setSubmitted(true);

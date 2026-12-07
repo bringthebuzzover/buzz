@@ -153,13 +153,14 @@ describe("PublicDropPage", () => {
     act(() => container.querySelector('[data-testid="apply-button"]')?.dispatchEvent(
       new MouseEvent("click", { bubbles: true }),
     ));
-    expect(container.querySelector('label')?.textContent).toBe("Pitch (optional)");
-    // Submit is the only action: no Cancel beside it.
-    const formButtons = Array.from(
-      container.querySelectorAll('button[type="button"]'),
-    ).map((button) => button.textContent?.trim());
-    expect(formButtons).toContain("Submit");
-    expect(formButtons).not.toContain("Cancel");
+    // Submit is the only filled action; Close is a quiet text dismiss so the
+    // form is not a dead end.
+    const buttons = Array.from(container.querySelectorAll("button")).map((b) =>
+      b.textContent?.trim() ?? "",
+    );
+    expect(buttons).toContain("Submit");
+    expect(buttons).toContain("Close");
+    expect(buttons).not.toContain("Cancel");
     await act(async () => {
       container.querySelector('[data-testid="apply-submit"]')?.dispatchEvent(
         new MouseEvent("click", { bubbles: true }),

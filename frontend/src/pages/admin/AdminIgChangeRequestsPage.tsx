@@ -156,9 +156,9 @@ function ChangeCard({ ticket }: { ticket: ListedRequest }) {
       <div className="mt-3">
         <span data-change-card-status className="contents">
           {pending ? (
-            // `strong` is the accent-fill pill: on the warm card surface the
+            // `onWarm` is the accent-fill pill: on the warm card surface the
             // `warn` tone's yellow-on-yellow would have no edge.
-            <Pill tone="strong">{ticket.status}</Pill>
+            <Pill tone="onWarm">{ticket.status}</Pill>
           ) : (
             <Pill tone={statusTone(ticket.status)}>{ticket.status}</Pill>
           )}

@@ -31,9 +31,9 @@ import { focusRingClass } from "../../theme/controls";
 import { cn } from "../../theme/cn";
 
 /** Admin call sites keep `good`/`bad`. Mapped onto pen badge kinds. */
-type Tone = "neutral" | "good" | "warn" | "bad" | "strong";
+type Tone = "neutral" | "good" | "warn" | "bad" | "onWarm";
 
-type BadgeKind = "done" | "live" | "attention" | "quiet" | "danger" | "solid";
+type BadgeKind = "done" | "live" | "attention" | "quiet" | "danger" | "onWarm";
 
 const BADGE_CLASS: Record<BadgeKind, string> = {
   /** Active / approved / published: paper-08, paper dot. */
@@ -46,10 +46,11 @@ const BADGE_CLASS: Record<BadgeKind, string> = {
   quiet: "border-transparent bg-buzz-paper08 text-quiet",
   danger: "border-buzz-dangerLine bg-buzz-dangerFaded text-buzz-danger",
   /**
-   * Full-saturation accent fill for a badge that sits on a warm surface, where
-   * the `live` yellow-on-yellow would have no edge.
+   * Full-saturation accent fill, named for where it is needed: a badge sitting
+   * on SURFACE.cardWarm, where the `live` yellow-on-yellow has no edge. Not a
+   * general status tone — it says "on a warm surface", not "this status".
    */
-  solid: "border-transparent bg-accent text-on-accent",
+  onWarm: "border-transparent bg-accent text-on-accent",
 };
 
 function badgeKindForStatus(status: string): BadgeKind {
@@ -93,7 +94,7 @@ const TONE_KIND: Record<Tone, BadgeKind> = {
   good: "done",
   warn: "live",
   bad: "danger",
-  strong: "solid",
+  onWarm: "onWarm",
 };
 
 function AdminBadge({
@@ -322,7 +323,7 @@ export function AdminTable({
   }
 
   return (
-    <div className={cards ? "" : "md:overflow-x-auto"}>
+    <div className="md:overflow-x-auto">
       {cards ? (
         <div className="flex flex-col gap-3 md:hidden">{cards}</div>
       ) : null}
@@ -562,18 +563,21 @@ export function FilterSelect({
       <button
         ref={triggerRef}
         type="button"
+        // Focus never leaves the trigger, so ARIA requires the active option
+        // to be reported here rather than on the listbox, which is a sibling.
+        role="combobox"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listId}
+        aria-activedescendant={open ? `${listId}-${activeIndex}` : undefined}
+        aria-label={label}
         onClick={toggleOpen}
         className={cn(
           filterChipClass(Boolean(value)),
-          // The chosen value is the point of the control, so it is never
-          // clipped: a long selection wraps the row to a second line instead.
-          "max-w-full",
+          "max-w-full whitespace-normal text-left",
         )}
       >
-        <span>{summary}</span>
+        <span className="min-w-0">{summary}</span>
         <ChevronDown size={12} className="ml-1 shrink-0" aria-hidden />
       </button>
       {open && (
@@ -581,7 +585,6 @@ export function FilterSelect({
           id={listId}
           role="listbox"
           aria-label={label}
-          aria-activedescendant={`${listId}-${activeIndex}`}
           className={cn(FILTER_PANEL_CLASS, alignRight ? "right-0" : "left-0")}
           style={{ width: PANEL_WIDTH }}
         >
@@ -596,11 +599,15 @@ export function FilterSelect({
                 aria-selected={selected}
                 tabIndex={-1}
                 onClick={() => choose(index)}
+                onMouseEnter={() => setActiveIndex(index)}
                 className={cn(
                   "rounded-buzzControl px-3 py-2 text-left text-primary",
                   TEXT.body,
                   focusRingClass,
-                  selected ? "bg-accent-wash" : "hover:bg-buzz-paper08",
+                  // The active row is what aria-activedescendant points at, so
+                  // it has to be visible or the arrow keys look dead.
+                  index === activeIndex && "bg-buzz-paper08",
+                  selected && "bg-accent-wash text-accent",
                 )}
               >
                 {option.label}
@@ -687,7 +694,8 @@ export function FilterMultiSelect({
           role="listbox"
           aria-multiselectable="true"
           aria-label={label}
-          className="absolute left-0 z-buzzDrawer mt-2 flex w-[280px] max-w-[calc(100vw-2rem)] flex-col gap-0.5 rounded-buzzField border border-line bg-surface-pop p-2 shadow-buzz"
+          className={cn(FILTER_PANEL_CLASS, "left-0")}
+          style={{ width: 280 }}
         >
           {options.map((option) => {
             const checked = selectedSet.has(option.value);

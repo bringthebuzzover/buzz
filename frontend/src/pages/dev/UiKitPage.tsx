@@ -345,13 +345,13 @@ export default function UiKitPage() {
             />
           </div>
           <div>
-            <p className={cx(TEXT.micro, "mb-2 text-quiet")}>Pills — `strong` is the accent fill for a badge on a warm surface.</p>
+            <p className={cx(TEXT.micro, "mb-2 text-quiet")}>Pills — `onWarm` is the accent fill for a badge on a warm surface.</p>
             <div className={cx("flex flex-wrap items-center", GAP.tight)}>
               <Pill>neutral</Pill>
               <Pill tone="good">approved</Pill>
               <Pill tone="warn">pending</Pill>
               <Pill tone="bad">denied</Pill>
-              <Pill tone="strong">pending on warm</Pill>
+              <Pill tone="onWarm">pending on warm</Pill>
               <StatusPill status="active" />
             </div>
           </div>
