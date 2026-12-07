@@ -15,7 +15,7 @@ from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.schemas.orgs import OrgTiktokProfileResponse
 from app.services.instagram import canonical_instagram_handle
-from app.services.tiktok import tiktok_configured
+from app.services.tiktok import EXPECTED_TIKTOK_SCOPES, tiktok_configured
 
 
 def _as_utc(exp: datetime) -> datetime:
@@ -39,8 +39,21 @@ def refresh_token_still_valid(row: OrgTiktokConnection, *, now: datetime | None 
     return _as_utc(exp) > now
 
 
+def has_required_tiktok_scopes(connection: OrgTiktokConnection) -> bool:
+    """Whether the stored grant covers every scope BUZZ needs.
+
+    A row written before ``video.list`` became required still has live tokens,
+    so without this it would read as connected and quietly never sync posts.
+    """
+
+    granted = {part for part in (connection.granted_scopes or "").split(",") if part}
+    return EXPECTED_TIKTOK_SCOPES.issubset(granted)
+
+
 def connection_needs_reconnect(connection: OrgTiktokConnection) -> bool:
     if connection.reconnect_required:
+        return True
+    if not has_required_tiktok_scopes(connection):
         return True
     if access_token_still_valid(connection):
         return False

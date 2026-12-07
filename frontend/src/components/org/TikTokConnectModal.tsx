@@ -2,17 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { BadgeCheck, Link2 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
-import { useTikTokBindStart } from "../../api/hooks/useTikTokHooks";
+import {
+  useTikTokBindStart,
+  useTikTokDiscardUnconfirmed,
+} from "../../api/hooks/useTikTokHooks";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/generated/schema";
-import { Button, ErrorBanner, TextField } from "../forms/controls";
+import { Button, ErrorBanner } from "../forms/controls";
 import { Modal, ModalActions } from "../ui/Modal";
 import { RemoteImage } from "../ui/RemoteImage";
 import { entityLinkClass } from "../ui/navItem";
 import { safeHttpUrl } from "../../utils/safeHttpUrl";
 import { tiktokProfileUrl } from "../../utils/tiktokProfileUrl";
 import { formatCompactCount } from "../admin/labels";
-import { atTikTokHandle, normalizeTikTokHandle } from "../../types/orgTikTok";
+import { atTikTokHandle } from "../../types/orgTikTok";
 import { cn } from "../../theme/cn";
 import { TEXT } from "../../theme/tokens";
 
@@ -39,44 +42,48 @@ export function tiktokStageFromStatus(
 }
 
 /**
- * Connect TikTok in one place: type the handle you want on file, continue to
- * TikTok, then land back here on the success card (or a failure message).
+ * Connect TikTok in one place: continue to TikTok, then land back here on the
+ * result card.
  *
- * For a new connection, BUZZ keeps the typed handle as the manual fallback
- * that comes back after a disconnect, so it must be captured before the
- * redirect. Reconnects skip this field. The linked handle always comes
- * from TikTok, never from this field.
+ * There is no handle prompt. The account that gets linked is whichever one the
+ * org approves at TikTok, so for a brand-new connection the result card asks
+ * the org to confirm that account and offers to undo the link otherwise.
+ * Reconnects skip the question; they already enforce the same `open_id`.
  */
 export default function TikTokConnectModal({
   initialStage,
   hasConnection,
   tiktokProfile,
   effectiveHandle,
-  initialDraftHandle,
-  onSaveDraftHandle,
   initialError,
+  connectMode,
+  confirmOpenId,
   onClose,
 }: {
   initialStage: TikTokModalStage;
   hasConnection: boolean;
   tiktokProfile: TiktokProfile | null | undefined;
   effectiveHandle: string | null;
-  initialDraftHandle: string;
-  /** Persists the typed handle before leaving for TikTok. */
-  onSaveDraftHandle: (value: string) => Promise<void>;
   initialError: string | null;
+  /** `new` only for the link this navigation just created, else null. */
+  connectMode: "new" | "reconnect" | null;
+  /** The `open_id` the callback stored; the discard is bound to it. */
+  confirmOpenId: string | null;
   onClose: () => void;
 }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const bindStart = useTikTokBindStart();
+  const discard = useTikTokDiscardUnconfirmed();
 
   // The stage is fixed for the life of the modal: after the OAuth redirect the
   // page remounts it on the result stage, so it never needs to change in place.
   const stage: TikTokModalStage = initialStage;
-  const [handle, setHandle] = useState(initialDraftHandle);
   const [error, setError] = useState<string | null>(initialError);
+  const [discardError, setDiscardError] = useState<string | null>(null);
+  // Set when TikTok accepted the link but the local undo could not revoke it.
+  const [finishInTikTok, setFinishInTikTok] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // Block queued submits before React renders the pending state.
   const submittingRef = useRef(false);
@@ -107,10 +114,6 @@ export default function TikTokConnectModal({
     setSubmitting(true);
     setError(null);
     try {
-      if (!hasConnection) {
-        await onSaveDraftHandle(normalizeTikTokHandle(handle) ?? "");
-      }
-      if (cancelledRef.current) return;
       const { authorizeUrl } = await bindStart.mutateAsync();
       if (cancelledRef.current) return;
       // Full-page redirect to TikTok; the app returns to /org/profile.
@@ -136,17 +139,69 @@ export default function TikTokConnectModal({
     }
   };
 
+  // Only a brand-new link with a matching receipt earns the destructive
+  // question. Without both, the card is informational and Done is the only exit.
+  const askToConfirm = stage === "success" && connectMode === "new" && !!confirmOpenId;
+
+  const onDiscard = async () => {
+    if (!confirmOpenId || discard.isPending) return;
+    setDiscardError(null);
+    setFinishInTikTok(false);
+    try {
+      const { revoked } = await discard.mutateAsync(confirmOpenId);
+      if (revoked) {
+        close();
+        return;
+      }
+      // The local link is gone. Keep the card up so the org sees the one step
+      // only they can finish; Done then closes it.
+      setFinishInTikTok(true);
+    } catch (err) {
+      setDiscardError(
+        err instanceof ApiError
+          ? err.message
+          : "Could not disconnect TikTok. Please try again.",
+      );
+    }
+  };
+
   if (stage === "success") {
     return (
       <Modal
         onClose={close}
         title="TikTok connected"
-        description="This account is now linked to your organization."
+        description={
+          askToConfirm
+            ? "Check that this is your organization's account."
+            : "This account is now linked to your organization."
+        }
       >
         {viewingAs ? (
           <ErrorBanner>
             TikTok connect is unavailable while viewing as this organization.
           </ErrorBanner>
+        ) : null}
+
+        {askToConfirm ? (
+          <p className={cn(TEXT.body, "text-primary")} data-testid="tiktok-confirm-question">
+            Is this your organization&apos;s TikTok account?
+          </p>
+        ) : null}
+
+        {discardError ? (
+          <div data-testid="tiktok-discard-error">
+            <ErrorBanner>{discardError}</ErrorBanner>
+          </div>
+        ) : null}
+
+        {finishInTikTok ? (
+          <div data-testid="tiktok-discard-finish-notice">
+            <ErrorBanner>
+              TikTok still lists BUZZ in this account&apos;s authorized apps. Remove it
+              in TikTok settings, under Settings and privacy → Security and login →
+              Manage app permissions.
+            </ErrorBanner>
+          </div>
         ) : null}
 
         <div
@@ -223,9 +278,31 @@ export default function TikTokConnectModal({
         </div>
 
         <ModalActions>
-          <Button type="button" onClick={close} data-testid="tiktok-success-done">
-            Done
-          </Button>
+          {askToConfirm && !finishInTikTok ? (
+            <>
+              <Button
+                type="button"
+                onClick={close}
+                data-testid="tiktok-confirm-yes"
+              >
+                Yes, that&apos;s us
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => void onDiscard()}
+                loading={discard.isPending}
+                loadingLabel="Disconnecting…"
+                data-testid="tiktok-confirm-no"
+              >
+                No, disconnect
+              </Button>
+            </>
+          ) : (
+            <Button type="button" onClick={close} data-testid="tiktok-success-done">
+              Done
+            </Button>
+          )}
         </ModalActions>
       </Modal>
     );
@@ -241,7 +318,7 @@ export default function TikTokConnectModal({
       description={
         hasConnection
           ? "Reconnect your TikTok account to resume syncing videos."
-          : "Add your organization's TikTok handle, then continue to TikTok to authorize BUZZ."
+          : "You'll choose your TikTok account next. We'll ask you to confirm it afterwards."
       }
     >
       {viewingAs ? (
@@ -264,19 +341,6 @@ export default function TikTokConnectModal({
           void onContinue();
         }}
       >
-        {!hasConnection ? (
-          <TextField
-            id="tiktok-connect-handle"
-            label="TikTok handle"
-            placeholder="@yourorg"
-            value={handle}
-            onChange={(e) => setHandle(e.target.value)}
-            data-testid="tiktok-connect-handle"
-            hint="Saved as your profile handle if you disconnect later."
-            autoComplete="off"
-          />
-        ) : null}
-
         <p className={cn(TEXT.body, "text-quiet")}>
           You will be sent to TikTok to approve access, then returned here.
         </p>

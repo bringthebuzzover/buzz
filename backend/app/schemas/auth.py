@@ -18,6 +18,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.common import CamelModel
+
 
 class InstagramCallbackRequest(BaseModel):
     """Body for ``POST /api/auth/instagram/callback``."""
@@ -31,6 +33,19 @@ class TiktokCallbackRequest(BaseModel):
 
     code: str
     state: str
+
+
+class TiktokCallbackResponse(CamelModel):
+    """What the callback stored, so the UI can ask the org to confirm.
+
+    ``mode`` is ``"new"`` for a first link and ``"reconnect"`` for an existing
+    one; only a new link is worth confirming. ``open_id`` binds a later
+    discard to the exact account this call created.
+    """
+
+    ok: bool = True
+    mode: Literal["new", "reconnect"]
+    open_id: str
 
 
 class DevLoginRequest(BaseModel):

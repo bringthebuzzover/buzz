@@ -75,6 +75,16 @@ class OrgProfileResponse(CamelModel):
         return to_epoch_ms(value)
 
 
+class TiktokDiscardRequest(CamelModel):
+    """Body for ``POST /api/orgs/me/tiktok/discard-unconfirmed``.
+
+    Carries the ``open_id`` the callback just stored so the discard can only
+    remove that account, never whatever happens to be linked later.
+    """
+
+    open_id: str
+
+
 class OrgIgChangeRequestCreate(CamelModel):
     requested_handle: str
     reason: str

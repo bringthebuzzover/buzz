@@ -59,3 +59,26 @@ export function useTikTokRefreshProfile() {
     },
   });
 }
+
+/**
+ * Undo a connect the org declined to confirm. Bound to the `openId` the
+ * callback reported, so it cannot remove a different account.
+ */
+export function useTikTokDiscardUnconfirmed() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (openId: string) => {
+      const { data } = await apiFetch<
+        components["schemas"]["TiktokDisconnectResponse"]
+      >("/api/orgs/me/tiktok/discard-unconfirmed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ openId }),
+      });
+      return { revoked: Boolean(data.revoked) };
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["org-profile"] });
+    },
+  });
+}

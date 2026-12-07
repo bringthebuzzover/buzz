@@ -17,9 +17,12 @@ from app.exceptions import BuzzAPIException
 
 logger = logging.getLogger(__name__)
 
-EXPECTED_TIKTOK_SCOPES = frozenset({"user.info.basic", "user.info.profile", "user.info.stats"})
-# Scopes needed only to read the account's videos. A connection granted without
-# them still works for identity; post sync is skipped and reported instead.
+EXPECTED_TIKTOK_SCOPES = frozenset(
+    {"user.info.basic", "user.info.profile", "user.info.stats", "video.list"}
+)
+# All four scopes are required at connect time, so a stored grant is expected to
+# include this one. The metric job still checks it before listing videos as
+# defense in depth for rows written before the requirement existed.
 VIDEO_SYNC_SCOPE = "video.list"
 
 _PROFILE_FIELDS = (
@@ -62,8 +65,22 @@ class TiktokTokenBundle:
     refresh_expires_in: int | None
 
 
+class TiktokScopeError(BuzzAPIException):
+    """Partial consent on an initial grant.
+
+    Carries the bundle so the caller can check whether this ``open_id`` belongs
+    to another org before revoking anything: TikTok's ``/revoke/`` kills the
+    app's grant for that ``open_id`` across all orgs.
+    """
+
+    def __init__(self, bundle: TiktokTokenBundle, code: str, message: str) -> None:
+        super().__init__(code, message, status_code=400)
+        self.bundle = bundle
+
+
 @dataclass(frozen=True)
 class TiktokProfile:
+
     open_id: str
     username: str | None
     display_name: str | None
@@ -177,16 +194,6 @@ def _scope_tuple(raw: str | None) -> tuple[str, ...]:
         if name and name not in seen:
             seen.append(name)
     return tuple(seen)
-
-
-def _require_scopes(scope: tuple[str, ...]) -> None:
-    granted = set(scope)
-    if not EXPECTED_TIKTOK_SCOPES.issubset(granted):
-        raise BuzzAPIException(
-            errors.OAUTH_STATE_INVALID,
-            "TikTok did not return the required permissions.",
-            status_code=400,
-        )
 
 
 def _oauth_form(**fields: str) -> dict[str, str]:
@@ -414,18 +421,20 @@ class HttpTikTokClient:
             status_code=400,
         )
         bundle = _parse_token_response(body, initial_grant=True, error_status=400)
-        if not bundle.scope or not EXPECTED_TIKTOK_SCOPES.issubset(set(bundle.scope)):
-            try:
-                await self.revoke(bundle.access_token)
-            except Exception:  # noqa: BLE001 — best-effort revoke; still reject partial consent
-                pass
-            if not bundle.scope:
-                raise BuzzAPIException(
-                    errors.OAUTH_TOKEN_RESPONSE_INVALID,
-                    "TikTok did not return the required permissions.",
-                    status_code=400,
-                )
-            _require_scopes(bundle.scope)
+        if not bundle.scope:
+            raise TiktokScopeError(
+                bundle,
+                errors.OAUTH_TOKEN_RESPONSE_INVALID,
+                "TikTok did not return the required permissions.",
+            )
+        if not EXPECTED_TIKTOK_SCOPES.issubset(set(bundle.scope)):
+            # Do not revoke here. The caller knows which org owns this open_id,
+            # and a revoke would also kill another org's working link.
+            raise TiktokScopeError(
+                bundle,
+                errors.OAUTH_STATE_INVALID,
+                "TikTok did not return the required permissions.",
+            )
         return bundle
 
     async def fetch_profile(self, access_token: str, open_id: str) -> TiktokProfile:

@@ -44,7 +44,10 @@ def _video(
     )
 
 
-async def _connected_org(db_session, *, scopes: str = "user.info.basic,video.list"):
+_FULL_SCOPES = "user.info.basic,user.info.profile,user.info.stats,video.list"
+
+
+async def _connected_org(db_session, *, scopes: str = _FULL_SCOPES):
     user = await persist(db_session, make_user())
     org = await make_org(db_session, user, org_name="TikTok Sync Org")
     await db_session.flush()
@@ -313,9 +316,9 @@ async def test_partial_rotation_persists_valid_metadata(
 
     await db_session.refresh(connection)
     assert decrypt_token(connection.refresh_token) == "rotated-refresh"
-    assert connection.granted_scopes == (
-        "user.info.basic,video.list" if scope is None else ",".join(scope) or None
-    )
+    # A body that omits `scope` did not shrink the grant, so the stored
+    # all-scopes value survives; a body that names a smaller grant replaces it.
+    assert connection.granted_scopes == (_FULL_SCOPES if scope is None else ",".join(scope) or None)
     assert connection.reconnect_required is (scope is not None)
     assert before_refresh + timedelta(hours=1) <= connection.refresh_token_expires_at
     assert connection.refresh_token_expires_at <= utcnow() + timedelta(hours=1)
@@ -855,7 +858,12 @@ async def test_legacy_post_without_source_account_still_refreshes(
 async def test_refresh_without_video_list_updates_scope_and_skips(
     db_session, fake_tiktok: FakeTikTokClient
 ) -> None:
-    """A refresh that drops video.list must be stored and must not list videos."""
+    """A refresh that drops video.list must be stored and must not list videos.
+
+    video.list is required now, so a grant that loses it is no longer a quiet
+    scope skip: the org is told to reconnect. The token skip count reflects
+    that, and the scope-skip counter stays at zero.
+    """
 
     org = await _connected_org(db_session)
     connection = await db_session.get(OrgTiktokConnection, org.id)
@@ -870,10 +878,31 @@ async def test_refresh_without_video_list_updates_scope_and_skips(
 
     await db_session.refresh(connection)
     assert connection.granted_scopes == "user.info.basic,user.info.profile,user.info.stats"
-    assert connection.reconnect_required is False
-    assert stats["tiktok_skipped_scope"] == 1
+    assert connection.reconnect_required is True
+    assert stats["tiktok_skipped_scope"] == 0
+    assert stats["tiktok_skipped_token"] == 1
     assert stats["tiktok_posts_discovered"] == 0
     assert fake_tiktok.refresh_calls == 1
+    assert fake_tiktok.list_videos_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_scope_skip_still_reported_for_a_stored_identity_only_grant(
+    db_session, fake_tiktok: FakeTikTokClient
+) -> None:
+    """A row stored without video.list reports as a scope skip, not a token skip.
+
+    This is the path for rows written before video.list was required: the
+    pre-refresh branch still labels them precisely instead of blaming the token.
+    """
+
+    await _connected_org(db_session, scopes="user.info.basic,user.info.profile,user.info.stats")
+    fake_tiktok.videos = [_video("v1")]
+
+    stats = await sync_tiktok_metrics(db_session, fake_tiktok)
+
+    assert stats["tiktok_skipped_scope"] == 1
+    assert stats["tiktok_posts_discovered"] == 0
     assert fake_tiktok.list_videos_calls == 0
 
 

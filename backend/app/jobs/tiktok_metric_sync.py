@@ -210,8 +210,8 @@ async def _locked_sync_connection(
     if VIDEO_SYNC_SCOPE not in _granted_scopes(row):
         return None, "scope"
     # ``connection_needs_reconnect`` is the flag plus a grant that can no
-    # longer be refreshed. Checked after scope so an identity-only grant still
-    # reports as a scope skip.
+    # longer be refreshed or no longer covers the required scopes. Checked
+    # after scope so an identity-only grant still reports as a scope skip.
     if connection_needs_reconnect(row):
         return None, "token"
     return row, ""

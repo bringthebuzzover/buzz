@@ -25,6 +25,7 @@ from app.services.tiktok import (
     TikTokClient,
     TiktokProfile,
     TiktokRotatedRefreshError,
+    TiktokScopeError,
     TiktokTokenBundle,
     expiry_from_now,
     tiktok_configured,
@@ -43,6 +44,7 @@ __all__ = [
     "revoke_tiktok_connection",
     "tiktok_bind_start",
     "tiktok_callback",
+    "tiktok_discard_unconfirmed",
     "tiktok_disconnect",
     "tiktok_oauth_state_digest",
     "tiktok_refresh_profile",
@@ -282,7 +284,14 @@ async def tiktok_callback(
     bind_user_id: uuid.UUID,
     bind_org_id: uuid.UUID,
     state_jti: str,
-) -> None:
+) -> tuple[str, str]:
+    """Store the TikTok grant and report how it landed.
+
+    Returns ``(mode, open_id)`` where ``mode`` is ``"new"`` for a first link and
+    ``"reconnect"`` when an existing row was refreshed. The caller echoes this
+    back so the UI can ask the org to confirm a brand-new account.
+    """
+
     _reject_view_as(user)
     if user.id != bind_user_id:
         raise BuzzAPIException(
@@ -331,7 +340,27 @@ async def tiktok_callback(
             status_code=409,
         )
 
-    bundle = await tt.exchange_code(code)
+    try:
+        bundle = await tt.exchange_code(code)
+    except TiktokScopeError as exc:
+        # A partial grant on a brand-new account leaves a live authorization at
+        # TikTok that BUZZ will not store, so revoke it. An account already
+        # linked to another org is left alone: revoking would kill that org's
+        # working connection too.
+        taken = await db.scalar(
+            select(OrgTiktokConnection.org_id).where(
+                OrgTiktokConnection.open_id == exc.bundle.open_id,
+                OrgTiktokConnection.org_id != org.id,
+            )
+        )
+        if taken is None:
+            await _revoke_quiet(tt, exc.bundle.access_token)
+            raise
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "That TikTok account is already linked to another organization.",
+            status_code=409,
+        )
     taken = await db.scalar(
         select(OrgTiktokConnection.org_id).where(
             OrgTiktokConnection.open_id == bundle.open_id,
@@ -362,6 +391,7 @@ async def tiktok_callback(
         # them so the failed connect leaves no live grant.
         await _revoke_quiet(tt, bundle.access_token)
         raise
+    was_new = existing is None
     try:
         async with db.begin_nested():
             if existing is None:
@@ -386,6 +416,8 @@ async def tiktok_callback(
         # so the user is not left with a live authorization we cannot see.
         await _revoke_quiet(tt, bundle.access_token)
         raise
+
+    return ("new" if was_new else "reconnect"), bundle.open_id
 
 
 async def revoke_tiktok_connection(row: OrgTiktokConnection, tt: TikTokClient) -> bool:
@@ -546,5 +578,41 @@ async def tiktok_disconnect(
 
     await db.execute(delete(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id))
     clear_tiktok_oauth_pending(org)
+    await db.flush()
+    return revoked
+
+
+async def tiktok_discard_unconfirmed(
+    db: AsyncSession,
+    user: User,
+    tt: TikTokClient,
+    *,
+    open_id: str,
+) -> bool:
+    """Undo a connect the org just declined to confirm.
+
+    Bound to one ``open_id`` so a stale tab or a retried request can never
+    remove a different account, and it deliberately leaves the pending OAuth
+    digest alone: clearing it here would let a stray discard cancel a newer
+    in-flight connect.
+    """
+
+    _reject_view_as(user)
+    _user, org = await _lock_active_org_row(db, user.id)
+
+    row = await db.scalar(
+        select(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id).with_for_update()
+    )
+    if row is None:
+        return False
+    if row.open_id != open_id:
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "That TikTok account changed. Nothing was removed.",
+            status_code=409,
+        )
+
+    revoked = await revoke_tiktok_connection(row, tt)
+    await db.execute(delete(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id))
     await db.flush()
     return revoked

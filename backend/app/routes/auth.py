@@ -52,6 +52,7 @@ from app.schemas.auth import (
     RefreshResponse,
     TestOrgLoginRequest,
     TiktokCallbackRequest,
+    TiktokCallbackResponse,
     TokenResponse,
     UserResponse,
 )
@@ -255,7 +256,7 @@ async def tiktok_bind_start_route(
 
 @router.post(
     "/tiktok/callback",
-    response_model=DataResponse[OkResponse],
+    response_model=DataResponse[TiktokCallbackResponse],
     dependencies=[Depends(rate_limited("tiktok_callback", limit=20, window=60))],
 )
 async def tiktok_callback_route(
@@ -298,7 +299,7 @@ async def tiktok_callback_route(
         )
 
     try:
-        await tiktok_callback(
+        mode, open_id = await tiktok_callback(
             db,
             user,
             tt,
@@ -316,7 +317,7 @@ async def tiktok_callback_route(
         return failure
 
     _clear_tiktok_state_cookie(response)
-    return api_response(data=OkResponse(ok=True))
+    return api_response(data=TiktokCallbackResponse(mode=mode, open_id=open_id))
 
 
 @router.post(

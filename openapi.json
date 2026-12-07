@@ -7893,6 +7893,44 @@
         "title": "DataResponse[TiktokBindStartResponse]",
         "type": "object"
       },
+      "DataResponse_TiktokCallbackResponse_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TiktokCallbackResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "DataResponse[TiktokCallbackResponse]",
+        "type": "object"
+      },
       "DataResponse_TiktokDisconnectResponse_": {
         "properties": {
           "data": {
@@ -11541,6 +11579,34 @@
         "title": "TiktokCallbackRequest",
         "type": "object"
       },
+      "TiktokCallbackResponse": {
+        "description": "What the callback stored, so the UI can ask the org to confirm.\n\n``mode`` is ``\"new\"`` for a first link and ``\"reconnect\"`` for an existing\none; only a new link is worth confirming. ``open_id`` binds a later\ndiscard to the exact account this call created.",
+        "properties": {
+          "mode": {
+            "enum": [
+              "new",
+              "reconnect"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "openId": {
+            "title": "Openid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "openId"
+        ],
+        "title": "TiktokCallbackResponse",
+        "type": "object"
+      },
       "TiktokConnectionStatus": {
         "description": "Org profile TikTok OAuth surface (wire-only; not a PG enum).",
         "enum": [
@@ -11551,6 +11617,20 @@
         ],
         "title": "TiktokConnectionStatus",
         "type": "string"
+      },
+      "TiktokDiscardRequest": {
+        "description": "Body for ``POST /api/orgs/me/tiktok/discard-unconfirmed``.\n\nCarries the ``open_id`` the callback just stored so the discard can only\nremove that account, never whatever happens to be linked later.",
+        "properties": {
+          "openId": {
+            "title": "Openid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "openId"
+        ],
+        "title": "TiktokDiscardRequest",
+        "type": "object"
       },
       "TiktokDisconnectResponse": {
         "properties": {
@@ -16574,7 +16654,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DataResponse_OkResponse_"
+                  "$ref": "#/components/schemas/DataResponse_TiktokCallbackResponse_"
                 }
               }
             },
@@ -19913,6 +19993,66 @@
           }
         },
         "summary": "Create My Shipping Change Request",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/api/orgs/me/tiktok/discard-unconfirmed": {
+      "post": {
+        "description": "Undo a link the org just declined to confirm.\n\nBound to the ``open_id`` the callback stored, so a stale tab or a retried\nrequest cannot remove a different account.",
+        "operationId": "discard_unconfirmed_tiktok_api_orgs_me_tiktok_discard_unconfirmed_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TiktokDiscardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_TiktokDisconnectResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Discard Unconfirmed Tiktok",
         "tags": [
           "orgs"
         ]
