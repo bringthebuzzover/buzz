@@ -2,6 +2,7 @@
  * AdminDropDetailPage — Config is default for drafts; applicants for published.
  */
 import { act } from "react";
+import { ApiError } from "../../api/client";
 import { renderWithProviders } from "../../testUtils";
 import AdminDropDetailPage from "./AdminDropDetailPage";
 
@@ -525,6 +526,35 @@ describe("AdminDropDetailPage", () => {
     });
     expect(mockSetKit).toHaveBeenCalledWith({ code: "TESTCODE", url: null, instructions: null });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("surfaces 422 validation errors in the activation-kit modal and keeps it open", async () => {
+    mockSetKit.mockRejectedValueOnce(
+      new ApiError("VALIDATION_ERROR", "Request validation failed.", 422, {
+        errors: [{ loc: ["body", "url"], msg: "Value error, Link must be a valid https:// or http:// URL" }],
+      }),
+    );
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({
+        publishedAt: now,
+        stage: "live",
+        fulfillmentMode: "link",
+        applicants: [seat({})],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1");
+
+    act(() => {
+      (container.querySelector('[data-testid="activation-kit-app-3"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="activation-kit-save-app-3"]') as HTMLButtonElement).click();
+    });
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(dialog.textContent).toContain("Link must be a valid https:// or http:// URL");
   });
 
   it("offers cancel on a running drop and shows a canceled drop as final", () => {

@@ -61,10 +61,12 @@ function ActivationKitModal({
   const [url, setUrl] = useState(kit?.url ?? "");
   const [instructions, setInstructions] = useState(kit?.instructions ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   async function onSave(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setFieldErrors({});
     try {
       await set.mutateAsync({
         code: code.trim() || null,
@@ -74,7 +76,12 @@ function ActivationKitModal({
       onClose();
     } catch (err) {
       const parsed = userFacingApiError(err, "Could not save the activation kit.");
-      setError(Object.values(parsed.fields)[0] ?? parsed.banner ?? "Could not save the activation kit.");
+      const cleaned: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed.fields)) {
+        cleaned[k] = v.replace(/^Value error,\s*/i, "");
+      }
+      setFieldErrors(cleaned);
+      setError(parsed.banner);
     }
   }
 
@@ -93,6 +100,7 @@ function ActivationKitModal({
           size="compact"
           maxLength={120}
           value={code}
+          error={fieldErrors.code}
           onChange={(e) => setCode(e.target.value)}
         />
         <TextField
@@ -102,6 +110,7 @@ function ActivationKitModal({
           size="compact"
           maxLength={1024}
           value={url}
+          error={fieldErrors.url}
           onChange={(e) => setUrl(e.target.value)}
         />
         <TextArea
@@ -111,6 +120,7 @@ function ActivationKitModal({
           rows={4}
           maxLength={2000}
           value={instructions}
+          error={fieldErrors.instructions}
           onChange={(e) => setInstructions(e.target.value)}
         />
         <ModalActions onCancel={onClose} cancelDisabled={set.isPending}>

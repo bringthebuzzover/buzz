@@ -60,6 +60,7 @@ class Drop(Base):
     fulfillment_mode: Mapped[FulfillmentMode] = mapped_column(
         FulfillmentModeEnum,
         nullable=False,
+        default=FulfillmentMode.PHYSICAL,
         server_default=FulfillmentMode.PHYSICAL.value,
     )
 

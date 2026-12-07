@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
@@ -76,7 +76,6 @@ from app.services.lifecycle import (
     ENDED_DECISIONS,
     drop_stage,
     require_drop,
-    seat_in_report,
     seat_is_live,
 )
 from app.services.org_apply import ig_bind_mismatch_open
@@ -1316,13 +1315,24 @@ async def unhide_drop(db: AsyncSession, drop_id: UUID) -> Drop:
 
 
 async def _drop_has_accepted_seat(db: AsyncSession, drop_id: UUID) -> bool:
-    """Any seat that was ever accepted (live or ended) — fulfillment is structural."""
+    """Any seat that was ever accepted (live, removed, or withdrew after acceptance)."""
 
     found = await db.scalar(
         select(DropApplication.id)
         .where(
             DropApplication.drop_id == drop_id,
-            seat_in_report(),
+            or_(
+                DropApplication.decision.in_(
+                    (
+                        ApplicationDecision.ACCEPTED.value,
+                        ApplicationDecision.REMOVED.value,
+                    )
+                ),
+                and_(
+                    DropApplication.decision == ApplicationDecision.WITHDREW.value,
+                    DropApplication.decision_sent_at.is_not(None),
+                ),
+            ),
         )
         .limit(1)
     )

@@ -32,7 +32,7 @@ from app.config import settings
 from app.models.application import DropApplication
 from app.models.brand import Brand
 from app.models.drop import Drop
-from app.models.enums import ApplicationDecision, BrandStatus
+from app.models.enums import ApplicationDecision, BrandStatus, FulfillmentMode
 from app.models.organization import Organization
 from app.models.user import User
 from app.services.email import (
@@ -125,7 +125,7 @@ async def notify_decisions(
             units = application.allocated_units
             next_step = (
                 "Open the campaign to check your shipping address and see what to post."
-                if drop.fulfillment_mode == "physical"
+                if drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value
                 else "Open the campaign to check your activation kit and see what to post."
             )
             await schedule_email(
@@ -307,7 +307,7 @@ async def notify_canceled(
                     f"{drop.title} was canceled, so {org_name} has nothing more to do for it.",
                     "If a package already reached you, reply to this email and we'll sort it out.",
                 ]
-                if drop.fulfillment_mode == "physical"
+                if drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value
                 else [f"{drop.title} was canceled, so {org_name} has nothing more to do for it."]
             ),
             url=f"{settings.FRONTEND_URL}/org/browse",

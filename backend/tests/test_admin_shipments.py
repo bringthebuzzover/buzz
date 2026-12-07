@@ -710,3 +710,41 @@ class TestFulfillmentModeAndVisibility:
         joined = " ".join(body)
         assert "activation kit" in joined
         assert "shipping address" not in joined
+
+    async def test_non_physical_cancel_email_copy(
+        self, app_client: AsyncClient, db_session, monkeypatch
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        org_user.edu_email = "org-cancel@example.edu"
+        await db_session.flush()
+
+        sender = AsyncMock(return_value=True)
+        monkeypatch.setattr(drop_notices, "_send", sender)
+        await drop_notices.notify_canceled(db_session, drop)
+
+        assert sender.await_count == 2
+        org_call = sender.call_args_list[0]
+        joined = " ".join(org_call.kwargs["paragraphs"])
+        assert "package" not in joined
+
+    async def test_pre_acceptance_withdrawal_does_not_lock_fulfillment(
+        self, app_client: AsyncClient, db_session
+    ):
+        brand = await make_brand(db_session)
+        drop = await make_drop(db_session, brand, fulfillment_mode="physical")
+        org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, org_user)
+        app = await make_application(
+            db_session,
+            drop,
+            org,
+            decision=ApplicationDecision.WITHDREW,
+        )
+        app.decision_sent_at = None
+        await db_session.flush()
+        res = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentMode": "link"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 200, res.text
