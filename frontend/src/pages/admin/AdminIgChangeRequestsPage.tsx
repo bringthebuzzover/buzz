@@ -1,6 +1,6 @@
 /** Shared review queue for organization and brand Instagram requests and org address changes. */
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { ChevronRight, Store, UsersRound } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import {
   useAdminBrandIgChangeRequests,
   useAdminIgChangeRequests,
@@ -79,30 +79,22 @@ function splitChange(change: string): { from: string; to: string } {
  * secondary action the desktop table offers in its own column.
  */
 function ChangeCard({ ticket }: { ticket: ListedRequest }) {
-  const Icon = ticket.type === "Brand" ? Store : UsersRound;
   const { from, to } = splitChange(ticket.change);
   const pending = ticket.status === "pending";
   return (
     <div
       data-change-card
       className={cn(
-        "relative rounded-buzzBoard border p-4 buzz-glass-tile",
-        pending ? "border-buzz-yellowLine" : "border-line",
+        "relative rounded-buzzBoard border p-4",
+        // Pending owns the card: the yellow wash is the fastest way to spot
+        // the requests waiting on a decision while scrolling.
+        pending
+          ? "border-buzz-yellowLine bg-accent-wash"
+          : "border-line buzz-glass-tile",
       )}
     >
       <div className="flex items-start gap-3">
-        <span
-          className={cn(
-            "flex h-9 w-9 shrink-0 items-center justify-center rounded-buzzField",
-            // Pending earns the yellow here, not on the card fill: a wash on
-            // the card would swallow the yellow status pill.
-            pending ? "bg-accent-wash text-accent" : "bg-buzz-paper08 text-muted",
-          )}
-        >
-          <Icon size={16} aria-hidden />
-        </span>
         <div className="min-w-0 flex-1">
-          <p className={cn(TEXT.micro, "text-quiet")}>{ticket.type}</p>
           <Link
             to={ticket.accountTo}
             className={cn(
@@ -112,6 +104,7 @@ function ChangeCard({ ticket }: { ticket: ListedRequest }) {
           >
             {ticket.name}
           </Link>
+          <p className={cn(TEXT.micro, "mt-0.5 text-quiet")}>{ticket.type}</p>
         </div>
         <Link
           to={ticket.openTo}
@@ -125,7 +118,12 @@ function ChangeCard({ ticket }: { ticket: ListedRequest }) {
         </Link>
       </div>
 
-      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_5.5rem] gap-x-4 border-t border-line pt-3">
+      <div
+        className={cn(
+          "mt-3 grid grid-cols-[minmax(0,1fr)_6.75rem] gap-x-4 border-t pt-3",
+          pending ? "border-buzz-yellowLine" : "border-line",
+        )}
+      >
         <div className="min-w-0">
           <p className={cn(TEXT.micro, "text-quiet")}>Change</p>
           {/* Breaks between the two values, never inside a handle. */}
@@ -141,7 +139,12 @@ function ChangeCard({ ticket }: { ticket: ListedRequest }) {
             ) : null}
           </p>
         </div>
-        <div className="min-w-0 border-l border-line pl-4">
+        <div
+          className={cn(
+            "min-w-0 border-l pl-4",
+            pending ? "border-buzz-yellowLine" : "border-line",
+          )}
+        >
           <p className={cn(TEXT.micro, "text-quiet")}>Created</p>
           <p className="mt-0.5 text-sm text-primary">{formatDate(ticket.createdAt)}</p>
         </div>
@@ -149,7 +152,16 @@ function ChangeCard({ ticket }: { ticket: ListedRequest }) {
 
       <div className="mt-3">
         <span data-change-card-status className="contents">
-          <Pill tone={statusTone(ticket.status)}>{ticket.status}</Pill>
+          {pending ? (
+            // Solid yellow: the `warn` pill's yellow-on-yellow would disappear
+            // on the pending card's own yellow wash.
+            <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-accent px-3 py-1 text-xs font-medium text-on-accent">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+              {ticket.status}
+            </span>
+          ) : (
+            <Pill tone={statusTone(ticket.status)}>{ticket.status}</Pill>
+          )}
         </span>
       </div>
     </div>
