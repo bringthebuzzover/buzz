@@ -508,7 +508,8 @@ function showsResultsNow(
 }
 
 /** GET /api/brands/me/drops/:id. */
-function ApiDropDetail({ dropId }: { dropId: string }) {  const { data: detail, isLoading, error } = useBrandDropDetail(dropId);
+function ApiDropDetail({ dropId }: { dropId: string }) {
+  const { data: detail, isLoading, error } = useBrandDropDetail(dropId);
   const [selectedTab, setSelectedTab] = useState<"posts" | "applicants" | null>(null);
   const [editOpen, setEditOpen] = useState(false);
 

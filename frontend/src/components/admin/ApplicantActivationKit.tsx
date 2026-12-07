@@ -81,9 +81,10 @@ function ActivationKitModal({
     <Modal
       title={`Activation kit · ${applicant.orgName}`}
       description="What this organization sees instead of a shipment: a code, a link, instructions — or a mix."
+      dismissible={!set.isPending}
       onClose={onClose}
     >
-      <form className="flex flex-col gap-4" onSubmit={(e) => void onSave(e)}>
+      <form noValidate className="flex flex-col gap-4" onSubmit={(e) => void onSave(e)}>
         {error && <ErrorNote>{error}</ErrorNote>}
         <TextField
           id={`activation-kit-code-${applicant.id}`}
@@ -105,12 +106,13 @@ function ActivationKitModal({
         <TextArea
           id={`activation-kit-instructions-${applicant.id}`}
           label="Instructions"
+          size="compact"
           rows={4}
           maxLength={2000}
           value={instructions}
           onChange={(e) => setInstructions(e.target.value)}
         />
-        <ModalActions onCancel={onClose}>
+        <ModalActions onCancel={onClose} cancelDisabled={set.isPending}>
           <Button
             type="submit"
             variant="primary"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from urllib.parse import urlparse
 
 from pydantic import Field, field_validator
 
@@ -40,6 +41,9 @@ class AdminUpsertActivationKitRequest(CamelModel):
     def _http_url(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        if not value.lower().startswith(("https://", "http://")):
-            raise ValueError("Link must start with https:// or http://")
+        if any(ch.isspace() for ch in value):
+            raise ValueError("Link must not contain whitespace")
+        parsed = urlparse(value)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            raise ValueError("Link must be a valid https:// or http:// URL")
         return value

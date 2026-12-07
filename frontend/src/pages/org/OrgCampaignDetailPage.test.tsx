@@ -152,6 +152,67 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
     expect(view.container.textContent).toContain("Accepted — awaiting shipping.");
     expect(view.container.textContent).not.toContain("activation kit");
   });
+
+  it("keeps the activation kit visible when a non-physical drop is wrapped", () => {
+    mockCampaign.mockReturnValue({
+      data: {
+        id: "application-1",
+        dropId: "drop-1",
+        brandName: "Test Brand",
+        title: "Test Drop",
+        description: "Test campaign",
+        appliedAt: 1,
+        decision: "accepted",
+        stage: "wrapped",
+        progress: "ready",
+        shipments: [],
+        linksOpen: true,
+        fulfillmentMode: "link",
+        activationKit: {
+          id: "kit-1",
+          code: "WRAPCODE",
+          url: "https://example.com/wrap",
+          instructions: "Keep posting",
+        },
+      },
+      isLoading: false,
+      error: null,
+    });
+    const view = renderWithProviders(<OrgCampaignDetailPage />, {
+      route: "/org/campaigns/application-1",
+      path: "/org/campaigns/:campaignId",
+    });
+    expect(view.container.textContent).toContain("Your activation kit");
+    expect(view.container.textContent).toContain("WRAPCODE");
+    expect(view.container.textContent).toContain("https://example.com/wrap");
+    expect(view.container.textContent).toContain("Keep posting");
+  });
+
+  it("defaults absent fulfillmentMode to physical awaiting-shipping copy", () => {
+    mockCampaign.mockReturnValue({
+      data: {
+        id: "application-1",
+        dropId: "drop-1",
+        brandName: "Test Brand",
+        title: "Test Drop",
+        description: "Test campaign",
+        appliedAt: 1,
+        decision: "accepted",
+        stage: "live",
+        progress: "accepted",
+        shipments: [],
+        linksOpen: true,
+      },
+      isLoading: false,
+      error: null,
+    });
+    const view = renderWithProviders(<OrgCampaignDetailPage />, {
+      route: "/org/campaigns/application-1",
+      path: "/org/campaigns/:campaignId",
+    });
+    expect(view.container.textContent).toContain("Accepted — awaiting shipping.");
+    expect(view.container.textContent).not.toContain("activation kit");
+  });
 });
 
 /** The real query hooks share one warmed cache across all withdrawal surfaces. */

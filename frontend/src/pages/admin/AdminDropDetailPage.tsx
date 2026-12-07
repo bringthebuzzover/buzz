@@ -121,16 +121,18 @@ function StageRail({ current }: { current: string }) {
 
 const INTENT_HEADERS = ["Organization", "Status", "Pitch", "Created"] as const;
 
-const APPLICANT_HEADERS = [
-  "Organization",
-  "Followers",
-  "Decision",
-  "Units",
-  "Posts",
-  "Applied",
-  "Shipping",
-  "",
-] as const;
+function applicantHeaders(fulfillmentMode: "physical" | "link" | "instructions"): readonly string[] {
+  return [
+    "Organization",
+    "Followers",
+    "Decision",
+    "Units",
+    "Posts",
+    "Applied",
+    fulfillmentMode === "physical" ? "Shipping" : "Activation kit",
+    "",
+  ];
+}
 
 /** Withdrew and removed end a seat; it leaves the org's view and frees its units. */
 const DECISION_TONE: Record<string, "good" | "bad" | "warn" | "neutral"> = {
@@ -554,7 +556,7 @@ function Applicants({
       />
     </div>
     <AdminTable
-      headers={APPLICANT_HEADERS}
+      headers={applicantHeaders(fulfillmentMode)}
       isEmpty={applicants.length === 0}
       empty="Nobody has applied to this drop."
       inPanel

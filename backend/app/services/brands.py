@@ -195,7 +195,7 @@ async def build_brand_drop_detail(
                 decision_sent_at=app.decision_sent_at,
                 delivered_at=app.delivered_at,
                 progress=progress[app.id],
-                activation_kit=kit_map.get(app.id),
+                activation_kit=None if erased else kit_map.get(app.id),
                 org_name=TOMBSTONE_ORG_NAME if erased else org.org_name,
                 university="" if erased else org.university,
                 instagram_handle="" if erased else (org_user.instagram_username or ""),

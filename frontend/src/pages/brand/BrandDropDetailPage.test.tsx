@@ -1030,4 +1030,44 @@ describe("BrandDropDetailPage", () => {
     expect(mockPatchCreative).toHaveBeenCalledTimes(1);
     expect(mockPatchCreative).toHaveBeenLastCalledWith({ title: "Renamed" });
   });
+
+  it("hides shipping address and shipment controls on non-physical drops", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(true),
+        fulfillmentMode: "link",
+        applications: [
+          {
+            id: "app-1",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Berkeley Rowing Club",
+            university: "UC Berkeley",
+            category: "athletics",
+            instagramHandle: "@calrowing",
+            followerCount: 3400,
+            pitch: "Link pitch",
+            decision: "accepted",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    const applicantsTab = container.querySelector('[data-testid="tab-applicants"]') as HTMLButtonElement;
+    act(() => applicantsTab.click());
+    expect(container.textContent).toContain("Berkeley Rowing Club");
+    expect(container.textContent).not.toContain("Ship to:");
+    expect(container.textContent).not.toContain("Address pending");
+    expect(container.textContent).not.toContain("Manage shipments");
+  });
 });

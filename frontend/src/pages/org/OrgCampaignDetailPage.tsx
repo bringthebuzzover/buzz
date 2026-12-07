@@ -141,7 +141,7 @@ function ActivationKitPanel({ kit, posted }: { kit: CampaignDetail["activationKi
       {kit.code ? <CopyField label="code" value={kit.code} testId="activation-kit-code" size="compact" /> : null}
       {kit.url ? <CopyField label="link" value={kit.url} testId="activation-kit-url" size="compact" /> : null}
       {kit.instructions ? (
-        <p className={cn(TEXT.body, "text-muted")}>{kit.instructions}</p>
+        <p className={cn(TEXT.body, "whitespace-pre-wrap text-muted")}>{kit.instructions}</p>
       ) : null}
     </div>
   );
@@ -149,7 +149,7 @@ function ActivationKitPanel({ kit, posted }: { kit: CampaignDetail["activationKi
 
 /** What the org reads once accepted, shaped by how the drop is fulfilled. */
 function acceptedCopy(mode: CampaignDetail["fulfillmentMode"]): { title: string; description: ReactNode } {
-  if (mode === "physical") {
+  if (mode == null || mode === "physical") {
     return { title: "Accepted", description: "Accepted — awaiting shipping." };
   }
   return { title: "Your activation kit", description: "Accepted — ready to activate." };
@@ -247,7 +247,17 @@ function ApiCampaignDetail() {
     detail.stage !== "wrapped" &&
     detail.stage !== "canceled" &&
     (status === "applied" || status === "under_review" || (seated && !onTheWay));
-  const physical = detail.fulfillmentMode === "physical";
+  // Absent (older payloads/tests) means physical: never hide shipping on a guess.
+  const physical = detail.fulfillmentMode == null || detail.fulfillmentMode === "physical";
+  const hasKitContent = Boolean(
+    detail.activationKit &&
+      (detail.activationKit.code != null ||
+        detail.activationKit.url != null ||
+        detail.activationKit.instructions != null),
+  );
+  // Keep a filled activation kit visible after wrap-up so the org still has its
+  // code/link during the post-wrap grace window.
+  const showKitCard = !physical && (seated || (status === "wrapped" && hasKitContent));
   const seatCopy = seated ? seatHeading(status as SeatProgress, detail.fulfillmentMode) : null;
 
   return (
@@ -297,14 +307,14 @@ function ApiCampaignDetail() {
 
       {seatCopy || status === "wrapped" ? (
         <>
-          {seatCopy || onTheWay ? (
+          {seatCopy || onTheWay || showKitCard ? (
             <Card kind="panel" pad="card">
               <CardHeader
-                className={onTheWay || (!physical && seated) ? "mb-5" : "mb-0"}
-                title={seatCopy?.title ?? "Shipments"}
+                className={onTheWay || showKitCard ? "mb-5" : "mb-0"}
+                title={seatCopy?.title ?? (showKitCard ? "Your activation kit" : "Shipments")}
                 description={seatCopy?.description}
               />
-              {!physical && seated ? (
+              {showKitCard ? (
                 <ActivationKitPanel kit={detail.activationKit} posted={status === "posted"} />
               ) : onTheWay ? (
                 <>

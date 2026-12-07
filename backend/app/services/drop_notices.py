@@ -123,6 +123,11 @@ async def notify_decisions(
     for application, to, org_name in await _orgs(db, sent):
         if application.decision == ApplicationDecision.ACCEPTED.value:
             units = application.allocated_units
+            next_step = (
+                "Open the campaign to check your shipping address and see what to post."
+                if drop.fulfillment_mode == "physical"
+                else "Open the campaign to check your activation kit and see what to post."
+            )
             await schedule_email(
                 background_tasks,
                 _send,
@@ -132,8 +137,7 @@ async def notify_decisions(
                 subject=f"Good news: you're in for {drop.title}",
                 paragraphs=[
                     f"{org_name} was selected for {drop.title} from {brand_name or 'the brand'}.",
-                    (f"{units} units are set aside for you. " if units else "")
-                    + "Open the campaign to check your shipping address and see what to post.",
+                    (f"{units} units are set aside for you. " if units else "") + next_step,
                 ],
                 url=_campaign_url(application),
                 button="Open campaign",

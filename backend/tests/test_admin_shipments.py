@@ -572,3 +572,113 @@ async def test_shipment_email_is_deferred(app_client: AsyncClient, db_session, m
     result = await app_client.post(url, json={"trackingNumber": "1ZDEFERRED"}, headers=headers)
     assert result.status_code == 200, result.text
     sender.assert_awaited_once()
+
+
+class TestFulfillmentModeAndVisibility:
+    async def test_patch_fulfillment_mode_locks_after_any_participated_seat(
+        self, app_client: AsyncClient, db_session
+    ):
+        brand = await make_brand(db_session)
+        drop = await make_drop(db_session, brand, fulfillment_mode="physical")
+        headers = await admin_headers(db_session)
+
+        ok = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentMode": "link"},
+            headers=headers,
+        )
+        assert ok.status_code == 200, ok.text
+
+        org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, org_user)
+        app = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
+
+        locked = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentMode": "physical"},
+            headers=headers,
+        )
+        assert locked.status_code == 409, locked.text
+
+        app.decision = ApplicationDecision.WITHDREW.value
+        await db_session.flush()
+        still_locked = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentMode": "physical"},
+            headers=headers,
+        )
+        assert still_locked.status_code == 409, still_locked.text
+
+    async def test_shipments_rejected_on_non_physical_drop(
+        self, app_client: AsyncClient, db_session
+    ):
+        drop, _, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        headers = await admin_headers(db_session)
+        res = await app_client.post(
+            f"/api/admin/applications/{seat.id}/shipments",
+            json={"trackingNumber": "1Z999"},
+            headers=headers,
+        )
+        assert res.status_code == 409, res.text
+
+        delivered = await app_client.put(
+            f"/api/admin/applications/{seat.id}/delivered",
+            json={"delivered": True},
+            headers=headers,
+        )
+        assert delivered.status_code == 409, delivered.text
+
+    async def test_admin_overview_and_attention_exclude_non_physical_no_tracking(
+        self, app_client: AsyncClient, db_session
+    ):
+        drop, _, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        seat.decision_sent_at = utcnow()
+        await db_session.flush()
+        headers = await admin_headers(db_session)
+
+        overview = await app_client.get("/api/admin/overview", headers=headers)
+        assert overview.status_code == 200, overview.text
+        warnings = {w["key"]: w["count"] for w in overview.json()["data"]["warnings"]}
+        assert warnings.get("live_seats_no_tracking", 0) == 0
+
+        attention = await app_client.get("/api/admin/drops?attention=no_tracking", headers=headers)
+        assert attention.status_code == 200, attention.text
+        assert all(item["id"] != str(drop.id) for item in attention.json()["data"])
+
+    async def test_org_and_brand_endpoints_return_fulfillment_and_kit(
+        self, app_client: AsyncClient, db_session
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        seat.decision_sent_at = utcnow()
+        await db_session.flush()
+        headers = await admin_headers(db_session)
+
+        put = await app_client.put(
+            f"/api/admin/applications/{seat.id}/activation-kit",
+            json={"code": "BUZZ10", "url": "https://example.com/go"},
+            headers=headers,
+        )
+        assert put.status_code == 200, put.text
+
+        org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+        org_detail = await app_client.get(f"/api/campaigns/{seat.id}", headers=org_headers)
+        assert org_detail.status_code == 200, org_detail.text
+        assert org_detail.json()["data"]["fulfillmentMode"] == "link"
+        assert org_detail.json()["data"]["activationKit"]["code"] == "BUZZ10"
+
+        brand_user = await _brand_user(db_session, drop)
+        brand_headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+        brand_detail = await app_client.get(
+            f"/api/brands/me/drops/{drop.id}", headers=brand_headers
+        )
+        assert brand_detail.status_code == 200, brand_detail.text
+        assert brand_detail.json()["data"]["fulfillmentMode"] == "link"
+        assert brand_detail.json()["data"]["applications"][0]["activationKit"]["code"] == "BUZZ10"
+
+        org_user.status = OrgUserStatus.ERASED.value
+        await db_session.flush()
+        erased_detail = await app_client.get(
+            f"/api/brands/me/drops/{drop.id}", headers=brand_headers
+        )
+        assert erased_detail.status_code == 200, erased_detail.text
+        assert erased_detail.json()["data"]["applications"][0]["activationKit"] is None

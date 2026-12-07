@@ -72,7 +72,13 @@ from app.services.erased_org_participation import TOMBSTONE_ORG_NAME
 from app.services.ig_change_requests import latest_approved_switch
 from app.services.instagram import InstagramClient
 from app.services.instagram_token import clear_unusable_instagram_token
-from app.services.lifecycle import ENDED_DECISIONS, drop_stage, require_drop, seat_is_live
+from app.services.lifecycle import (
+    ENDED_DECISIONS,
+    drop_stage,
+    require_drop,
+    seat_in_report,
+    seat_is_live,
+)
 from app.services.org_apply import ig_bind_mismatch_open
 from app.services.org_connect import (
     create_org_connect_token,
@@ -1310,13 +1316,13 @@ async def unhide_drop(db: AsyncSession, drop_id: UUID) -> Drop:
 
 
 async def _drop_has_accepted_seat(db: AsyncSession, drop_id: UUID) -> bool:
-    """Any accepted seat (sent or draft) — the point fulfillment becomes structural."""
+    """Any seat that was ever accepted (live or ended) — fulfillment is structural."""
 
     found = await db.scalar(
         select(DropApplication.id)
         .where(
             DropApplication.drop_id == drop_id,
-            DropApplication.decision == ApplicationDecision.ACCEPTED.value,
+            seat_in_report(),
         )
         .limit(1)
     )
@@ -1330,9 +1336,7 @@ async def update_drop_config(
 ) -> None:
     """Apply admin logistics / draft creative patch fields."""
 
-    drop = await db.get(Drop, drop_id)
-    if drop is None:
-        raise BuzzAPIException(errors.NOT_FOUND, "Drop not found.", status_code=404)
+    drop = await lock_drop(db, drop_id)
     require_drop(drop)
 
     updates = payload.model_dump(exclude_unset=True)
