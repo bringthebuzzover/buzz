@@ -21,7 +21,13 @@ from app.exceptions import BuzzAPIException
 from app.models.application import DropApplication
 from app.models.brand import Brand
 from app.models.drop import Drop
-from app.models.enums import ApplicationDecision, BrandStatus, DropStage, OrgUserStatus
+from app.models.enums import (
+    ApplicationDecision,
+    BrandStatus,
+    DropStage,
+    FulfillmentMode,
+    OrgUserStatus,
+)
 from app.models.organization import Organization
 from app.models.post_link import PostCampaignLink
 from app.models.social_post import SocialPost
@@ -202,10 +208,12 @@ async def build_brand_drop_detail(
                 follower_count=None if erased else org.follower_count,
                 member_count=None if erased else org.member_count,
                 category=None if erased else org.category,
-                # D-3: the brand sees an address only for an accepted seat.
+                # D-3: the brand sees an address only for an accepted seat on a physical drop.
                 delivery_address=(
                     org.delivery_address
-                    if not erased and app.decision == ApplicationDecision.ACCEPTED.value
+                    if not erased
+                    and app.decision == ApplicationDecision.ACCEPTED.value
+                    and drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value
                     else None
                 ),
                 account_erased=erased,

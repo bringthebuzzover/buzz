@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
@@ -1315,28 +1315,48 @@ async def unhide_drop(db: AsyncSession, drop_id: UUID) -> Drop:
 
 
 async def _drop_has_accepted_seat(db: AsyncSession, drop_id: UUID) -> bool:
-    """Any seat that was ever accepted (live, removed, or withdrew after acceptance)."""
+    """Any accepted seat or fulfillment record (shipment, kit, delivery) locks mode."""
 
-    found = await db.scalar(
-        select(DropApplication.id)
-        .where(
-            DropApplication.drop_id == drop_id,
-            or_(
-                DropApplication.decision.in_(
-                    (
-                        ApplicationDecision.ACCEPTED.value,
-                        ApplicationDecision.REMOVED.value,
-                    )
+    from app.models.activation_kit import DropApplicationActivationKit
+    from app.models.shipment import DropApplicationShipment
+
+    if (
+        await db.scalar(
+            select(DropApplication.id)
+            .where(
+                DropApplication.drop_id == drop_id,
+                or_(
+                    DropApplication.decision == ApplicationDecision.ACCEPTED.value,
+                    DropApplication.delivered_at.is_not(None),
                 ),
-                and_(
-                    DropApplication.decision == ApplicationDecision.WITHDREW.value,
-                    DropApplication.decision_sent_at.is_not(None),
-                ),
-            ),
+            )
+            .limit(1)
         )
-        .limit(1)
+        is not None
+    ):
+        return True
+    if (
+        await db.scalar(
+            select(DropApplicationShipment.id)
+            .join(DropApplication, DropApplication.id == DropApplicationShipment.application_id)
+            .where(DropApplication.drop_id == drop_id)
+            .limit(1)
+        )
+        is not None
+    ):
+        return True
+    return (
+        await db.scalar(
+            select(DropApplicationActivationKit.id)
+            .join(
+                DropApplication,
+                DropApplication.id == DropApplicationActivationKit.application_id,
+            )
+            .where(DropApplication.drop_id == drop_id)
+            .limit(1)
+        )
+        is not None
     )
-    return found is not None
 
 
 async def update_drop_config(

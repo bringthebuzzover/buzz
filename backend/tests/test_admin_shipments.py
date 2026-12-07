@@ -602,8 +602,21 @@ class TestFulfillmentModeAndVisibility:
 
         app.decision = ApplicationDecision.WITHDREW.value
         await db_session.flush()
+        # A seat that withdrew without any shipment/kit does not lock fulfillment,
+        # whereas one with an existing kit stays locked.
+        kit_drop, _, kit_seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        kit_seat.decision_sent_at = utcnow()
+        await db_session.flush()
+        put_kit = await app_client.put(
+            f"/api/admin/applications/{kit_seat.id}/activation-kit",
+            json={"code": "LOCKED"},
+            headers=headers,
+        )
+        assert put_kit.status_code == 200, put_kit.text
+        kit_seat.decision = ApplicationDecision.WITHDREW.value
+        await db_session.flush()
         still_locked = await app_client.patch(
-            f"/api/admin/drops/{drop.id}",
+            f"/api/admin/drops/{kit_drop.id}",
             json={"fulfillmentMode": "physical"},
             headers=headers,
         )
@@ -612,7 +625,7 @@ class TestFulfillmentModeAndVisibility:
     async def test_shipments_rejected_on_non_physical_drop(
         self, app_client: AsyncClient, db_session
     ):
-        drop, _, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="link")
         headers = await admin_headers(db_session)
         res = await app_client.post(
             f"/api/admin/applications/{seat.id}/shipments",
@@ -627,6 +640,23 @@ class TestFulfillmentModeAndVisibility:
             headers=headers,
         )
         assert delivered.status_code == 409, delivered.text
+
+        brand_user = await _brand_user(db_session, drop)
+        brand_headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+        brand_ship = await app_client.post(
+            f"/api/brands/me/drops/{drop.id}/applications/{seat.id}/shipments",
+            json={"trackingNumber": "1Z999"},
+            headers=brand_headers,
+        )
+        assert brand_ship.status_code == 409, brand_ship.text
+
+        org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+        org_delivered = await app_client.put(
+            f"/api/campaigns/{seat.id}/delivered",
+            json={"delivered": True},
+            headers=org_headers,
+        )
+        assert org_delivered.status_code == 409, org_delivered.text
 
     async def test_admin_overview_and_attention_exclude_non_physical_no_tracking(
         self, app_client: AsyncClient, db_session
@@ -661,6 +691,10 @@ class TestFulfillmentModeAndVisibility:
         assert put.status_code == 200, put.text
 
         org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+        org_list = await app_client.get("/api/campaigns", headers=org_headers)
+        assert org_list.status_code == 200, org_list.text
+        assert org_list.json()["data"][0]["fulfillmentMode"] == "link"
+
         org_detail = await app_client.get(f"/api/campaigns/{seat.id}", headers=org_headers)
         assert org_detail.status_code == 200, org_detail.text
         assert org_detail.json()["data"]["fulfillmentMode"] == "link"
@@ -668,12 +702,17 @@ class TestFulfillmentModeAndVisibility:
 
         brand_user = await _brand_user(db_session, drop)
         brand_headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+        brand_list = await app_client.get("/api/brands/me/drops", headers=brand_headers)
+        assert brand_list.status_code == 200, brand_list.text
+        assert brand_list.json()["data"][0]["fulfillmentMode"] == "link"
+
         brand_detail = await app_client.get(
             f"/api/brands/me/drops/{drop.id}", headers=brand_headers
         )
         assert brand_detail.status_code == 200, brand_detail.text
         assert brand_detail.json()["data"]["fulfillmentMode"] == "link"
         assert brand_detail.json()["data"]["applications"][0]["activationKit"]["code"] == "BUZZ10"
+        assert brand_detail.json()["data"]["applications"][0]["deliveryAddress"] is None
 
         org_user.status = OrgUserStatus.ERASED.value
         await db_session.flush()
@@ -734,14 +773,19 @@ class TestFulfillmentModeAndVisibility:
         drop = await make_drop(db_session, brand, fulfillment_mode="physical")
         org_user = await persist(db_session, make_user(role=PortalRole.ORG))
         org = await make_org(db_session, org_user)
-        app = await make_application(
+        seat = await make_application(
             db_session,
             drop,
             org,
-            decision=ApplicationDecision.WITHDREW,
+            decision=ApplicationDecision.APPLIED,
         )
-        app.decision_sent_at = None
-        await db_session.flush()
+        org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+        withdrew = await app_client.post(
+            f"/api/campaigns/{seat.id}/withdraw",
+            headers=org_headers,
+        )
+        assert withdrew.status_code == 200, withdrew.text
+
         res = await app_client.patch(
             f"/api/admin/drops/{drop.id}",
             json={"fulfillmentMode": "link"},
