@@ -19,7 +19,7 @@ import {
 } from "../../components/admin/AdminPrimitives";
 import { formatDate } from "../../components/admin/labels";
 import { formatShippingAddress } from "../../utils/shippingAddress";
-import { TEXT } from "../../theme/tokens";
+import { GAP, PAD, SURFACE, TEXT } from "../../theme/tokens";
 import { focusRingClass } from "../../theme/controls";
 import { cn } from "../../theme/cn";
 
@@ -85,26 +85,26 @@ function ChangeCard({ ticket }: { ticket: ListedRequest }) {
     <div
       data-change-card
       className={cn(
-        "relative rounded-buzzBoard border p-4",
-        // Pending owns the card: the yellow wash is the fastest way to spot
-        // the requests waiting on a decision while scrolling.
-        pending
-          ? "border-buzz-yellowLine bg-accent-wash"
-          : "border-line buzz-glass-tile",
+        "relative",
+        // Pending takes the kit's warm surface (accent border + wash); every
+        // other request sits on the standard nested tile.
+        pending ? SURFACE.cardWarm : SURFACE.tile,
+        PAD.default,
       )}
     >
-      <div className="flex items-start gap-3">
+      <div className={cn("flex items-start", GAP.tight)}>
         <div className="min-w-0 flex-1">
           <Link
             to={ticket.accountTo}
             className={cn(
-              "relative z-10 break-words text-sm text-primary hover:text-accent",
+              "relative z-10 break-words text-primary hover:text-accent",
+              TEXT.body,
               focusRingClass,
             )}
           >
             {ticket.name}
           </Link>
-          <p className={cn(TEXT.micro, "mt-0.5 text-quiet")}>{ticket.type}</p>
+          <p className={cn("mt-0.5 text-quiet", TEXT.micro)}>{ticket.type}</p>
         </div>
         <Link
           to={ticket.openTo}
@@ -120,14 +120,15 @@ function ChangeCard({ ticket }: { ticket: ListedRequest }) {
 
       <div
         className={cn(
-          "mt-3 grid grid-cols-[minmax(0,1fr)_6.75rem] gap-x-4 border-t pt-3",
+          "mt-3 grid grid-cols-[minmax(0,1fr)_6.75rem] border-t pt-3",
           pending ? "border-buzz-yellowLine" : "border-line",
+          GAP.default,
         )}
       >
-        <div className="min-w-0">
-          <p className={cn(TEXT.micro, "text-quiet")}>Change</p>
+        <div className={cn("min-w-0", GAP.tight)}>
+          <p className={cn("text-quiet", TEXT.micro)}>Change</p>
           {/* Breaks between the two values, never inside a handle. */}
-          <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1 text-sm">
+          <p className={cn("flex flex-wrap items-baseline gap-x-1", TEXT.body)}>
             <span className="text-muted">{from}</span>
             {to ? (
               <>
@@ -145,20 +146,19 @@ function ChangeCard({ ticket }: { ticket: ListedRequest }) {
             pending ? "border-buzz-yellowLine" : "border-line",
           )}
         >
-          <p className={cn(TEXT.micro, "text-quiet")}>Created</p>
-          <p className="mt-0.5 text-sm text-primary">{formatDate(ticket.createdAt)}</p>
+          <p className={cn("text-quiet", TEXT.micro)}>Created</p>
+          <p className={cn("mt-0.5 text-primary", TEXT.body)}>
+            {formatDate(ticket.createdAt)}
+          </p>
         </div>
       </div>
 
       <div className="mt-3">
         <span data-change-card-status className="contents">
           {pending ? (
-            // Solid yellow: the `warn` pill's yellow-on-yellow would disappear
-            // on the pending card's own yellow wash.
-            <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-accent px-3 py-1 text-xs font-medium text-on-accent">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
-              {ticket.status}
-            </span>
+            // `strong` is the accent-fill pill: on the warm card surface the
+            // `warn` tone's yellow-on-yellow would have no edge.
+            <Pill tone="strong">{ticket.status}</Pill>
           ) : (
             <Pill tone={statusTone(ticket.status)}>{ticket.status}</Pill>
           )}
@@ -257,8 +257,16 @@ export default function AdminIgChangeRequestsPage() {
         title="Changes"
         subtitle="Review organization and brand Instagram requests, plus organization shipping address changes."
       />
-      {/* One row on every width: three dropdowns instead of nine chips. */}
-      <div className="mb-4 flex flex-wrap items-center gap-2 max-[420px]:gap-1.5 min-[361px]:flex-nowrap">
+      {/* One row on every width: three dropdowns instead of nine chips.
+          `mb-3` and `GAP.tight` match FilterChips, which the other admin
+          queues still use, so the filter-row rhythm is the same across pages. */}
+      <div
+        className={cn(
+          "mb-3 flex flex-wrap items-center",
+          GAP.tight,
+          "min-[361px]:flex-nowrap",
+        )}
+      >
         <FilterSelect
           label="Account"
           options={ACCOUNT_FILTERS}

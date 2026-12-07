@@ -26,14 +26,14 @@ import { PageHeader, BackLink } from "../ui/PageHeader";
 import { tableHeadClass } from "../ui/Table";
 import { filterChipClass } from "../ui/navItem";
 import { StatePanel } from "../ui/StatePanel";
-import { TEXT } from "../../theme/tokens";
+import { GAP, SURFACE, TEXT } from "../../theme/tokens";
 import { focusRingClass } from "../../theme/controls";
 import { cn } from "../../theme/cn";
 
 /** Admin call sites keep `good`/`bad`. Mapped onto pen badge kinds. */
-type Tone = "neutral" | "good" | "warn" | "bad";
+type Tone = "neutral" | "good" | "warn" | "bad" | "strong";
 
-type BadgeKind = "done" | "live" | "attention" | "quiet" | "danger";
+type BadgeKind = "done" | "live" | "attention" | "quiet" | "danger" | "solid";
 
 const BADGE_CLASS: Record<BadgeKind, string> = {
   /** Active / approved / published: paper-08, paper dot. */
@@ -45,6 +45,11 @@ const BADGE_CLASS: Record<BadgeKind, string> = {
   /** Closed / draft / quiet: paper-08, quiet type. */
   quiet: "border-transparent bg-buzz-paper08 text-quiet",
   danger: "border-buzz-dangerLine bg-buzz-dangerFaded text-buzz-danger",
+  /**
+   * Full-saturation accent fill for a badge that sits on a warm surface, where
+   * the `live` yellow-on-yellow would have no edge.
+   */
+  solid: "border-transparent bg-accent text-on-accent",
 };
 
 function badgeKindForStatus(status: string): BadgeKind {
@@ -88,6 +93,7 @@ const TONE_KIND: Record<Tone, BadgeKind> = {
   good: "done",
   warn: "live",
   bad: "danger",
+  strong: "solid",
 };
 
 function AdminBadge({
@@ -102,7 +108,9 @@ function AdminBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium",
+        "inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 font-medium",
+        // Chip scale, per the kit's 12px badge rank.
+        TEXT.micro,
         BADGE_CLASS[kind],
       )}
     >
@@ -445,6 +453,15 @@ export function FilterChips({
  */
 const PANEL_WIDTH = 240;
 
+/** Panel class shared by every filter dropdown so they cannot drift apart. */
+const FILTER_PANEL_CLASS = cn(
+  "absolute z-buzzDrawer mt-2 flex flex-col p-2",
+  SURFACE.inset,
+  "bg-surface-pop shadow-buzz",
+  GAP.tight,
+  "max-w-[calc(100vw-2rem)]",
+);
+
 /**
  * Dropdown for mutually exclusive list filters. Same trigger chip as
  * `FilterMultiSelect` so a filter row reads as one control family, but one
@@ -465,6 +482,8 @@ export function FilterSelect({
   const [open, setOpen] = useState(false);
   /** Anchor right when a left-anchored panel would hang off the viewport. */
   const [alignRight, setAlignRight] = useState(false);
+  /** Which option the keyboard is on while the list is open. */
+  const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
@@ -475,8 +494,19 @@ export function FilterSelect({
     if (!open) {
       const box = triggerRef.current?.getBoundingClientRect();
       setAlignRight(Boolean(box && box.left + PANEL_WIDTH > window.innerWidth - 8));
+      // Open on the current choice, so the first arrow key moves from there.
+      const selected = options.findIndex((option) => option.value === value);
+      setActiveIndex(selected >= 0 ? selected : 0);
     }
     setOpen((prev) => !prev);
+  };
+
+  const choose = (index: number) => {
+    const option = options[index];
+    if (!option) return;
+    onChange(option.value);
+    setOpen(false);
+    triggerRef.current?.focus();
   };
 
   useEffect(() => {
@@ -486,10 +516,38 @@ export function FilterSelect({
         setOpen(false);
       }
     };
+    // Arrows move, Enter picks, Escape closes — the same keyboard contract
+    // SegmentedControl gives for the same choose-one-of-N job.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      triggerRef.current?.focus();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      if (!rootRef.current?.contains(event.target as Node)) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        // Focus stays on the trigger; the listbox reports the active row
+        // through aria-activedescendant, so the panel never steals focus.
+        setActiveIndex((prev) => (prev + delta + options.length) % options.length);
+        return;
+      }
+      if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        setActiveIndex(event.key === "Home" ? 0 : options.length - 1);
+        return;
+      }
+      if (event.key === "Enter" || event.key === " ") {
+        const target = event.target as HTMLElement | null;
+        // Let a focused option handle its own click; otherwise pick the
+        // keyboard-active row. `target` can be `document` itself, which has no
+        // getAttribute.
+        if (target?.getAttribute?.("role") === "option") return;
+        event.preventDefault();
+        choose(activeIndex);
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -497,7 +555,7 @@ export function FilterSelect({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [open, activeIndex, options, value]);
 
   return (
     <div ref={rootRef} className="relative min-w-0 shrink">
@@ -510,13 +568,12 @@ export function FilterSelect({
         onClick={toggleOpen}
         className={cn(
           filterChipClass(Boolean(value)),
-          // Three dropdowns hold one row from 361px up; below that a long
-          // choice ellipsizes rather than dropping the row to two lines, and
-          // the panel still spells every option out.
-          "max-w-full max-[420px]:gap-1 max-[420px]:px-2 max-[420px]:text-[13px] min-[421px]:min-w-0",
+          // The chosen value is the point of the control, so it is never
+          // clipped: a long selection wraps the row to a second line instead.
+          "max-w-full",
         )}
       >
-        <span className="truncate">{summary}</span>
+        <span>{summary}</span>
         <ChevronDown size={12} className="ml-1 shrink-0" aria-hidden />
       </button>
       {open && (
@@ -524,27 +581,24 @@ export function FilterSelect({
           id={listId}
           role="listbox"
           aria-label={label}
-          className={cn(
-            "absolute z-buzzDrawer mt-2 flex max-w-[calc(100vw-2rem)] flex-col gap-0.5 rounded-buzzField border border-line bg-surface-pop p-2 shadow-buzz",
-            alignRight ? "right-0" : "left-0",
-          )}
+          aria-activedescendant={`${listId}-${activeIndex}`}
+          className={cn(FILTER_PANEL_CLASS, alignRight ? "right-0" : "left-0")}
           style={{ width: PANEL_WIDTH }}
         >
-          {options.map((option) => {
+          {options.map((option, index) => {
             const selected = option.value === value;
             return (
               <button
                 key={option.label}
+                id={`${listId}-${index}`}
                 type="button"
                 role="option"
                 aria-selected={selected}
-                onClick={() => {
-                  onChange(option.value);
-                  setOpen(false);
-                  triggerRef.current?.focus();
-                }}
+                tabIndex={-1}
+                onClick={() => choose(index)}
                 className={cn(
-                  "rounded-buzzControl px-3 py-2 text-left text-sm text-primary",
+                  "rounded-buzzControl px-3 py-2 text-left text-primary",
+                  TEXT.body,
                   focusRingClass,
                   selected ? "bg-accent-wash" : "hover:bg-buzz-paper08",
                 )}

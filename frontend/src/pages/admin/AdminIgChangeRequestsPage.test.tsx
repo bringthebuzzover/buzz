@@ -189,3 +189,38 @@ it("labels the phone card columns and links the chevron to the request", () => {
   const open = card.querySelector('a[aria-label^="Open request"]');
   expect(open?.getAttribute("href")).toMatch(/^\/admin\/changes\/(ig|address)\//);
 });
+
+it("moves through the options with the arrow keys and picks with Enter", () => {
+  const { container } = renderWithProviders(
+    <><AdminIgChangeRequestsPage /><CurrentLocation /></>,
+    { route: "/admin/changes" },
+  );
+
+  const trigger = triggers(container)[2];
+  act(() => trigger.click());
+  // Focus stays on the trigger; keys are dispatched at the focused element.
+  trigger.focus();
+  // Opens on the current choice ("All"), so one ArrowDown lands on "Pending".
+  act(() => {
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  act(() => {
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+
+  expect(container.querySelector("output")?.textContent).toBe("?status=pending");
+});
+
+it("closes on Escape and returns focus to the trigger", () => {
+  const { container } = renderWithProviders(<AdminIgChangeRequestsPage />);
+  const trigger = triggers(container)[2];
+  act(() => trigger.click());
+  expect(container.querySelector("[role='listbox']")).not.toBeNull();
+
+  act(() => {
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+
+  expect(container.querySelector("[role='listbox']")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
