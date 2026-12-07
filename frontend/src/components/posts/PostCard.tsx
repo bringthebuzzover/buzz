@@ -36,28 +36,30 @@ export default function PostCard({
       className={cn(
         SURFACE.tile,
         PAD.default,
-        "group flex flex-wrap items-start gap-4 transition-colors hover:border-line",
+        "group flex flex-col gap-4 transition-colors hover:border-line sm:flex-row sm:items-start",
       )}
     >
-      {showThumb ? (
-        <RemoteImage
-          src={thumb}
-          label="Post"
-          alt=""
-          fallback="placeholder"
-          className="h-[120px] w-24 shrink-0 rounded-buzzCard border border-line object-cover"
-        />
-      ) : null}
-      <div className="min-w-0 flex-1 basis-56">
-        <div className={cn(TEXT.body, "line-clamp-2 font-medium text-primary")}>
-          {caption}
-        </div>
-        {meta != null ? (
-          <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-quiet">
-            {meta}
-          </p>
+      <div className="flex min-w-0 flex-1 items-stretch gap-3 sm:items-start sm:gap-4">
+        {showThumb ? (
+          <RemoteImage
+            src={thumb}
+            label="Post"
+            alt=""
+            fallback="placeholder"
+            className="w-20 shrink-0 self-stretch min-h-[120px] rounded-buzzCard border border-line object-cover sm:h-[120px] sm:w-24 sm:self-auto"
+          />
         ) : null}
-        <PostInsights post={post} />
+        <div className="min-w-0 flex-1">
+          <div className={cn(TEXT.body, "line-clamp-2 font-medium text-primary")}>
+            {caption}
+          </div>
+          {meta != null ? (
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-quiet">
+              {meta}
+            </p>
+          ) : null}
+          <PostInsights post={post} />
+        </div>
       </div>
       {aside}
     </li>

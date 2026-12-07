@@ -51,7 +51,7 @@ export function PostMeta({
        * 0 comments" and "24h ago" but never inside the counts, and never
        * leaving the platform icon orphaned on its own line.
        */}
-      <span className="inline-flex items-center gap-x-1.5 max-sm:basis-full">
+      <span className="inline-flex items-center gap-x-1 sm:gap-x-1.5 max-sm:basis-full">
         <PlatformIcon platform={platform} />
         {label ? (
           <>

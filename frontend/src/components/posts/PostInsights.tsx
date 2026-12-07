@@ -18,7 +18,7 @@ export default function PostInsights({ post }: Props) {
   if (!metrics || metrics.length === 0) return null;
   return (
     <div className="mt-3" data-testid="post-insights">
-      <dl className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-3 gap-y-2">
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]">
         {metrics.map((metric) => (
           <div key={metric.key}>
             <dt className="text-xs text-quiet">{metric.label}</dt>
