@@ -7,7 +7,7 @@
  * marketing pages get their portal top bar, and so does `/onboarding/denied`.
  */
 import { Outlet, useLocation } from "react-router-dom";
-import { SiteChromeProvider } from "../contexts/SiteChromeContext";
+import { SiteChromeProvider, useSiteChrome } from "../contexts/SiteChromeContext";
 import SiteHeader from "../components/site/SiteHeader";
 import SiteFooter from "../components/site/SiteFooter";
 import ImpersonationBanner from "../components/site/ImpersonationBanner";
@@ -16,7 +16,7 @@ import PortalHeader, { type Portal } from "../components/site/PortalHeader";
 import AtmosphericBackdrop from "../components/marketing/AtmosphericBackdrop";
 import { useAuth } from "../contexts/AuthContext";
 import { isAdminAuthPath, isBareAuthPath } from "../components/auth/authPaths";
-import { LinkButton } from "../components/forms/controls";
+import { LinkButton, Button } from "../components/forms/controls";
 import { cn } from "../theme/cn";
 
 function isMarketingPath(pathname: string): boolean {
@@ -72,19 +72,42 @@ export default function SiteLayout() {
   );
 }
 
-/** Pen mobile dock: yellow apply pill, fixed, under 768px. */
+/**
+ * Pen mobile dock: one yellow pill, fixed, under 768px.
+ *
+ * The role pages know who they are talking to, so `/for-orgs` and `/for-brands`
+ * keep their specific label and go straight to that signup. Every other
+ * marketing page is undecided, so it asks: "Join us" opens the brand-or-
+ * organization chooser instead of guessing.
+ */
 function MobileJoinDock() {
   const { pathname } = useLocation();
+  const { openAuthModal } = useSiteChrome();
   const forBrands = pathname === "/for-brands";
+  const forOrgs = pathname === "/for-orgs";
+  const dockClass =
+    "pointer-events-auto mx-auto flex h-11 max-w-md px-5 shadow-buzz";
+
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 p-3 md:hidden">
-      <LinkButton
-        to={forBrands ? "/brand/apply" : "/org/apply"}
-        fullWidth
-        className="pointer-events-auto mx-auto flex h-11 max-w-md px-5 shadow-buzz"
-      >
-        {forBrands ? "Apply as a brand" : "Join as a student organization"}
-      </LinkButton>
+      {forBrands || forOrgs ? (
+        <LinkButton
+          to={forBrands ? "/brand/apply" : "/org/apply"}
+          fullWidth
+          className={dockClass}
+        >
+          {forBrands ? "Apply as a brand" : "Join as a student organization"}
+        </LinkButton>
+      ) : (
+        <Button
+          type="button"
+          fullWidth
+          onClick={() => openAuthModal("signup")}
+          className={dockClass}
+        >
+          Join us
+        </Button>
+      )}
     </div>
   );
 }
