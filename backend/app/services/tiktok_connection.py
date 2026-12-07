@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -25,6 +26,7 @@ from app.services.tiktok import (
     TikTokClient,
     TiktokProfile,
     TiktokRotatedRefreshError,
+    TiktokScopeError,
     TiktokTokenBundle,
     expiry_from_now,
     tiktok_configured,
@@ -38,11 +40,14 @@ from app.services.tiktok_link import (
     refresh_token_still_valid,
 )
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "clear_tiktok_oauth_pending",
     "revoke_tiktok_connection",
     "tiktok_bind_start",
     "tiktok_callback",
+    "tiktok_discard_unconfirmed",
     "tiktok_disconnect",
     "tiktok_oauth_state_digest",
     "tiktok_refresh_profile",
@@ -235,17 +240,45 @@ async def _obtain_access_token(
     return bundle.access_token, bundle
 
 
-async def _revoke_quiet(tt: TikTokClient, access_token: str) -> None:
+async def _revoke_quiet(tt: TikTokClient, access_token: str) -> bool:
     """Best-effort revoke for a grant BUZZ is about to discard.
 
     TikTok already issued tokens for this code, so failing the bind without
-    revoking would leave a live grant the user cannot see in BUZZ.
+    revoking would leave a live grant the user cannot see in BUZZ. Returns
+    whether the revoke actually landed so the caller can tell the org to remove
+    the app themselves when it did not.
     """
 
     try:
-        await tt.revoke(access_token)
+        return bool(await tt.revoke(access_token))
     except Exception:  # noqa: BLE001 — provider best-effort; the bind still fails
-        pass
+        return False
+
+
+def _zombie_grant_error(
+    code: str,
+    message: str,
+    *,
+    status_code: int = 400,
+    details: dict[str, object] | None = None,
+) -> BuzzAPIException:
+    """A failed connect whose grant is still live at TikTok.
+
+    BUZZ stores nothing, so the org is the only one who can clear it. Always
+    say so: a silent zombie grant is one they cannot see and would not think
+    to revoke. Callers keep their own code and status so an upstream 401 or 502
+    is not flattened into a 400.
+    """
+
+    return BuzzAPIException(
+        code,
+        f"{message} TikTok still lists BUZZ in this account's authorized apps, "
+        "so remove it there: open TikTok, go to Settings and privacy → Security "
+        "and permissions → Apps and services permissions, find BUZZ, and remove "
+        "access. Then try connecting again.",
+        status_code=status_code,
+        details=details,
+    )
 
 
 async def tiktok_bind_start(db: AsyncSession, user: User) -> str:
@@ -282,7 +315,14 @@ async def tiktok_callback(
     bind_user_id: uuid.UUID,
     bind_org_id: uuid.UUID,
     state_jti: str,
-) -> None:
+) -> tuple[str, str]:
+    """Store the TikTok grant and report how it landed.
+
+    Returns ``(mode, open_id)`` where ``mode`` is ``"new"`` for a first link and
+    ``"reconnect"`` when an existing row was refreshed. The caller echoes this
+    back so the UI can ask the org to confirm a brand-new account.
+    """
+
     _reject_view_as(user)
     if user.id != bind_user_id:
         raise BuzzAPIException(
@@ -331,7 +371,35 @@ async def tiktok_callback(
             status_code=409,
         )
 
-    bundle = await tt.exchange_code(code)
+    try:
+        bundle = await tt.exchange_code(code)
+    except TiktokScopeError as exc:
+        # A partial grant on a brand-new account leaves a live authorization at
+        # TikTok that BUZZ will not store, so revoke it. An account already
+        # linked to another org is left alone: revoking would kill that org's
+        # working connection too.
+        taken = await db.scalar(
+            select(OrgTiktokConnection.org_id).where(
+                OrgTiktokConnection.open_id == exc.bundle.open_id,
+                OrgTiktokConnection.org_id != org.id,
+            )
+        )
+        if taken is None:
+            revoked = await _revoke_quiet(tt, exc.bundle.access_token)
+            if revoked:
+                raise
+            # The grant is still live at TikTok and BUZZ stores nothing, so the
+            # org has to remove it themselves.
+            raise _zombie_grant_error(
+                exc.code,
+                "TikTok approved without all the required permissions, so BUZZ "
+                "did not link this account.",
+            ) from exc
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "That TikTok account is already linked to another organization.",
+            status_code=409,
+        )
     taken = await db.scalar(
         select(OrgTiktokConnection.org_id).where(
             OrgTiktokConnection.open_id == bundle.open_id,
@@ -348,7 +416,15 @@ async def tiktok_callback(
         )
 
     if existing is not None and existing.open_id != bundle.open_id:
-        await _revoke_quiet(tt, bundle.access_token)
+        if not await _revoke_quiet(tt, bundle.access_token):
+            # The grant for the account they just approved is still live at
+            # TikTok even though BUZZ keeps the old link.
+            raise _zombie_grant_error(
+                errors.VALIDATION_ERROR,
+                "Reconnect TikTok with the same account that was linked before, "
+                "so BUZZ kept the old link.",
+                status_code=409,
+            )
         raise BuzzAPIException(
             errors.VALIDATION_ERROR,
             "Reconnect TikTok with the same account that was linked before.",
@@ -357,11 +433,27 @@ async def tiktok_callback(
 
     try:
         profile = await tt.fetch_profile(bundle.access_token, bundle.open_id)
-    except BuzzAPIException:
+    except BuzzAPIException as exc:
         # Tokens exist at TikTok even though the profile call failed. Revoke
         # them so the failed connect leaves no live grant.
-        await _revoke_quiet(tt, bundle.access_token)
+        if not await _revoke_quiet(tt, bundle.access_token):
+            # Keep the original code and status: a 401 means TikTok already
+            # refused the token, so "BUZZ is still authorized" would be a claim
+            # we cannot back up. Only say it when a live grant is plausible.
+            logger.warning(
+                "tiktok callback: profile fetch failed and revoke did not land code=%s",
+                exc.code,
+            )
+            if exc.code == errors.OAUTH_STATE_INVALID:
+                raise
+            raise _zombie_grant_error(
+                exc.code,
+                "BUZZ could not finish connecting TikTok.",
+                status_code=exc.status_code,
+                details=exc.details,
+            ) from exc
         raise
+    was_new = existing is None
     try:
         async with db.begin_nested():
             if existing is None:
@@ -384,8 +476,16 @@ async def tiktok_callback(
             ) from exc
         # TikTok already issued this grant. If BUZZ cannot store it, revoke it
         # so the user is not left with a live authorization we cannot see.
-        await _revoke_quiet(tt, bundle.access_token)
+        logger.exception("tiktok callback: could not store the connection")
+        if not await _revoke_quiet(tt, bundle.access_token):
+            raise _zombie_grant_error(
+                errors.HTTP_ERROR,
+                "BUZZ could not save the TikTok connection.",
+                status_code=500,
+            ) from exc
         raise
+
+    return ("new" if was_new else "reconnect"), bundle.open_id
 
 
 async def revoke_tiktok_connection(row: OrgTiktokConnection, tt: TikTokClient) -> bool:
@@ -546,5 +646,41 @@ async def tiktok_disconnect(
 
     await db.execute(delete(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id))
     clear_tiktok_oauth_pending(org)
+    await db.flush()
+    return revoked
+
+
+async def tiktok_discard_unconfirmed(
+    db: AsyncSession,
+    user: User,
+    tt: TikTokClient,
+    *,
+    open_id: str,
+) -> bool:
+    """Undo a connect the org just declined to confirm.
+
+    Bound to one ``open_id`` so a stale tab or a retried request can never
+    remove a different account, and it deliberately leaves the pending OAuth
+    digest alone: clearing it here would let a stray discard cancel a newer
+    in-flight connect.
+    """
+
+    _reject_view_as(user)
+    _user, org = await _lock_active_org_row(db, user.id)
+
+    row = await db.scalar(
+        select(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id).with_for_update()
+    )
+    if row is None:
+        return False
+    if row.open_id != open_id:
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "That TikTok account changed. Nothing was removed.",
+            status_code=409,
+        )
+
+    revoked = await revoke_tiktok_connection(row, tt)
+    await db.execute(delete(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id))
     await db.flush()
     return revoked

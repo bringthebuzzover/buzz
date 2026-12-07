@@ -2550,6 +2550,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orgs/me/tiktok/discard-unconfirmed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Unconfirmed Tiktok
+         * @description Undo a link the org just declined to confirm.
+         *
+         *     Bound to the ``open_id`` the callback stored, so a stale tab or a retried
+         *     request cannot remove a different account.
+         */
+        post: operations["discard_unconfirmed_tiktok_api_orgs_me_tiktok_discard_unconfirmed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orgs/me/tiktok/disconnect": {
         parameters: {
             query?: never;
@@ -5168,6 +5191,15 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** DataResponse[TiktokCallbackResponse] */
+        DataResponse_TiktokCallbackResponse_: {
+            data?: components["schemas"]["TiktokCallbackResponse"] | null;
+            error?: components["schemas"]["ErrorDetail"] | null;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** DataResponse[TiktokDisconnectResponse] */
         DataResponse_TiktokDisconnectResponse_: {
             data?: components["schemas"]["TiktokDisconnectResponse"] | null;
@@ -6371,11 +6403,44 @@ export interface components {
             state: string;
         };
         /**
+         * TiktokCallbackResponse
+         * @description What the callback stored, so the UI can ask the org to confirm.
+         *
+         *     ``mode`` is ``"new"`` for a first link and ``"reconnect"`` for an existing
+         *     one; only a new link is worth confirming. ``open_id`` binds a later
+         *     discard to the exact account this call created.
+         */
+        TiktokCallbackResponse: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "new" | "reconnect";
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /** Openid */
+            openId: string;
+        };
+        /**
          * TiktokConnectionStatus
          * @description Org profile TikTok OAuth surface (wire-only; not a PG enum).
          * @enum {string}
          */
         TiktokConnectionStatus: "disabled" | "unlinked" | "connected" | "reconnect_required";
+        /**
+         * TiktokDiscardRequest
+         * @description Body for ``POST /api/orgs/me/tiktok/discard-unconfirmed``.
+         *
+         *     Carries the ``open_id`` the callback just stored so the discard can only
+         *     remove that account, never whatever happens to be linked later.
+         */
+        TiktokDiscardRequest: {
+            /** Openid */
+            openId: string;
+        };
         /** TiktokDisconnectResponse */
         TiktokDisconnectResponse: {
             /** Revoked */
@@ -9165,7 +9230,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DataResponse_OkResponse_"];
+                    "application/json": components["schemas"]["DataResponse_TiktokCallbackResponse_"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -11107,6 +11172,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataResponse_OrgShippingChangeRequestResponse_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
+    discard_unconfirmed_tiktok_api_orgs_me_tiktok_discard_unconfirmed_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TiktokDiscardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_TiktokDisconnectResponse_"];
                 };
             };
             /** @description Unprocessable Entity */

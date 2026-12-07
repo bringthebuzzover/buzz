@@ -52,8 +52,11 @@ import TikTokConnectModal, {
   type TikTokModalStage,
 } from "../../components/org/TikTokConnectModal";
 import {
+  readTikTokReceipt,
+  type TikTokReceipt,
+} from "../../utils/tiktokReceipt";
+import {
   isTikTokLinkedStatus,
-  normalizeTikTokHandle,
 } from "../../types/orgTikTok";
 
 export default function OrgPortalProfilePage() {
@@ -72,7 +75,6 @@ export default function OrgPortalProfilePage() {
 
   const [orgName, setOrgName] = useState("");
   const [university, setUniversity] = useState("");
-  const [tiktokHandle, setTiktokHandle] = useState("");
   const [memberCount, setMemberCount] = useState("");
   const [category, setCategory] = useState<OrgCategory | "">("");
   const [contactName, setContactName] = useState("");
@@ -87,14 +89,16 @@ export default function OrgPortalProfilePage() {
   // The modal clears the marker itself; the page only reads it.
   const [searchParams] = useSearchParams();
   const tiktokError = searchParams.get("tiktokError");
+  // The receipt binds the confirm question (and any discard) to the exact
+  // account this navigation created. Read once, then cleared.
+  const [tiktokReceipt, setTiktokReceipt] = useState<TikTokReceipt | null>(null);
+  // Guards the single-use receipt against a second effect run.
+  const receiptReadRef = useRef(false);
 
   useEffect(() => {
     if (!data || data === handleOnlyProfile.current) return;
     setOrgName(data.orgName);
     setUniversity(data.university);
-    if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
-      setTiktokHandle(data.tiktokHandle ?? "");
-    }
     setMemberCount(data.memberCount != null ? String(data.memberCount) : "");
     setCategory((data.category as OrgCategory | null) ?? "");
     setContactName(data.contactName ?? "");
@@ -113,7 +117,16 @@ export default function OrgPortalProfilePage() {
     // Resume the connect modal after the OAuth redirect: a success marker shows
     // the result card, an error marker shows the failure inside the same modal.
     const stage = tiktokStageFromStatus(searchParams.get("tiktok"), Boolean(tiktokError));
-    if (stage) setTiktokModal(stage);
+    if (stage) {
+      // Read the receipt at most once. A second effect run (React StrictMode in
+      // development) would otherwise read the already-cleared key, get null, and
+      // overwrite the real receipt — silently dropping the confirm question.
+      if (stage === "success" && !receiptReadRef.current) {
+        receiptReadRef.current = true;
+        setTiktokReceipt(readTikTokReceipt());
+      }
+      setTiktokModal(stage);
+    }
   }, [tiktokEnabled, data, searchParams, tiktokError, tiktokModal]);
 
   const onSubmit = async (e: React.FormEvent) => {
@@ -158,13 +171,6 @@ export default function OrgPortalProfilePage() {
     const payload: OrgProfileUpdate = {};
     if (parsedName !== data.orgName) payload.orgName = parsedName;
     if (parsedUni !== data.university) payload.university = parsedUni;
-
-    if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
-      const nextTiktok = normalizeTikTokHandle(tiktokHandle);
-      if (nextTiktok !== (data.tiktokHandle ?? null)) {
-        payload.tiktokHandle = nextTiktok;
-      }
-    }
 
     if (parsedMembers !== (data.memberCount ?? null)) {
       payload.memberCount = parsedMembers;
@@ -241,7 +247,6 @@ export default function OrgPortalProfilePage() {
       if (nextHandle !== (data.tiktokHandle ?? null)) {
         await update.mutateAsync({ tiktokHandle: nextHandle });
       }
-      setTiktokHandle(nextHandle ?? "");
     }
   };
 
@@ -392,12 +397,13 @@ export default function OrgPortalProfilePage() {
           hasConnection={isTikTokLinkedStatus(data.tiktokConnectionStatus)}
           tiktokProfile={data.tiktokProfile}
           effectiveHandle={data.tiktokHandle}
-          initialDraftHandle={tiktokHandle}
-          onSaveDraftHandle={async (value) => {
-            await saveManualTiktokHandle(normalizeTikTokHandle(value));
-          }}
           initialError={tiktokError}
-          onClose={() => setTiktokModal(null)}
+          connectMode={tiktokReceipt?.mode ?? null}
+          confirmOpenId={tiktokReceipt?.openId ?? null}
+          onClose={() => {
+            setTiktokModal(null);
+            setTiktokReceipt(null);
+          }}
         />
       ) : null}
     </PageShell>

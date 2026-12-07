@@ -3,9 +3,11 @@ import { renderWithProviders } from "../../testUtils";
 import TikTokConnectModal from "./TikTokConnectModal";
 
 const mockBindStart = { mutateAsync: jest.fn(), isPending: false };
+const mockDiscard = { mutateAsync: jest.fn(), isPending: false };
 
 jest.mock("../../api/hooks/useTikTokHooks", () => ({
   useTikTokBindStart: () => mockBindStart,
+  useTikTokDiscardUnconfirmed: () => mockDiscard,
 }));
 
 jest.mock("../../contexts/AuthContext", () => ({
@@ -34,25 +36,35 @@ describe("TikTokConnectModal", () => {
     mockBindStart.mutateAsync.mockReset().mockResolvedValue({
       authorizeUrl: "https://www.tiktok.com/authorize",
     });
+    mockDiscard.mutateAsync.mockReset().mockResolvedValue({ revoked: true });
   });
 
-  it("submits only once while the draft save is pending", async () => {
-    let finishSave!: () => void;
-    const onSaveDraftHandle = jest.fn(() => new Promise<void>((resolve) => {
-      finishSave = resolve;
-    }));
-    renderWithProviders(
+  function renderConnect(overrides: Partial<Parameters<typeof TikTokConnectModal>[0]> = {}) {
+    return renderWithProviders(
       <TikTokConnectModal
         initialStage="handle"
         hasConnection={false}
         tiktokProfile={null}
         effectiveHandle={null}
-        initialDraftHandle="  test_org  "
-        onSaveDraftHandle={onSaveDraftHandle}
         initialError={null}
+        connectMode={null}
+        confirmOpenId={null}
         onClose={jest.fn()}
+        {...overrides}
       />,
     );
+  }
+
+  it("submits only once while the bind is pending", async () => {
+    let finishBind!: () => void;
+    mockBindStart.mutateAsync.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishBind = () =>
+            resolve({ authorizeUrl: "https://www.tiktok.com/authorize" });
+        }),
+    );
+    renderConnect();
     const button = document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!;
     const cancel = document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-cancel"]')!;
     const form = button.form!;
@@ -66,43 +78,24 @@ describe("TikTokConnectModal", () => {
     act(() => {
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
-    expect(onSaveDraftHandle).toHaveBeenCalledTimes(1);
-    expect(onSaveDraftHandle).toHaveBeenCalledWith("test_org");
-    expect(mockBindStart.mutateAsync).not.toHaveBeenCalled();
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
     expect(window.location.href).toBe("");
 
-    await act(async () => finishSave());
-    expect(onSaveDraftHandle).toHaveBeenCalledTimes(1);
+    await act(async () => finishBind());
     expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
     expect(window.location.href).toBe("https://www.tiktok.com/authorize");
   });
 
   it.each([
-    ["save", "close"], ["save", "animated-close"], ["save", "escape"], ["save", "cancel"], ["save", "unmount"],
-    ["bind", "close"], ["bind", "animated-close"], ["bind", "escape"], ["bind", "cancel"], ["bind", "unmount"],
-  ])("abandons a pending %s on %s", async (pendingStep, dismissal) => {
+    ["close"], ["animated-close"], ["escape"], ["cancel"], ["unmount"],
+  ])("abandons a pending bind on %s", async (dismissal) => {
     let finish!: () => void;
-    const pending = new Promise<void>((resolve) => { finish = resolve; });
-    const onSaveDraftHandle = jest.fn(() => pendingStep === "save" ? pending : Promise.resolve());
-    if (pendingStep === "bind") {
-      mockBindStart.mutateAsync.mockImplementation(async () => {
-        await pending;
-        return { authorizeUrl: "https://www.tiktok.com/authorize" };
-      });
-    }
+    const pending = new Promise<{ authorizeUrl: string }>((resolve) => {
+      finish = () => resolve({ authorizeUrl: "https://www.tiktok.com/authorize" });
+    });
+    mockBindStart.mutateAsync.mockImplementation(async () => pending);
     const onClose = jest.fn();
-    const { unmount } = renderWithProviders(
-      <TikTokConnectModal
-        initialStage="handle"
-        hasConnection={false}
-        tiktokProfile={null}
-        effectiveHandle={null}
-        initialDraftHandle="test_org"
-        onSaveDraftHandle={onSaveDraftHandle}
-        initialError={null}
-        onClose={onClose}
-      />,
-    );
+    const { unmount } = renderConnect({ onClose });
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
     });
@@ -128,59 +121,140 @@ describe("TikTokConnectModal", () => {
     }
     expect(onClose).toHaveBeenCalledTimes(["unmount", "animated-close"].includes(dismissal) ? 0 : 1);
     await act(async () => finish());
-    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(pendingStep === "save" ? 0 : 1);
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
     expect(window.location.href).toBe("");
     unmount();
   });
 
-  it("reconnects without offering or saving a fallback handle", async () => {
-    const onSaveDraftHandle = jest.fn();
-    renderWithProviders(
-      <TikTokConnectModal
-        initialStage="handle"
-        hasConnection
-        tiktokProfile={null}
-        effectiveHandle="test_org"
-        initialDraftHandle="test_org"
-        onSaveDraftHandle={onSaveDraftHandle}
-        initialError={null}
-        onClose={jest.fn()}
-      />,
-    );
+  it("asks for no handle on a new connect and sends nothing first", async () => {
+    renderConnect();
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.querySelector("input")).toBeNull();
-    expect(dialog.textContent).not.toContain("Saved as your profile handle if you disconnect later.");
+    expect(dialog.textContent).not.toContain("TikTok handle");
+    expect(dialog.textContent).toContain(
+      "You'll choose your TikTok account next. We'll ask you to confirm it afterwards.",
+    );
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
+    });
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(window.location.href).toBe("https://www.tiktok.com/authorize");
+  });
+
+  it("reconnects without offering a handle", async () => {
+    renderConnect({ hasConnection: true, effectiveHandle: "test_org" });
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector("input")).toBeNull();
     expect(dialog.textContent).toContain("Reconnect your TikTok account to resume syncing videos.");
     expect(dialog.textContent).toContain("You will be sent to TikTok to approve access, then returned here.");
 
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
     });
-    expect(onSaveDraftHandle).not.toHaveBeenCalled();
     expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
-    expect(window.location.href).toBe("https://www.tiktok.com/authorize");
   });
 
-  it.each([
-    ["  @test_org  ", "test_org"],
-    ["  @@  ", ""],
-  ])("strips leading @ from draft %p before passing to onSaveDraftHandle", async (draft, expected) => {
-    const onSaveDraftHandle = jest.fn().mockResolvedValue(undefined);
-    renderWithProviders(
-      <TikTokConnectModal
-        initialStage="handle"
-        hasConnection={false}
-        tiktokProfile={null}
-        effectiveHandle={null}
-        initialDraftHandle={draft}
-        onSaveDraftHandle={onSaveDraftHandle}
-        initialError={null}
-        onClose={jest.fn()}
-      />,
-    );
-    await act(async () => {
-      document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
+  it("asks to confirm a brand-new account and closes on yes", async () => {
+    const onClose = jest.fn();
+    renderConnect({
+      initialStage: "success",
+      hasConnection: true,
+      effectiveHandle: "buzz.test",
+      tiktokProfile: { displayName: "BUZZ Test", followerCount: 0, likesCount: 0, videoCount: 2 },
+      connectMode: "new",
+      confirmOpenId: "oid-1",
+      onClose,
     });
-    expect(onSaveDraftHandle).toHaveBeenCalledWith(expected);
+    const question = document.querySelector('[data-testid="tiktok-confirm-question"]');
+    expect(question?.textContent).toContain("Is this your organization's TikTok account?");
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tiktok-confirm-yes"]')!.click();
+    });
+    expect(onClose).toHaveBeenCalled();
+    expect(mockDiscard.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("disconnects the exact account on no", async () => {
+    const onClose = jest.fn();
+    renderConnect({
+      initialStage: "success",
+      hasConnection: true,
+      effectiveHandle: "buzz.test",
+      connectMode: "new",
+      confirmOpenId: "oid-1",
+      onClose,
+    });
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tiktok-confirm-no"]')!.click();
+    });
+    expect(mockDiscard.mutateAsync).toHaveBeenCalledWith("oid-1");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("keeps the modal open and shows the error when the discard fails", async () => {
+    const onClose = jest.fn();
+    mockDiscard.mutateAsync.mockRejectedValue(new Error("nope"));
+    renderConnect({
+      initialStage: "success",
+      hasConnection: true,
+      effectiveHandle: "buzz.test",
+      connectMode: "new",
+      confirmOpenId: "oid-1",
+      onClose,
+    });
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tiktok-confirm-no"]')!.click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="tiktok-discard-error"]')).not.toBeNull();
+  });
+
+  it("shows the finish-in-TikTok notice when the TikTok revoke did not happen", async () => {
+    const onClose = jest.fn();
+    mockDiscard.mutateAsync.mockResolvedValue({ revoked: false });
+    renderConnect({
+      initialStage: "success",
+      hasConnection: true,
+      effectiveHandle: "buzz.test",
+      connectMode: "new",
+      confirmOpenId: "oid-1",
+      onClose,
+    });
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="tiktok-confirm-no"]')!.click();
+    });
+    // The card stays up so the org can read the step only they can finish.
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="tiktok-discard-finish-notice"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="tiktok-confirm-no"]')).toBeNull();
+    expect(document.querySelector('[data-testid="tiktok-success-done"]')).not.toBeNull();
+  });
+
+  it("shows Done only when there is no receipt", async () => {
+    renderConnect({
+      initialStage: "success",
+      hasConnection: true,
+      effectiveHandle: "buzz.test",
+    });
+    expect(document.querySelector('[data-testid="tiktok-confirm-question"]')).toBeNull();
+    expect(document.querySelector('[data-testid="tiktok-confirm-no"]')).toBeNull();
+    expect(document.querySelector('[data-testid="tiktok-success-done"]')).not.toBeNull();
+  });
+
+  it("shows Done only on a reconnect", async () => {
+    renderConnect({
+      initialStage: "success",
+      hasConnection: true,
+      effectiveHandle: "buzz.test",
+      connectMode: "reconnect",
+      confirmOpenId: "oid-1",
+    });
+    expect(document.querySelector('[data-testid="tiktok-confirm-question"]')).toBeNull();
+    expect(document.querySelector('[data-testid="tiktok-success-done"]')).not.toBeNull();
   });
 });

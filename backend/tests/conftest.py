@@ -325,6 +325,7 @@ class FakeTikTokClient:
             "user.info.basic",
             "user.info.profile",
             "user.info.stats",
+            "video.list",
         )
         self.refresh_error: BuzzAPIException | None = None
         self.videos: list[object] = []
@@ -347,6 +348,7 @@ class FakeTikTokClient:
                 "user.info.basic",
                 "user.info.profile",
                 "user.info.stats",
+                "video.list",
             ),
             expires_in=3600,
             refresh_expires_in=86400,

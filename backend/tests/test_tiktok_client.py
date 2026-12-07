@@ -7,14 +7,19 @@ import pytest
 
 from app import errors
 from app.exceptions import BuzzAPIException
-from app.services.tiktok import HttpTikTokClient, TiktokRotatedRefreshError, tiktok_configured
+from app.services.tiktok import (
+    HttpTikTokClient,
+    TiktokRotatedRefreshError,
+    TiktokScopeError,
+    tiktok_configured,
+)
 
 _TOKEN_OK = {
     "data": {
         "access_token": "tt-access",
         "refresh_token": "tt-refresh",
         "open_id": "oid-1",
-        "scope": "user.info.basic,user.info.profile,user.info.stats",
+        "scope": "user.info.basic,user.info.profile,user.info.stats,video.list",
         "expires_in": 3600,
         "refresh_expires_in": 86400,
     }
@@ -100,37 +105,34 @@ async def test_initial_grant_requires_scope(metadata) -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append((request.url.path, request.content.decode()))
-        if request.url.path.endswith("/revoke/"):
-            return httpx.Response(200, json={})
         return httpx.Response(200, json={"data": {**data, **metadata}})
 
-    with pytest.raises(BuzzAPIException) as exc:
+    with pytest.raises(TiktokScopeError) as exc:
         await _client(handler).exchange_code("auth-code")
     assert exc.value.code == errors.OAUTH_TOKEN_RESPONSE_INVALID
-    assert any(path.endswith("/revoke/") and "token=tt-access" in body for path, body in requests)
+    assert exc.value.bundle.open_id == "oid-1"
+    # The client no longer revokes: only the caller knows whether this open_id
+    # belongs to another org, and a blind revoke would kill that link.
+    assert not any(path.endswith("/revoke/") for path, _ in requests)
 
 
 @pytest.mark.usefixtures("tiktok_settings")
-@pytest.mark.parametrize("revoke_fails", [False, True], ids=["revoke-ok", "revoke-fails"])
-async def test_exchange_code_partial_consent_revokes_access_token(revoke_fails: bool) -> None:
+async def test_exchange_code_partial_consent_defers_revoke_to_caller() -> None:
     requests: list[tuple[str, str]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append((request.url.path, request.content.decode()))
-        if request.url.path.endswith("/revoke/"):
-            if revoke_fails:
-                raise httpx.ConnectError("network error", request=request)
-            return httpx.Response(200, json={})
         return httpx.Response(
             200,
             json={"data": {**_TOKEN_OK["data"], "scope": "user.info.basic"}},
         )
 
-    with pytest.raises(BuzzAPIException) as exc:
+    with pytest.raises(TiktokScopeError) as exc:
         await _client(handler).exchange_code("auth-code")
     assert exc.value.code == errors.OAUTH_STATE_INVALID
     assert exc.value.status_code == 400
-    assert any(path.endswith("/revoke/") and "token=tt-access" in body for path, body in requests)
+    assert exc.value.bundle.access_token == "tt-access"
+    assert not any(path.endswith("/revoke/") for path, _ in requests)
 
 
 @pytest.mark.usefixtures("tiktok_settings")

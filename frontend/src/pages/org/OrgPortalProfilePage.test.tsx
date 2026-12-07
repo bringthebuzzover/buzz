@@ -39,6 +39,7 @@ const mockUpdate = { mutateAsync: jest.fn(), isPending: false };
 const mockUseUpdateOrgProfile = jest.fn();
 const mockApiFetch = jest.fn();
 const mockBindStart = { mutateAsync: jest.fn(), isPending: false };
+const mockDiscard = { mutateAsync: jest.fn(), isPending: false };
 const mockAuthUser: { impersonatedBy?: string } = {};
 const mockTikTokFlag = { enabled: true, isLoading: false };
 const mockUseOrgProfile = jest.fn(() => ({
@@ -93,6 +94,7 @@ jest.mock("../../api/hooks/useTikTokHooks", () => ({
   useTikTokBindStart: () => mockBindStart,
   useTikTokDisconnect: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useTikTokRefreshProfile: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useTikTokDiscardUnconfirmed: () => mockDiscard,
 }));
 
 function setInputValue(input: HTMLInputElement, value: string) {
@@ -154,7 +156,7 @@ describe("OrgPortalProfilePage TikTok", () => {
     expect(container.querySelector("#org-profile-form")).toBeTruthy();
   });
 
-  it("opens the connect modal from the card", async () => {
+  it("opens the connect modal from the card without asking for a handle", async () => {
     const { container } = renderWithProviders(<OrgPortalProfilePage />, {
       route: "/org/profile",
       path: "/org/profile",
@@ -167,7 +169,10 @@ describe("OrgPortalProfilePage TikTok", () => {
       connect.click();
       await Promise.resolve();
     });
-    expect(document.querySelector('[data-testid="tiktok-connect-handle"]')).toBeTruthy();
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).toBeTruthy();
+    expect(dialog!.querySelector("input")).toBeNull();
+    expect(document.querySelector('[data-testid="tiktok-connect-continue"]')).toBeTruthy();
   });
 
   it("opens reconnect without a handle field and starts OAuth without a profile save", async () => {
@@ -206,34 +211,7 @@ describe("OrgPortalProfilePage TikTok", () => {
     );
   });
 
-  it.each([
-    ["  next_handle  ", "next_handle"],
-    ["   ", null],
-  ])("persists draft %p before starting OAuth", async (draft, expected) => {
-    let finishSave!: () => void;
-    mockUpdate.mutateAsync.mockReturnValue(new Promise<void>((resolve) => {
-      finishSave = resolve;
-    }));
-    renderWithProviders(<OrgPortalProfilePage />, {
-      route: "/org/profile?tiktokError=Try again",
-    });
-    const input = document.querySelector('[data-testid="tiktok-connect-handle"]') as HTMLInputElement;
-    act(() => setInputValue(input, draft));
-    await act(async () => {
-      (document.querySelector('[data-testid="tiktok-connect-continue"]') as HTMLButtonElement).click();
-    });
-
-    expect(mockUpdate.mutateAsync).toHaveBeenCalledTimes(1);
-    expect(mockUpdate.mutateAsync).toHaveBeenCalledWith({ tiktokHandle: expected });
-    expect(mockBindStart.mutateAsync).not.toHaveBeenCalled();
-    expect(window.location.href).toBe("");
-
-    await act(async () => finishSave());
-    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
-    expect(window.location.href).toBe("https://www.tiktok.com/authorize");
-  });
-
-  it("starts OAuth without saving an unchanged draft", async () => {
+  it("starts OAuth without saving a manual handle first", async () => {
     renderWithProviders(<OrgPortalProfilePage />, {
       route: "/org/profile?tiktokError=Try again",
     });
@@ -245,20 +223,18 @@ describe("OrgPortalProfilePage TikTok", () => {
     expect(window.location.href).toBe("https://www.tiktok.com/authorize");
   });
 
-  it("shows a failed draft save without starting OAuth or redirecting", async () => {
-    mockUpdate.mutateAsync.mockRejectedValue(new ApiError("UNAVAILABLE", "Save failed.", 503));
+  it("shows a failed bind without redirecting", async () => {
+    mockBindStart.mutateAsync.mockRejectedValue(new ApiError("UNAVAILABLE", "Connect failed.", 503));
     renderWithProviders(<OrgPortalProfilePage />, {
       route: "/org/profile?tiktokError=Try again",
     });
-    const input = document.querySelector('[data-testid="tiktok-connect-handle"]') as HTMLInputElement;
-    act(() => setInputValue(input, "next_handle"));
     await act(async () => {
       (document.querySelector('[data-testid="tiktok-connect-continue"]') as HTMLButtonElement).click();
     });
-    expect(mockUpdate.mutateAsync).toHaveBeenCalledWith({ tiktokHandle: "next_handle" });
-    expect(document.querySelector('[data-testid="tiktok-connect-error"]')?.textContent).toContain("Save failed.");
-    expect(input.value).toBe("next_handle");
-    expect(mockBindStart.mutateAsync).not.toHaveBeenCalled();
+    expect(mockUpdate.mutateAsync).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="tiktok-connect-error"]')?.textContent).toContain(
+      "Connect failed.",
+    );
     expect(window.location.href).toBe("");
   });
 
@@ -285,7 +261,7 @@ describe("OrgPortalProfilePage TikTok", () => {
     expect(payload).not.toHaveProperty("tiktokHandle");
   });
 
-  it.each([false, true])("keeps unsaved profile edits after handle save and OAuth failure (overlap: %s)", async (overlap) => {
+  it.each([false, true])("keeps unsaved profile edits after a failed OAuth start (overlap: %s)", async (overlap) => {
     const hooks = jest.requireActual("../../api/hooks/useOrgHooks");
     mockUseOrgProfile.mockImplementation(hooks.useOrgProfile);
     mockUseUpdateOrgProfile.mockImplementation(hooks.useUpdateOrgProfile);
@@ -293,10 +269,7 @@ describe("OrgPortalProfilePage TikTok", () => {
       defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
     });
     queryClient.setQueryData(["org-profile"], { ...mockProfile });
-    const saves: Array<() => void> = [];
-    mockApiFetch.mockImplementation((_path: string, init: RequestInit) => new Promise((resolve) => {
-      saves.push(() => resolve({ data: { ...mockProfile, ...JSON.parse(init.body as string) } }));
-    }));
+    mockApiFetch.mockImplementation(() => new Promise(() => {}));
     mockBindStart.mutateAsync.mockRejectedValue(new ApiError("UNAVAILABLE", "Connect failed.", 503));
     const { container, unmount } = renderWithProviders(
       <QueryClientProvider client={queryClient}><OrgPortalProfilePage /></QueryClientProvider>,
@@ -309,48 +282,26 @@ describe("OrgPortalProfilePage TikTok", () => {
       setInputValue(contactName, "Edited Officer");
       container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-connect"]')!.click();
     });
-    act(() => setInputValue(
-      document.querySelector<HTMLInputElement>('[data-testid="tiktok-connect-handle"]')!,
-      "next_handle",
-    ));
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
     });
     if (overlap) {
       act(() => document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
       act(() => container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-connect"]')!.click());
-      act(() => setInputValue(
-        document.querySelector<HTMLInputElement>('[data-testid="tiktok-connect-handle"]')!,
-        "other_handle",
-      ));
       await act(async () => {
         document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
       });
     }
-    expect(saves).toHaveLength(overlap ? 2 : 1);
-    await act(async () => {
-      saves[0]();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    // No handle is saved before the redirect, so a failed start writes nothing.
+    expect(mockUpdate.mutateAsync).not.toHaveBeenCalled();
     expect(orgName.value).toBe("Edited Org");
     expect(contactName.value).toBe("Edited Officer");
-    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(overlap ? 0 : 1);
-    if (overlap) {
-      await act(async () => {
-        saves[1]();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-    }
     expect(document.querySelector('[data-testid="tiktok-connect-error"]')?.textContent).toContain("Connect failed.");
     act(() => document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(orgName.value).toBe("Edited Org");
     expect(contactName.value).toBe("Edited Officer");
-    expect(queryClient.getQueryData(["org-profile"])).toMatchObject({ tiktokHandle: overlap ? "other_handle" : "next_handle" });
-    expect(mockApiFetch).toHaveBeenCalledWith("/api/orgs/me", expect.objectContaining({
-      method: "PATCH", body: JSON.stringify({ tiktokHandle: "next_handle" }),
-    }));
-    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(overlap ? 2 : 1);
     expect(window.location.href).toBe("");
     unmount();
     queryClient.clear();
@@ -442,10 +393,9 @@ describe("OrgPortalProfilePage TikTok", () => {
     },
   );
 
-  it("does not optimistically update tiktokHandle when draft save fails", async () => {
+  it("does not save a manual handle when the connect modal submits", async () => {
     mockProfile.tiktokConnectionStatus = "unlinked";
     mockProfile.tiktokHandle = "club";
-    mockUpdate.mutateAsync.mockRejectedValueOnce(new ApiError("UNAVAILABLE", "Save failed.", 503));
     const { container } = renderWithProviders(<OrgPortalProfilePage />, {
       route: "/org/profile",
       path: "/org/profile",
@@ -454,26 +404,21 @@ describe("OrgPortalProfilePage TikTok", () => {
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-connect"]')!.click();
     });
-    act(() => {
-      setInputValue(
-        document.querySelector<HTMLInputElement>('[data-testid="tiktok-connect-handle"]')!,
-        "@failed_handle",
-      );
-    });
+    expect(document.querySelector('[data-testid="tiktok-connect-handle"]')).toBeNull();
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-testid="tiktok-connect-continue"]')!.click();
     });
 
-    expect(mockUpdate.mutateAsync).toHaveBeenCalledWith({ tiktokHandle: "failed_handle" });
-    expect(document.querySelector('[data-testid="tiktok-connect-error"]')?.textContent).toContain(
-      "Save failed.",
-    );
+    // The manual handle is untouched: it is only edited when OAuth is disabled.
+    expect(mockUpdate.mutateAsync).not.toHaveBeenCalled();
+    expect(mockBindStart.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(window.location.href).toBe("https://www.tiktok.com/authorize");
 
     act(() => {
       document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click();
     });
 
-    // Submitting another profile field must not include the failed handle.
+    // Submitting another profile field must not attach a handle either.
     mockUpdate.mutateAsync.mockResolvedValueOnce({ ...mockProfile, orgName: "Renamed Org" });
     act(() => {
       setInputValue(
@@ -488,13 +433,5 @@ describe("OrgPortalProfilePage TikTok", () => {
       await Promise.resolve();
     });
     expect(mockUpdate.mutateAsync).toHaveBeenLastCalledWith({ orgName: "Renamed Org" });
-
-    // Reopening the connect modal still seeds the persisted handle, not the failed draft.
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="org-tiktok-connect"]')!.click();
-    });
-    expect(
-      document.querySelector<HTMLInputElement>('[data-testid="tiktok-connect-handle"]')?.value,
-    ).toBe("club");
   });
 });

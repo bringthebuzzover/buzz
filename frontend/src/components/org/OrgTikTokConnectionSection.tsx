@@ -53,9 +53,9 @@ function HandleValue({
  * bottom — so the three stay the same height in every state.
  *
  * Connecting is not done here. The action opens ``TikTokConnectModal``, which
- * owns the handle prompt, the OAuth round trip, and the success/failure result.
- * When TikTok OAuth is ``disabled``, orgs can still view and edit their manual
- * handle inline.
+ * owns the OAuth round trip, the post-connect confirmation, and the
+ * success/failure result. When TikTok OAuth is ``disabled``, orgs can still view
+ * and edit their manual handle inline.
  */
 export default function OrgTikTokConnectionSection({
   status,

@@ -39,6 +39,7 @@ from app.schemas.orgs import (
     OrgShippingChangeRequestResponse,
     OrgShippingChangeRequestState,
     OrgTiktokProfileResponse,
+    TiktokDiscardRequest,
 )
 from app.schemas.posts import PostResponse
 from app.security.rate_limit import rate_limited
@@ -57,7 +58,11 @@ from app.services.posts import list_org_posts
 from app.services.shipping_change_requests import get_my_state as get_shipping_request_state
 from app.services.shipping_change_requests import submit_request as submit_shipping_request
 from app.services.tiktok import TikTokClient, get_tiktok_client
-from app.services.tiktok_connection import tiktok_disconnect, tiktok_refresh_profile
+from app.services.tiktok_connection import (
+    tiktok_discard_unconfirmed,
+    tiktok_disconnect,
+    tiktok_refresh_profile,
+)
 from app.services.tiktok_link import get_connection_for_org
 
 router = APIRouter(prefix="/orgs", tags=["orgs"])
@@ -209,6 +214,28 @@ async def disconnect_my_tiktok(
     """Revoke TikTok when possible; always clear the local connection row."""
 
     revoked = await tiktok_disconnect(db, user, tt)
+    return api_response(data=TiktokDisconnectResponse(revoked=revoked))
+
+
+@router.post(
+    "/me/tiktok/discard-unconfirmed",
+    response_model=DataResponse[TiktokDisconnectResponse],
+)
+async def discard_unconfirmed_tiktok(
+    payload: TiktokDiscardRequest,
+    user: CurrentOrg,
+    db: AsyncSession = Depends(get_db),
+    tt: TikTokClient = Depends(get_tiktok_client),
+) -> APIResponse:
+    """Undo a link the org just declined to confirm.
+
+    Bound to the ``open_id`` the callback stored, so a stale tab or a retried
+    request cannot remove a different account.
+    """
+
+    if not is_enabled(Flag.TIKTOK_IDENTITY):
+        raise HTTPException(status_code=404, detail="Not found.")
+    revoked = await tiktok_discard_unconfirmed(db, user, tt, open_id=payload.open_id)
     return api_response(data=TiktokDisconnectResponse(revoked=revoked))
 
 

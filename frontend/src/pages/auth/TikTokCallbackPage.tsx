@@ -13,6 +13,7 @@ import { LinkButton } from "../../components/forms/controls";
 import { TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
 import { userFacingApiError } from "../../api/userFacingError";
+import { writeTikTokReceipt } from "../../utils/tiktokReceipt";
 import type { components } from "../../api/generated/schema";
 
 type CallbackUi =
@@ -133,15 +134,15 @@ export default function TikTokCallbackPage() {
         state: st,
       };
       try {
-        await apiFetch<components["schemas"]["OkResponse"]>(
-          "/api/auth/tiktok/callback",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          },
-        );
+        const { data } = await apiFetch<
+          components["schemas"]["TiktokCallbackResponse"]
+        >("/api/auth/tiktok/callback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
         if (!mountedRef.current) return;
+        writeTikTokReceipt({ mode: data.mode, openId: data.openId });
         void queryClient.invalidateQueries({ queryKey: ["org-profile"] });
         // Land back with a marker so Org Profile reopens the connect modal on
         // its success card instead of dropping the user on a bare page.

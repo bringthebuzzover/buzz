@@ -47,7 +47,7 @@ async def _org_with_tiktok(db_session):
             org_id=org.id,
             open_id=f"open-{org.id}",
             provider_username="campaignclub",
-            granted_scopes="user.info.basic,video.list",
+            granted_scopes="user.info.basic,user.info.profile,user.info.stats,video.list",
             access_token=encrypt_token("access"),
             refresh_token=encrypt_token("refresh"),
             access_token_expires_at=utcnow() + timedelta(hours=1),

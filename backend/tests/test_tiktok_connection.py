@@ -452,6 +452,7 @@ async def test_connected_while_unconfigured_shows_linked_handle(
             org_id=org.id,
             open_id="tt_open_cached",
             provider_username="cachedcreator",
+            granted_scopes="user.info.basic,user.info.profile,user.info.stats,video.list",
             access_token=encrypt_token("x"),
             refresh_token=None,
             access_token_expires_at=now + timedelta(hours=1),
@@ -1149,3 +1150,484 @@ async def test_manual_handle_and_config_stay_available_without_oauth_creds(
     assert (
         await app_client.post("/api/orgs/me/tiktok/refresh-profile", headers=headers)
     ).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_callback_reports_new_mode_and_open_id(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A first connect tells the UI it is new and which account it stored."""
+
+    headers, _org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, _org, user)
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["mode"] == "new"
+    assert data["openId"] == fake_tiktok.open_id
+    assert data["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_callback_reports_reconnect_for_an_existing_row(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id=fake_tiktok.open_id,
+            provider_username="buzz.test",
+            granted_scopes="user.info.basic,user.info.profile,user.info.stats,video.list",
+            access_token=encrypt_token("old-access"),
+            refresh_token=encrypt_token("old-refresh"),
+            access_token_expires_at=utcnow() + timedelta(hours=1),
+            refresh_token_expires_at=utcnow() + timedelta(days=30),
+            # A dead grant is what lets bind-start open a reconnect at all.
+            reconnect_required=True,
+        )
+    )
+    await db_session.commit()
+    state = await _bind_state(app_client, headers, org, user)
+    second = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert second.status_code == 200
+    assert second.json()["data"]["mode"] == "reconnect"
+
+
+@pytest.mark.asyncio
+async def test_partial_grant_revokes_and_leaves_no_row(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A new account that withholds a scope must not stay linked."""
+
+    from app.services.tiktok import EXPECTED_TIKTOK_SCOPES, TiktokScopeError
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    full = sorted(EXPECTED_TIKTOK_SCOPES)
+    partial = tuple(full[:-1])
+    bundle = TiktokTokenBundle(
+        access_token="partial-access",
+        refresh_token="partial-refresh",
+        open_id=fake_tiktok.open_id,
+        scope=partial,
+        expires_in=3600,
+        refresh_expires_in=86400,
+    )
+    fake_tiktok.exchange_error = TiktokScopeError(
+        bundle,
+        "OAUTH_STATE_INVALID",
+        "TikTok did not return the required permissions.",
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 400
+    assert fake_tiktok.revoke_calls == ["partial-access"]
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_partial_grant_for_another_orgs_account_does_not_revoke(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """Revoking here would kill the other org's working grant at TikTok."""
+
+    from app.services.tiktok import EXPECTED_TIKTOK_SCOPES, TiktokScopeError
+
+    other_user = await persist(db_session, make_user())
+    other_org = await make_org(db_session, other_user, org_name="Owner Org")
+    await db_session.flush()
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=other_org.id,
+            open_id=fake_tiktok.open_id,
+            provider_username="already_linked",
+            granted_scopes="user.info.basic,user.info.profile,user.info.stats,video.list",
+            access_token=encrypt_token("other-access"),
+            refresh_token=encrypt_token("other-refresh"),
+            access_token_expires_at=utcnow() + timedelta(hours=1),
+            refresh_token_expires_at=utcnow() + timedelta(days=30),
+        )
+    )
+    await db_session.commit()
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    full = sorted(EXPECTED_TIKTOK_SCOPES)
+    bundle = TiktokTokenBundle(
+        access_token="partial-access",
+        refresh_token=None,
+        open_id=fake_tiktok.open_id,
+        scope=tuple(full[:-1]),
+        expires_in=3600,
+        refresh_expires_in=None,
+    )
+    fake_tiktok.exchange_error = TiktokScopeError(
+        bundle,
+        "OAUTH_STATE_INVALID",
+        "TikTok did not return the required permissions.",
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 409
+    assert fake_tiktok.revoke_calls == []
+    assert await db_session.get(OrgTiktokConnection, other_org.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_discard_unconfirmed_removes_the_matching_account(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    created = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    open_id = created.json()["data"]["openId"]
+
+    resp = await app_client.post(
+        "/api/orgs/me/tiktok/discard-unconfirmed",
+        headers=headers,
+        json={"openId": open_id},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["data"]["revoked"] is True
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_discard_unconfirmed_refuses_a_mismatched_open_id(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A stale tab must never remove an account it did not create."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+
+    resp = await app_client.post(
+        "/api/orgs/me/tiktok/discard-unconfirmed",
+        headers=headers,
+        json={"openId": "some-other-open-id"},
+    )
+    assert resp.status_code == 409
+    assert "changed" in resp.json()["error"]["message"]
+    assert await db_session.get(OrgTiktokConnection, org.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_discard_unconfirmed_without_a_row_preserves_pending_state(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """No row is not an error, and it must not cancel a newer in-flight bind."""
+
+    headers, org, user = await _active_org(db_session)
+    # Leave a pending digest behind, as an in-flight bind would.
+    state = await _bind_state(app_client, headers, org, user)
+    assert state
+
+    resp = await app_client.post(
+        "/api/orgs/me/tiktok/discard-unconfirmed",
+        headers=headers,
+        json={"openId": fake_tiktok.open_id},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["data"]["revoked"] is False
+    fresh = await db_session.get(Organization, org.id)
+    assert fresh is not None
+    assert fresh.tiktok_oauth_pending_digest is not None
+
+
+@pytest.mark.asyncio
+async def test_three_scope_row_reads_as_reconnect_required(
+    app_client: AsyncClient,
+    db_session,
+) -> None:
+    """A row stored before video.list was required must ask the org to reconnect."""
+
+    headers, org, _user = await _active_org(db_session)
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="tt_legacy_three_scope",
+            provider_username="legacycreator",
+            granted_scopes="user.info.basic,user.info.profile,user.info.stats",
+            access_token=encrypt_token("x"),
+            refresh_token=encrypt_token("y"),
+            access_token_expires_at=utcnow() + timedelta(hours=1),
+            refresh_token_expires_at=utcnow() + timedelta(days=30),
+            reconnect_required=False,
+        )
+    )
+    await db_session.flush()
+
+    me = await app_client.get("/api/orgs/me", headers=headers)
+    assert me.json()["data"]["tiktokConnectionStatus"] == (
+        TiktokConnectionStatus.RECONNECT_REQUIRED.value
+    )
+
+
+@pytest.mark.asyncio
+async def test_bind_start_allowed_for_a_three_scope_row(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """The org must be able to act on that prompt instead of being locked out."""
+
+    headers, org, _user = await _active_org(db_session)
+    db_session.add(
+        OrgTiktokConnection(
+            org_id=org.id,
+            open_id="tt_legacy_three_scope",
+            provider_username="legacycreator",
+            granted_scopes="user.info.basic,user.info.profile,user.info.stats",
+            access_token=encrypt_token("x"),
+            refresh_token=encrypt_token("y"),
+            access_token_expires_at=utcnow() + timedelta(hours=1),
+            refresh_token_expires_at=utcnow() + timedelta(days=30),
+            reconnect_required=False,
+        )
+    )
+    await db_session.flush()
+
+    resp = await app_client.post("/api/auth/tiktok/bind-start", headers=headers)
+    assert resp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_partial_grant_with_failed_revoke_tells_the_org_to_remove_it(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A zombie grant must not be silent.
+
+    TikTok issues tokens, the partial scope set fails the connect, and the
+    revoke fails too. BUZZ stores nothing, so the only way the org can clear the
+    live grant is in TikTok settings — the error has to say that.
+    """
+
+    from app.services.tiktok import EXPECTED_TIKTOK_SCOPES, TiktokScopeError
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    full = sorted(EXPECTED_TIKTOK_SCOPES)
+    fake_tiktok.revoke_ok = False
+    fake_tiktok.exchange_error = TiktokScopeError(
+        TiktokTokenBundle(
+            access_token="zombie-access",
+            refresh_token=None,
+            open_id=fake_tiktok.open_id,
+            scope=tuple(full[:-1]),
+            expires_in=3600,
+            refresh_expires_in=None,
+        ),
+        "OAUTH_STATE_INVALID",
+        "TikTok did not return the required permissions.",
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 400
+    assert fake_tiktok.revoke_calls == ["zombie-access"]
+    message = resp.json()["error"]["message"]
+    assert "remove access" in message
+    assert "did not link this account" in message
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_partial_grant_with_successful_revoke_keeps_the_plain_message(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """When the cleanup worked, do not send the org on a manual TikTok errand."""
+
+    from app.services.tiktok import EXPECTED_TIKTOK_SCOPES, TiktokScopeError
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    full = sorted(EXPECTED_TIKTOK_SCOPES)
+    fake_tiktok.revoke_ok = True
+    fake_tiktok.exchange_error = TiktokScopeError(
+        TiktokTokenBundle(
+            access_token="partial-access",
+            refresh_token=None,
+            open_id=fake_tiktok.open_id,
+            scope=tuple(full[:-1]),
+            expires_in=3600,
+            refresh_expires_in=None,
+        ),
+        "OAUTH_STATE_INVALID",
+        "TikTok did not return the required permissions.",
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["message"] == "TikTok did not return the required permissions."
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_failed_profile_fetch_with_failed_revoke_keeps_the_upstream_status(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A failed profile fetch leaves a live grant unless the revoke lands.
+
+    The upstream status must survive: a TikTok 502 is not a client error, and
+    alerting keys off it.
+    """
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    fake_tiktok.revoke_ok = False
+    fake_tiktok.profile_fetch_error = BuzzAPIException(
+        errors.HTTP_ERROR, "TikTok profile fetch failed.", status_code=502
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 502
+    assert fake_tiktok.revoke_calls == ["fake-tt-access"]
+    message = resp.json()["error"]["message"]
+    assert message.startswith("BUZZ could not finish connecting TikTok.")
+    assert "remove access" in message
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_failed_profile_fetch_on_a_dead_token_does_not_claim_a_live_grant(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """TikTok already refused the token, so BUZZ must not send the org hunting.
+
+    A 401 here means the grant is dead or rejected. The revoke fails for the
+    same reason, and telling the user to remove an app that is not listed sends
+    them in a loop.
+    """
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    fake_tiktok.revoke_ok = False
+    fake_tiktok.profile_fetch_error = BuzzAPIException(
+        errors.OAUTH_STATE_INVALID,
+        "TikTok authorization expired; reconnect TikTok.",
+        status_code=401,
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 401
+    assert "remove access" not in resp.json()["error"]["message"]
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_failed_profile_fetch_with_successful_revoke_keeps_the_plain_error(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, _org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, _org, user)
+    fake_tiktok.revoke_ok = True
+    fake_tiktok.profile_fetch_error = BuzzAPIException(
+        errors.HTTP_ERROR, "TikTok profile fetch failed.", status_code=502
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 502
+    assert resp.json()["error"]["message"] == "TikTok profile fetch failed."
+    assert fake_tiktok.revoke_calls == ["fake-tt-access"]
+
+
+@pytest.mark.asyncio
+async def test_discard_unconfirmed_rejects_view_as(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    created = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    open_id = created.json()["data"]["openId"]
+
+    admin = await persist(db_session, make_user(role=PortalRole.ADMIN))
+    view_as = jwt.create_access_token(
+        user.id,
+        user.portal_role,
+        user.status,
+        token_version=user.token_version or 0,
+        impersonated_by=admin.id,
+        impersonator_token_version=admin.token_version or 0,
+    )
+    resp = await app_client.post(
+        "/api/orgs/me/tiktok/discard-unconfirmed",
+        headers={"Authorization": f"Bearer {view_as}"},
+        json={"openId": open_id},
+    )
+    assert resp.status_code == 403
