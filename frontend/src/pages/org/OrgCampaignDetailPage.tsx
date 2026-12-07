@@ -256,8 +256,8 @@ function ApiCampaignDetail() {
         detail.activationKit.instructions != null),
   );
   // Keep a filled activation kit visible after wrap-up so the org still has its
-  // code/link during the post-wrap grace window.
-  const showKitCard = !physical && (seated || (status === "wrapped" && hasKitContent));
+  // code/link during the post-wrap grace window, and skip an empty card when posted without a kit.
+  const showKitCard = !physical && (hasKitContent || (seated && status !== "posted"));
   const seatCopy = seated ? seatHeading(status as SeatProgress, detail.fulfillmentMode) : null;
 
   return (

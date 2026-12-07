@@ -1063,11 +1063,69 @@ describe("BrandDropDetailPage", () => {
       error: null,
     });
     renderPage();
+    // Default Posts tab: Manage shipments is hidden on non-physical drops.
+    expect(container.textContent).toContain("Posts by organization");
+    expect(container.textContent).not.toContain("Manage shipments");
     const applicantsTab = container.querySelector('[data-testid="tab-applicants"]') as HTMLButtonElement;
     act(() => applicantsTab.click());
     expect(container.textContent).toContain("Berkeley Rowing Club");
     expect(container.textContent).not.toContain("Ship to:");
     expect(container.textContent).not.toContain("Address pending");
-    expect(container.textContent).not.toContain("Manage shipments");
+  });
+
+  it("does not open Posts early for draft acceptances or sent denials while applying", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(false),
+        stage: "applying",
+        applications: [
+          {
+            id: "app-draft",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Draft Org",
+            university: "Test University",
+            category: "athletics",
+            instagramHandle: "@draftorg",
+            followerCount: 500,
+            pitch: "Draft",
+            decision: "accepted",
+            decisionSentAt: null,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+          },
+          {
+            id: "app-denied",
+            dropId: "drop-1",
+            orgId: "org-2",
+            orgName: "Denied Org",
+            university: "Test University",
+            category: "athletics",
+            instagramHandle: "@deniedorg",
+            followerCount: 500,
+            pitch: "Denied",
+            decision: "denied",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).not.toContain("Posts by organization");
+    expect(container.querySelector('[data-testid="tab-posts"]')).toBeNull();
   });
 });

@@ -930,7 +930,7 @@ export default function AdminDropDetailPage() {
                 dropId={data.id}
                 applicants={data.applicants}
                 unitsMode={data.totalProductUnits != null}
-                fulfillmentMode={data.fulfillmentMode}
+                fulfillmentMode={data.fulfillmentMode ?? "physical"}
               />
               {addOrgOpen && (
                 <AddOrgToDropModal

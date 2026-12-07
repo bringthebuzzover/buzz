@@ -302,10 +302,14 @@ async def notify_canceled(
             (application.id,),
             to,
             subject=f"{drop.title} was canceled",
-            paragraphs=[
-                f"{drop.title} was canceled, so {org_name} has nothing more to do for it.",
-                "If a package already reached you, reply to this email and we'll sort it out.",
-            ],
+            paragraphs=(
+                [
+                    f"{drop.title} was canceled, so {org_name} has nothing more to do for it.",
+                    "If a package already reached you, reply to this email and we'll sort it out.",
+                ]
+                if drop.fulfillment_mode == "physical"
+                else [f"{drop.title} was canceled, so {org_name} has nothing more to do for it."]
+            ),
             url=f"{settings.FRONTEND_URL}/org/browse",
             button="Browse drops",
         )

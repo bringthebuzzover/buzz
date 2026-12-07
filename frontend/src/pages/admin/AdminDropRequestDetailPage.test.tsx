@@ -70,6 +70,7 @@ function linkedDrop(publishedAt: number | null) {
     applicants: [],
     trackerEvents: [],
     brandCanEditCreative: false,
+    fulfillmentMode: "physical",
   };
 }
 
@@ -320,6 +321,7 @@ describe("AdminDropRequestDetailPage", () => {
       applyOpenAt: fieldTime("open-at"), applyCloseAt: fieldTime("close-at"),
       totalProductUnits: edit ? 96 : null, campaignHashtag: edit ? "testdrop" : null,
       brandCanEditCreative: edit,
+      ...(edit ? { fulfillmentMode: "physical" } : {}),
     };
     await act(async () => { saveButton().click(); });
     expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledTimes(1);

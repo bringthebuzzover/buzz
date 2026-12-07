@@ -682,3 +682,31 @@ class TestFulfillmentModeAndVisibility:
         )
         assert erased_detail.status_code == 200, erased_detail.text
         assert erased_detail.json()["data"]["applications"][0]["activationKit"] is None
+
+    async def test_draft_accepted_seat_kit_rejected(self, app_client: AsyncClient, db_session):
+        _, _, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        seat.decision_sent_at = None
+        await db_session.flush()
+        res = await app_client.put(
+            f"/api/admin/applications/{seat.id}/activation-kit",
+            json={"code": "DRAFT"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 409, res.text
+
+    async def test_non_physical_acceptance_email_copy(
+        self, app_client: AsyncClient, db_session, monkeypatch
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        org_user.edu_email = "org-kit@example.edu"
+        await db_session.flush()
+
+        sender = AsyncMock(return_value=True)
+        monkeypatch.setattr(drop_notices, "_send", sender)
+        await drop_notices.notify_decisions(db_session, drop, [seat])
+
+        sender.assert_awaited_once()
+        body = sender.call_args.kwargs["paragraphs"]
+        joined = " ".join(body)
+        assert "activation kit" in joined
+        assert "shipping address" not in joined

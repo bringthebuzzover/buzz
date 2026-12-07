@@ -5,7 +5,7 @@
  */
 import { useState, type FormEvent } from "react";
 import { ChevronRight } from "lucide-react";
-import { ApiError } from "../../api/client";
+import { userFacingApiError } from "../../api/userFacingError";
 import {
   useSetApplicantActivationKit,
   type AdminApplicant,
@@ -73,7 +73,8 @@ function ActivationKitModal({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save the activation kit.");
+      const parsed = userFacingApiError(err, "Could not save the activation kit.");
+      setError(Object.values(parsed.fields)[0] ?? parsed.banner ?? "Could not save the activation kit.");
     }
   }
 

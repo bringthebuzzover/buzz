@@ -73,7 +73,7 @@ export function dropToForm(drop: AdminDropDetail): DropFormState {
     closeAt: toDatetimeLocalValue(drop.applyCloseAt),
     hashtag: drop.campaignHashtag ?? "",
     brandCanEditCreative: Boolean(drop.brandCanEditCreative),
-    fulfillmentMode: drop.fulfillmentMode,
+    fulfillmentMode: drop.fulfillmentMode ?? "physical",
   };
 }
 
