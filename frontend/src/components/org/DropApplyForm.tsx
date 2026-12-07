@@ -5,16 +5,19 @@ import { useState } from "react";
 import { useApplyToDrop } from "../../api/hooks/useDropHooks";
 import { Card } from "../ui/Card";
 import { Button, ErrorBanner, TextArea } from "../forms/controls";
-import { GAP, STACK, TEXT } from "../../theme/tokens";
+import { STACK, TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
 
+/**
+ * Submit is the only action here: no Cancel. Applying is one deliberate tap
+ * with an optional field above it, so a second control only competed with
+ * Submit for attention.
+ */
 export default function DropApplyForm({
   dropId,
-  onCancel,
   onSuccess,
 }: {
   dropId: string;
-  onCancel?: () => void;
   onSuccess?: () => void;
 }) {
   const mutation = useApplyToDrop(dropId);
@@ -38,27 +41,15 @@ export default function DropApplyForm({
           onChange={(e) => setPitch(e.target.value)}
           rows={4}
         />
-        <div className={cn("flex", GAP.tight)}>
-          {onCancel ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="flex-1"
-              onClick={onCancel}
-            >
-              Cancel
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            data-testid="apply-submit"
-            onClick={handleSubmit}
-            disabled={mutation.isPending}
-            className="flex-1"
-          >
-            {mutation.isPending ? "Submitting..." : "Submit"}
-          </Button>
-        </div>
+        <Button
+          type="button"
+          fullWidth
+          data-testid="apply-submit"
+          onClick={handleSubmit}
+          disabled={mutation.isPending}
+        >
+          {mutation.isPending ? "Submitting..." : "Submit"}
+        </Button>
         {mutation.error ? (
           <ErrorBanner>
             {mutation.error instanceof Error
