@@ -212,9 +212,8 @@ export default function BrandSettingsPage() {
                 </div>
                 <Button
                   type="submit"
-                  size="field"
                   fullWidth
-                  className="sm:self-start sm:w-auto"
+                  className="sm:mt-1 sm:w-auto sm:self-start"
                   disabled={updateProfile.isPending || !shownName.trim()}
                   data-testid="brand-name-save"
                 >

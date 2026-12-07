@@ -221,10 +221,12 @@ export function AdminBackLink({ to, children }: { to: string; children: ReactNod
 export function Panel({
   title,
   description,
+  actions,
   children,
 }: {
   title?: string;
   description?: string;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -234,6 +236,7 @@ export function Panel({
           <CardHeader
             title={title}
             description={description}
+            actions={actions}
             className="mb-0"
           />
         </header>

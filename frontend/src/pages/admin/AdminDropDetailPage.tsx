@@ -908,17 +908,19 @@ export default function AdminDropDetailPage() {
           {activeTab === "applicants" && (
             <>
               <SignupIntents intents={data.intents ?? []} />
-              <Panel title="Applicants">
-              {canLateAdd(data) && (
-                <div className="flex justify-end px-6 pb-2">
-                  <ActionButton
-                    testId="add-org-open"
-                    onClick={() => setAddOrgOpen(true)}
-                  >
-                    Add organization
-                  </ActionButton>
-                </div>
-              )}
+              <Panel
+                title="Applicants"
+                actions={
+                  canLateAdd(data) ? (
+                    <ActionButton
+                      testId="add-org-open"
+                      onClick={() => setAddOrgOpen(true)}
+                    >
+                      Add organization
+                    </ActionButton>
+                  ) : undefined
+                }
+              >
               <Applicants
                 dropId={data.id}
                 applicants={data.applicants}
