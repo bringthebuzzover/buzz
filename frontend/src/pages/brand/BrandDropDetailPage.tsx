@@ -501,10 +501,14 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
 
   useEffect(() => {
     if (!detail || selectedTab !== null) return;
+    const apps = detail.applications ?? [];
     const showsTabs =
-      detail.stage === "live" || detail.stage === "wrapped" || detail.stage === "canceled";
+      detail.stage === "live" ||
+      detail.stage === "wrapped" ||
+      detail.stage === "canceled" ||
+      apps.some((a: BrandDropApplicant) => a.decisionSentAt != null);
     if (!showsTabs) return;
-    const waiting = (detail.applications ?? []).some(
+    const waiting = apps.some(
       (a: BrandDropApplicant) =>
         !a.accountErased && a.decisionSentAt == null && !ENDED_DECISIONS.has(a.decision),
     );
@@ -538,8 +542,13 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
 
   const stage = detail.stage;
   const applications: BrandDropApplicant[] = detail.applications ?? [];
+  // Once any decision has gone out, the org side can already see results
+  // (e.g. a link-mode seat posting while applications are still open), so the
+  // brand sees them too — not gated on the drop reaching live/wrapped/canceled.
+  const anyDecisionSent = applications.some((applicant) => applicant.decisionSentAt != null);
   // A canceled drop keeps a frozen report of what happened.
-  const showResults = stage === "live" || stage === "wrapped" || stage === "canceled";
+  const showResults =
+    stage === "live" || stage === "wrapped" || stage === "canceled" || anyDecisionSent;
   // Brands decide after applications close and until BUZZ wraps the drop;
   // before that they watch who applies.
   const canDecide = stage === "selecting" || stage === "live";

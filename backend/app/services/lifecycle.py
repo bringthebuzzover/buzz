@@ -32,9 +32,10 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app import errors
 from app.exceptions import BuzzAPIException
+from app.models.activation_kit import DropApplicationActivationKit
 from app.models.application import DropApplication
 from app.models.drop import Drop
-from app.models.enums import ApplicationDecision, DropStage, SeatProgress
+from app.models.enums import ApplicationDecision, DropStage, FulfillmentMode, SeatProgress
 from app.models.post_link import PostCampaignLink
 from app.models.shipment import DropApplicationShipment
 from app.timeutils import as_utc, utcnow
@@ -101,8 +102,12 @@ async def seat_progress(
 ) -> dict[uuid.UUID, SeatProgress | None]:
     """Per-seat progress (plan §3.3): Accepted → Shipped → Delivered → Posted.
 
-    The furthest fact reached wins, so a post before the package is marked
-    delivered still reads Posted. ``None`` for seats that are not live.
+    A non-physical seat (``drops.fulfillment_mode`` in ``link``/``instructions``)
+    skips shipping entirely: it reports Ready once it has an activation kit,
+    Accepted otherwise. Physical seats keep the existing shipped/delivered
+    chain and never report Ready. The furthest fact reached wins either way,
+    so a post before the package ships (or before a kit exists) still reads
+    Posted. ``None`` for seats that are not live.
     """
 
     ids = [application.id for application in applications]
@@ -122,6 +127,23 @@ async def seat_progress(
             .distinct()
         )
     )
+    physical = set(
+        await db.scalars(
+            select(DropApplication.id)
+            .join(Drop, Drop.id == DropApplication.drop_id)
+            .where(
+                DropApplication.id.in_(ids),
+                Drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value,
+            )
+        )
+    )
+    kitted = set(
+        await db.scalars(
+            select(DropApplicationActivationKit.application_id).where(
+                DropApplicationActivationKit.application_id.in_(ids)
+            )
+        )
+    )
 
     def one(application: DropApplication) -> SeatProgress | None:
         if (
@@ -131,6 +153,8 @@ async def seat_progress(
             return None
         if application.id in posted:
             return SeatProgress.POSTED
+        if application.id not in physical:
+            return SeatProgress.READY if application.id in kitted else SeatProgress.ACCEPTED
         if application.delivered_at is not None:
             return SeatProgress.DELIVERED
         if application.id in shipped:

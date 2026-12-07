@@ -128,9 +128,62 @@ function DeliveredControl({ detail }: { detail: CampaignDetail }) {
 
 const backLink = <BackLink to="/org/campaigns">Back to My campaigns</BackLink>;
 
-/** What the org reads at each step of its own seat (plan §3.3). */
-const SEAT_COPY: Record<SeatProgress, { title: string; description: ReactNode }> = {
-  accepted: { title: "Accepted", description: "Accepted — awaiting shipping." },
+/** One copyable field in the kit panel (code or link). Mirrors `CopyPublicDropUrl`. */
+function CopyField({ label, value, testId }: { label: string; value: string; testId: string }) {
+  const [copied, setCopied] = useState(false);
+  const onCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <code
+        className={cn(
+          SURFACE.inset,
+          TEXT.body,
+          "flex h-11 min-w-0 flex-1 basis-64 items-center truncate px-4 font-sans text-muted",
+        )}
+      >
+        {value}
+      </code>
+      <Button type="button" variant="ghost" size="compact" data-testid={testId} onClick={() => void onCopy()}>
+        {copied ? "Copied" : `Copy ${label.toLowerCase()}`}
+      </Button>
+    </div>
+  );
+}
+
+/** What the org sees instead of shipping on a link/instructions drop. */
+function ActivationKitPanel({ kit }: { kit: CampaignDetail["activationKit"] }) {
+  if (!kit || (kit.code == null && kit.url == null && kit.instructions == null)) {
+    return <StatePanel>BUZZ is still preparing your activation kit. Check back soon.</StatePanel>;
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {kit.code ? <CopyField label="Code" value={kit.code} testId="activation-kit-code" /> : null}
+      {kit.url ? <CopyField label="Link" value={kit.url} testId="activation-kit-url" /> : null}
+      {kit.instructions ? (
+        <p className={cn(TEXT.body, "text-muted")}>{kit.instructions}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/** What the org reads once accepted, shaped by how the drop is fulfilled. */
+function acceptedCopy(mode: CampaignDetail["fulfillmentMode"]): { title: string; description: ReactNode } {
+  if (mode === "physical") {
+    return { title: "Accepted", description: "Accepted — awaiting shipping." };
+  }
+  return { title: "Your activation kit", description: "Accepted — ready to activate." };
+}
+
+/** What the org reads at each step of its own seat (plan §3.3), once accepted. */
+const SEAT_COPY: Record<Exclude<SeatProgress, "accepted" | "ready">, { title: string; description: ReactNode }> = {
   shipped: {
     title: "On the way",
     description: (
@@ -160,6 +213,16 @@ const SEAT_COPY: Record<SeatProgress, { title: string; description: ReactNode }>
     ),
   },
 };
+
+function seatHeading(
+  status: SeatProgress,
+  mode: CampaignDetail["fulfillmentMode"],
+): { title: string; description: ReactNode } {
+  if (status === "accepted" || status === "ready") {
+    return acceptedCopy(mode);
+  }
+  return SEAT_COPY[status];
+}
 
 function ApiCampaignDetail() {
   const { campaignId } = useParams<{ campaignId: string }>();
@@ -211,7 +274,8 @@ function ApiCampaignDetail() {
     detail.stage !== "wrapped" &&
     detail.stage !== "canceled" &&
     (status === "applied" || status === "under_review" || (seated && !onTheWay));
-  const seatCopy = seated ? SEAT_COPY[status as SeatProgress] : null;
+  const physical = detail.fulfillmentMode === "physical";
+  const seatCopy = seated ? seatHeading(status as SeatProgress, detail.fulfillmentMode) : null;
 
   return (
     <PageShell width="wide" className="flex flex-col gap-10">
@@ -263,11 +327,13 @@ function ApiCampaignDetail() {
           {seatCopy || onTheWay ? (
             <Card kind="panel" pad="card">
               <CardHeader
-                className={onTheWay ? "mb-5" : "mb-0"}
+                className={onTheWay || (!physical && seated) ? "mb-5" : "mb-0"}
                 title={seatCopy?.title ?? "Shipments"}
                 description={seatCopy?.description}
               />
-              {onTheWay ? (
+              {!physical && seated ? (
+                <ActivationKitPanel kit={detail.activationKit} />
+              ) : onTheWay ? (
                 <>
                   <OrgTracking shipments={shipments} />
                   {seated ? (

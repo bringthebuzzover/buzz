@@ -17,10 +17,11 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.exceptions import BuzzAPIException
+from app.models.activation_kit import DropApplicationActivationKit
 from app.models.application import DropApplication
 from app.models.brand import Brand
 from app.models.drop import Drop
-from app.models.enums import ApplicationDecision, DropStage, PortalRole
+from app.models.enums import ApplicationDecision, DropStage, PortalRole, SeatProgress
 from app.models.shipment import DropApplicationShipment
 from app.models.user import User
 from app.security import jwt
@@ -33,6 +34,7 @@ from app.services.lifecycle import (
     drop_stage,
     metrics_sync_open,
     seat_is_live,
+    seat_progress,
 )
 from app.services.seats import lock_drop
 from app.services.shipments import add_shipment
@@ -671,6 +673,56 @@ async def test_seat_progress_on_every_surface(app_client: AsyncClient, db_sessio
     assert await progress() == ("delivered", "delivered")
     await make_post_link(db_session, await make_social_post(db_session, org), seat)
     assert await progress() == ("posted", "posted")
+
+
+@pytest.mark.parametrize(
+    ("fulfillment_mode", "has_kit", "expected"),
+    [
+        ("physical", False, SeatProgress.ACCEPTED),
+        ("link", False, SeatProgress.ACCEPTED),
+        ("link", True, SeatProgress.READY),
+        ("instructions", True, SeatProgress.READY),
+    ],
+)
+async def test_seat_progress_ready_for_non_physical_with_kit(
+    db_session, fulfillment_mode, has_kit, expected
+) -> None:
+    brand = await make_brand(db_session)
+    drop = await make_drop(db_session, brand)
+    drop.fulfillment_mode = fulfillment_mode
+    _, org = await _org(db_session, "Kit")
+    seat = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
+    if has_kit:
+        db_session.add(DropApplicationActivationKit(application_id=seat.id, code="TESTCODE"))
+    await db_session.flush()
+    progress = await seat_progress(db_session, [seat])
+    assert progress[seat.id] == expected
+
+
+async def test_seat_progress_physical_never_reports_ready(db_session) -> None:
+    """A stray kit row must never leak Ready onto a physical seat."""
+
+    brand = await make_brand(db_session)
+    drop = await make_drop(db_session, brand)
+    _, org = await _org(db_session, "Physical with stray kit")
+    seat = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
+    db_session.add(DropApplicationActivationKit(application_id=seat.id, code="TESTCODE"))
+    await db_session.flush()
+    progress = await seat_progress(db_session, [seat])
+    assert progress[seat.id] == SeatProgress.ACCEPTED
+
+
+async def test_seat_progress_posted_wins_over_ready(db_session) -> None:
+    brand = await make_brand(db_session)
+    drop = await make_drop(db_session, brand)
+    drop.fulfillment_mode = "link"
+    _, org = await _org(db_session, "Posted link")
+    seat = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
+    db_session.add(DropApplicationActivationKit(application_id=seat.id, code="TESTCODE"))
+    await make_post_link(db_session, await make_social_post(db_session, org), seat)
+    await db_session.flush()
+    progress = await seat_progress(db_session, [seat])
+    assert progress[seat.id] == SeatProgress.POSTED
 
 
 async def test_brand_totals_skip_drafts_and_unsent_seats(

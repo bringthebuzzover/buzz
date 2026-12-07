@@ -20,7 +20,8 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
-from app.models.enums import DropStage, SeatProgress
+from app.models.enums import DropStage, FulfillmentMode, SeatProgress
+from app.schemas.activation_kits import ActivationKitItem
 from app.schemas.auth import UserResponse
 from app.schemas.common import CamelModel, to_epoch_ms, to_epoch_ms_required
 from app.schemas.orgs import OrgTiktokProfileResponse
@@ -56,12 +57,19 @@ class AdminDropConfigPatch(CamelModel):
     total_product_units: int | None = Field(default=None, ge=1)
     campaign_hashtag: str | None = None
     brand_can_edit_creative: bool | None = None
+    fulfillment_mode: FulfillmentMode | None = None
     title: str | None = None
     description: str | None = None
     image: str | None = None
     location: str | None = None
 
-    @field_validator("capacity_total", "apply_open_at", "apply_close_at", "brand_can_edit_creative")
+    @field_validator(
+        "capacity_total",
+        "apply_open_at",
+        "apply_close_at",
+        "brand_can_edit_creative",
+        "fulfillment_mode",
+    )
     @classmethod
     def _required_not_null(cls, value: object) -> object:
         if value is None:
@@ -635,6 +643,7 @@ class AdminApplicantItem(CamelModel):
     delivered_at: datetime | None = None
     end_reason: str | None = None
     progress: SeatProgress | None = None
+    activation_kit: ActivationKitItem | None = None
 
     @field_serializer("applied_at")
     def _epoch_required(self, value: datetime) -> int:
@@ -688,6 +697,7 @@ class AdminDropDetail(CamelModel):
     allocated_units: int
     campaign_hashtag: str | None
     brand_can_edit_creative: bool
+    fulfillment_mode: FulfillmentMode
     needs_tracking: bool
     apply_open_at: datetime
     apply_close_at: datetime

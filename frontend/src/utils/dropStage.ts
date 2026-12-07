@@ -51,10 +51,14 @@ export type SeatProgress = components["schemas"]["SeatProgress"];
 
 export const SEAT_PROGRESS_LABEL: Record<SeatProgress, string> = {
   accepted: "Accepted",
+  ready: "Ready",
   shipped: "Shipped",
   delivered: "Delivered",
   posted: "Posted",
 };
+
+/** How a drop reaches an accepted org — frontend mirror of `FulfillmentMode`. */
+export type FulfillmentMode = components["schemas"]["FulfillmentMode"];
 
 /** A seat ends by withdrawal or removal (final at once; mirrors the backend). */
 export const ENDED_DECISIONS: ReadonlySet<string> = new Set(["withdrew", "removed"]);

@@ -584,6 +584,45 @@ describe("BrandDropDetailPage", () => {
     expect(container.textContent).toContain("Accepted");
   });
 
+  it("shows the posts table once a decision has been sent, even while still applying", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(false),
+        stage: "applying",
+        applications: [
+          {
+            id: "app-1",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Test Org",
+            university: "Test University",
+            category: "athletics",
+            instagramHandle: "@testorg",
+            followerCount: 500,
+            pitch: "Referral link activation",
+            decision: "accepted",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 1,
+            attributedLikes: 10,
+            attributedComments: 1,
+            attributedEngagement: 11,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    // Applications are still open, but a decision already went out — the
+    // brand should not have to wait for "live" to see results.
+    expect(container.textContent).toContain("Posts by organization");
+    expect(container.querySelector('[data-testid="tab-posts"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="tab-applicants"]')).toBeTruthy();
+  });
+
   it("shows the Applicants section on selecting drops even with zero applications", () => {
     mockUseBrandDropDetail.mockReturnValue({
       data: { ...brandDrop(false), stage: "selecting", applications: [] },

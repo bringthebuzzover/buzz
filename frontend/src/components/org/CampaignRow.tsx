@@ -31,6 +31,7 @@ const STATUS_TONE: Record<OrgCampaignStatus, Tone> = {
   applied: "warn",
   under_review: "warn",
   accepted: "neutral",
+  ready: "neutral",
   shipped: "pending",
   delivered: "pending",
   posted: "success",
@@ -49,7 +50,7 @@ export function CampaignStatusBadge({
     <Chip
       tone={STATUS_TONE[status]}
       dot={status !== "wrapped" && status !== "canceled"}
-      className={cn(status === "accepted" ? "text-primary" : undefined, className)}
+      className={cn(status === "accepted" || status === "ready" ? "text-primary" : undefined, className)}
     >
       {ORG_CAMPAIGN_STATUS_LABELS[status]}
     </Chip>

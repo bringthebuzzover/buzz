@@ -33,6 +33,7 @@ from app.schemas.brands import (
     BrandDropListItem,
     BrandDropPostItem,
 )
+from app.services.activation_kits import activation_kits_by_application_ids
 from app.services.drop_image import validate_https_image
 from app.services.erased_org_participation import TOMBSTONE_ORG_NAME
 from app.services.lifecycle import (
@@ -136,6 +137,7 @@ def _brand_drop_fields(
         "stage": stage,
         "total_product_units": drop.total_product_units,
         "campaign_hashtag": drop.campaign_hashtag,
+        "fulfillment_mode": drop.fulfillment_mode,
         "created_at": drop.created_at,
         **agg,
     }
@@ -165,11 +167,13 @@ async def build_brand_drop_detail(
         )
     )
 
+    application_ids = [app.id for app, _, _ in rows]
     shipment_map = await shipments_by_application_ids(
         db,
-        [app.id for app, _, _ in rows],
+        application_ids,
         brand_view=True,
     )
+    kit_map = await activation_kits_by_application_ids(db, application_ids)
     progress = await seat_progress(db, [app for app, _, _ in rows])
     applicants: list[BrandDropDetailApplicant] = []
     for app, org, org_user in rows:
@@ -191,6 +195,7 @@ async def build_brand_drop_detail(
                 decision_sent_at=app.decision_sent_at,
                 delivered_at=app.delivered_at,
                 progress=progress[app.id],
+                activation_kit=kit_map.get(app.id),
                 org_name=TOMBSTONE_ORG_NAME if erased else org.org_name,
                 university="" if erased else org.university,
                 instagram_handle="" if erased else (org_user.instagram_username or ""),

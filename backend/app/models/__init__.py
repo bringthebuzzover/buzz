@@ -7,6 +7,7 @@ imports) so the dependency surface stays obvious and ``ruff`` will flag
 unused models if a table ever drops out.
 """
 
+from app.models.activation_kit import DropApplicationActivationKit
 from app.models.admin_audit_event import AdminAuditEvent
 from app.models.application import DropApplication
 from app.models.base import Base
@@ -41,6 +42,7 @@ __all__ = [
     "BrandInviteToken",
     "Drop",
     "DropApplication",
+    "DropApplicationActivationKit",
     "DropApplyIntent",
     "DropRequest",
     "DropApplicationShipment",

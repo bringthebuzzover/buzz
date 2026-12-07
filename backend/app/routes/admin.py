@@ -49,6 +49,7 @@ from app.schemas.acks import (
     OkResponse,
     SendDecisionsResponse,
 )
+from app.schemas.activation_kits import ActivationKitItem, AdminUpsertActivationKitRequest
 from app.schemas.admin import (
     AdminBrandDetail,
     AdminBrandIgChangeRequestItem,
@@ -85,6 +86,7 @@ from app.schemas.brands import AdminSeatDecisionRequest
 from app.schemas.shipments import AdminAddShipmentRequest, ShipmentItem
 from app.security import jwt
 from app.security.view_as import clear_view_as_cookie, set_view_as_cookie
+from app.services.activation_kits import upsert_activation_kit
 from app.services.address import AddressClient, get_address_client
 from app.services.admin import (
     ack_ig_bind_mismatch,
@@ -1016,6 +1018,21 @@ async def set_application_delivered(
     """Mark the seat delivered (or not). A fact, never a gate."""
     await set_delivered(db, application_id, payload.delivered)
     return api_response(data=OkResponse())
+
+
+@router.put(
+    "/applications/{application_id}/activation-kit",
+    response_model=DataResponse[ActivationKitItem],
+)
+async def set_application_activation_kit(
+    application_id: uuid.UUID,
+    payload: AdminUpsertActivationKitRequest,
+    _user: CurrentAdmin,
+    db: AsyncSession = Depends(get_db),
+) -> APIResponse:
+    """Set or replace the non-physical activation kit for an accepted seat."""
+    result = await upsert_activation_kit(db, application_id, payload)
+    return api_response(data=result)
 
 
 @router.delete(

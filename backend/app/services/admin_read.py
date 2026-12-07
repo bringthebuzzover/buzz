@@ -53,6 +53,7 @@ from app.models.tracker_event import DropTrackerEvent
 from app.models.user import User
 from app.models.verification_token import EmailVerificationToken
 from app.security.token_crypto import TokenDecryptionError, decrypt_token
+from app.services.activation_kits import activation_kits_by_application_ids
 from app.services.brand_ig_change_requests import pending_ig_change_for_brand
 from app.services.drop_apply_intents import list_intents_for_drop
 from app.services.erased_org_participation import TOMBSTONE_ORG_NAME
@@ -1117,9 +1118,9 @@ async def get_drop_detail(db: AsyncSession, drop_id: UUID) -> dict[str, Any]:
             .order_by(DropApplication.applied_at.asc())
         )
     ).all()
-    shipment_map = await shipments_by_application_ids(
-        db, [application.id for application, _, _, _, _ in applicant_rows]
-    )
+    application_ids = [application.id for application, _, _, _, _ in applicant_rows]
+    shipment_map = await shipments_by_application_ids(db, application_ids)
+    kit_map = await activation_kits_by_application_ids(db, application_ids)
     progress = await seat_progress(db, [row[0] for row in applicant_rows])
     applicants = []
     for application, org, org_user, linked, frozen_at in applicant_rows:
@@ -1150,6 +1151,7 @@ async def get_drop_detail(db: AsyncSession, drop_id: UUID) -> dict[str, Any]:
                 "delivered_at": application.delivered_at,
                 "end_reason": application.end_reason,
                 "progress": progress[application.id],
+                "activation_kit": kit_map.get(application.id),
             }
         )
 
@@ -1225,6 +1227,7 @@ async def get_drop_detail(db: AsyncSession, drop_id: UUID) -> dict[str, Any]:
         "allocated_units": allocated,
         "campaign_hashtag": drop.campaign_hashtag,
         "brand_can_edit_creative": drop.brand_can_edit_creative,
+        "fulfillment_mode": drop.fulfillment_mode,
         "needs_tracking": (
             await db.scalar(
                 select(Drop.id).where(Drop.id == drop.id, *unshipped_live_seat_clause())

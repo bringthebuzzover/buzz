@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/admin/applications/{application_id}/activation-kit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Application Activation Kit
+         * @description Set or replace the non-physical activation kit for an accepted seat.
+         */
+        put: operations["set_application_activation_kit_api_admin_applications__application_id__activation_kit_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/applications/{application_id}/delivered": {
         parameters: {
             query?: never;
@@ -2653,6 +2673,20 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ActivationKitItem */
+        ActivationKitItem: {
+            /** Code */
+            code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Instructions */
+            instructions: string | null;
+            /** Url */
+            url: string | null;
+        };
         /** AddressPreviewResponse */
         AddressPreviewResponse: {
             /** Deliveryaddress */
@@ -2738,6 +2772,7 @@ export interface components {
              * @default false
              */
             accountErased: boolean;
+            activationKit?: components["schemas"]["ActivationKitItem"] | null;
             /**
              * Addedby
              * @default apply
@@ -3125,6 +3160,7 @@ export interface components {
             capacityTotal?: number | null;
             /** Description */
             description?: string | null;
+            fulfillmentMode?: components["schemas"]["FulfillmentMode"] | null;
             /** Image */
             image?: string | null;
             /** Location */
@@ -3206,6 +3242,7 @@ export interface components {
             description: string;
             /** Droprequestid */
             dropRequestId?: string | null;
+            fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /** Hiddenat */
             hiddenAt?: number | null;
             /**
@@ -3918,6 +3955,15 @@ export interface components {
             /** Stage */
             stage: string;
         };
+        /** AdminUpsertActivationKitRequest */
+        AdminUpsertActivationKitRequest: {
+            /** Code */
+            code?: string | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Url */
+            url?: string | null;
+        };
         /** AdminVerificationState */
         AdminVerificationState: {
             /** Latestexpiresat */
@@ -4063,6 +4109,7 @@ export interface components {
              * @default false
              */
             accountErased: boolean;
+            activationKit?: components["schemas"]["ActivationKitItem"] | null;
             /** Allocatedunits */
             allocatedUnits: number | null;
             /** Appliedat */
@@ -4150,6 +4197,7 @@ export interface components {
             createdAt: number;
             /** Description */
             description: string;
+            fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
              * Format: uuid
@@ -4201,6 +4249,7 @@ export interface components {
             createdAt: number;
             /** Description */
             description: string;
+            fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
              * Format: uuid
@@ -4498,6 +4547,7 @@ export interface components {
          * @description ``GET /api/campaigns/{id}`` — full application joined with the drop.
          */
         CampaignDetailResponse: {
+            activationKit?: components["schemas"]["ActivationKitItem"] | null;
             /** Allocatedunits */
             allocatedUnits: number | null;
             /** Appliedat */
@@ -4523,6 +4573,7 @@ export interface components {
              * Format: uuid
              */
             dropId: string;
+            fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
              * Format: uuid
@@ -4553,6 +4604,7 @@ export interface components {
          * @description One row of ``GET /api/campaigns`` (application + joined drop fields).
          */
         CampaignListItem: {
+            activationKit?: components["schemas"]["ActivationKitItem"] | null;
             /** Allocatedunits */
             allocatedUnits: number | null;
             /** Appliedat */
@@ -4570,6 +4622,7 @@ export interface components {
              * Format: uuid
              */
             dropId: string;
+            fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
              * Format: uuid
@@ -4659,6 +4712,15 @@ export interface components {
              * @default
              */
             website: string;
+        };
+        /** DataResponse[ActivationKitItem] */
+        DataResponse_ActivationKitItem_: {
+            data?: components["schemas"]["ActivationKitItem"] | null;
+            error?: components["schemas"]["ErrorDetail"] | null;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** DataResponse[AddressPreviewResponse] */
         DataResponse_AddressPreviewResponse_: {
@@ -5608,6 +5670,17 @@ export interface components {
             /** Email */
             email: string;
         };
+        /**
+         * FulfillmentMode
+         * @description How a drop reaches an accepted org (``drops.fulfillment_mode``).
+         *
+         *     ``physical`` (default) ships product and keeps the existing
+         *     shipped/delivered lifecycle. ``link`` and ``instructions`` skip shipping
+         *     entirely; an accepted seat activates via a per-seat activation kit
+         *     instead (see :class:`app.models.activation_kit.DropApplicationActivationKit`).
+         * @enum {string}
+         */
+        FulfillmentMode: "physical" | "link" | "instructions";
         /** HealthStatusResponse */
         HealthStatusResponse: {
             /** Status */
@@ -6315,9 +6388,13 @@ export interface components {
          *
          *     Computed (``app.services.lifecycle.seat_progress``), never stored. Only
          *     accepted seats whose decision went out have progress.
+         *
+         *     ``READY`` is the non-physical counterpart of the shipped/delivered chain:
+         *     a seat on a ``link``/``instructions`` drop that has an activation kit is
+         *     ready to activate (nothing to ship). Physical seats never report it.
          * @enum {string}
          */
-        SeatProgress: "accepted" | "shipped" | "delivered" | "posted";
+        SeatProgress: "accepted" | "ready" | "shipped" | "delivered" | "posted";
         /**
          * SendDecisionsResponse
          * @description How many drafted decisions just went out.
@@ -6558,6 +6635,43 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    set_application_activation_kit_api_admin_applications__application_id__activation_kit_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUpsertActivationKitRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_ActivationKitItem_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
     set_application_delivered_api_admin_applications__application_id__delivered_put: {
         parameters: {
             query?: never;

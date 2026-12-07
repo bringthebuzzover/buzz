@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import type { AdminDropDetail } from "../../api/hooks/useAdminHooks";
-import { Checkbox, TextArea, TextField } from "../forms/controls";
+import { Checkbox, Select, TextArea, TextField } from "../forms/controls";
 import { ApplyWindowField } from "../forms/ApplyWindowField";
 import { Toggle } from "../ui/Toggle";
 import { toDatetimeLocalValue } from "./labels";
 import { STACK, TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
+import type { FulfillmentMode } from "../../utils/dropStage";
 
 export function isValidHeroImage(url: string, allowPlaceholder = false): boolean {
   const trimmed = url.trim();
@@ -40,6 +41,7 @@ export type DropFormState = {
   closeAt: string;
   hashtag: string;
   brandCanEditCreative: boolean;
+  fulfillmentMode: FulfillmentMode;
 };
 
 export function emptyForm(): DropFormState {
@@ -55,6 +57,7 @@ export function emptyForm(): DropFormState {
     closeAt: win.closeAt,
     hashtag: "",
     brandCanEditCreative: false,
+    fulfillmentMode: "physical",
   };
 }
 
@@ -70,6 +73,7 @@ export function dropToForm(drop: AdminDropDetail): DropFormState {
     closeAt: toDatetimeLocalValue(drop.applyCloseAt),
     hashtag: drop.campaignHashtag ?? "",
     brandCanEditCreative: Boolean(drop.brandCanEditCreative),
+    fulfillmentMode: drop.fulfillmentMode,
   };
 }
 
@@ -151,6 +155,7 @@ export function parseDropForm(form: DropFormState, options: ParseOptions = {}) {
     totalProductUnits: units,
     campaignHashtag: clearHashtag ? null : form.hashtag.trim() || null,
     brandCanEditCreative: form.brandCanEditCreative,
+    fulfillmentMode: form.fulfillmentMode,
   };
 }
 
@@ -301,7 +306,23 @@ export function DropFormFields({
         </div>
       </DropFormSection>
       <DropFormSection config={config} className="relative z-10" title="Settings"
-        description="Hashtag matching and who may edit creative after publish.">
+        description="Hashtag matching, fulfillment, and who may edit creative after publish.">
+        {config && (
+          <Select
+            id="drop-config-fulfillment-mode"
+            data-testid="drop-config-fulfillment-mode"
+            label="Fulfillment"
+            size="compact"
+            value={form.fulfillmentMode}
+            disabled={logisticsLocked}
+            hint="Link/instructions drops skip shipping; orgs activate via a per-seat kit instead."
+            onChange={(e) => setField("fulfillmentMode", e.target.value as FulfillmentMode)}
+          >
+            <option value="physical">Physical — ships product</option>
+            <option value="link">Link — referral link, no shipping</option>
+            <option value="instructions">Instructions — no shipping</option>
+          </Select>
+        )}
         <TextField
           {...fieldProps("hashtag")} label="Campaign hashtag" size="compact"
           value={form.hashtag} disabled={clearHashtag || logisticsLocked}

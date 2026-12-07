@@ -20,6 +20,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
+from app.models.enums import FulfillmentMode, FulfillmentModeEnum
 
 
 class Drop(Base):
@@ -52,6 +53,14 @@ class Drop(Base):
     campaign_hashtag: Mapped[str | None] = mapped_column(sa.String(255), nullable=True)
     brand_can_edit_creative: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, server_default=sa.text("false")
+    )
+    # How this drop reaches an accepted org (PRODUCT activation-kit MVP).
+    # ``physical`` (default) ships product; ``link``/``instructions`` skip
+    # shipping and activate via a per-seat DropApplicationActivationKit.
+    fulfillment_mode: Mapped[FulfillmentMode] = mapped_column(
+        FulfillmentModeEnum,
+        nullable=False,
+        server_default=FulfillmentMode.PHYSICAL.value,
     )
 
     published_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)

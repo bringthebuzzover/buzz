@@ -126,12 +126,31 @@ class SeatProgress(StrEnum):
 
     Computed (``app.services.lifecycle.seat_progress``), never stored. Only
     accepted seats whose decision went out have progress.
+
+    ``READY`` is the non-physical counterpart of the shipped/delivered chain:
+    a seat on a ``link``/``instructions`` drop that has an activation kit is
+    ready to activate (nothing to ship). Physical seats never report it.
     """
 
     ACCEPTED = "accepted"
+    READY = "ready"
     SHIPPED = "shipped"
     DELIVERED = "delivered"
     POSTED = "posted"
+
+
+class FulfillmentMode(StrEnum):
+    """How a drop reaches an accepted org (``drops.fulfillment_mode``).
+
+    ``physical`` (default) ships product and keeps the existing
+    shipped/delivered lifecycle. ``link`` and ``instructions`` skip shipping
+    entirely; an accepted seat activates via a per-seat activation kit
+    instead (see :class:`app.models.activation_kit.DropApplicationActivationKit`).
+    """
+
+    PHYSICAL = "physical"
+    LINK = "link"
+    INSTRUCTIONS = "instructions"
 
 
 class Platform(StrEnum):
@@ -251,4 +270,7 @@ DropApplyIntentStatusEnum = sa.Enum(
     name="drop_apply_intent_status",
     native_enum=True,
     values_callable=_enum_values,
+)
+FulfillmentModeEnum = sa.Enum(
+    FulfillmentMode, name="fulfillment_mode", native_enum=True, values_callable=_enum_values
 )

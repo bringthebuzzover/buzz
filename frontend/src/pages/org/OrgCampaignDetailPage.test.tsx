@@ -62,6 +62,98 @@ describe("OrgCampaignDetailPage withdrawal", () => {
   });
 });
 
+describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () => {
+  function renderLinkDrop(overrides: Record<string, unknown> = {}) {
+    mockCampaign.mockReturnValue({
+      data: {
+        id: "application-1",
+        dropId: "drop-1",
+        brandName: "Test Brand",
+        title: "Test Drop",
+        description: "Test campaign",
+        appliedAt: 1,
+        decision: "accepted",
+        stage: "live",
+        progress: "accepted",
+        shipments: [],
+        linksOpen: true,
+        fulfillmentMode: "link",
+        activationKit: null,
+        ...overrides,
+      },
+      isLoading: false,
+      error: null,
+    });
+    return renderWithProviders(<OrgCampaignDetailPage />, {
+      route: "/org/campaigns/application-1",
+      path: "/org/campaigns/:campaignId",
+    }).container;
+  }
+
+  it("shows ready-to-activate copy and a preparing panel when there is no kit yet", () => {
+    const container = renderLinkDrop();
+    expect(container.textContent).toContain("Your activation kit");
+    expect(container.textContent).toContain("Accepted — ready to activate.");
+    expect(container.textContent).not.toContain("awaiting shipping");
+    expect(container.textContent).toContain("BUZZ is still preparing your activation kit.");
+  });
+
+  it("renders the kit's code, link and instructions with working copy buttons", async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    const container = renderLinkDrop({
+      progress: "ready",
+      activationKit: {
+        id: "kit-1",
+        code: "TESTCODE",
+        url: "https://example.com/x",
+        instructions: "Post with #test by Friday.",
+      },
+    });
+    expect(container.textContent).toContain("TESTCODE");
+    expect(container.textContent).toContain("https://example.com/x");
+    expect(container.textContent).toContain("Post with #test by Friday.");
+
+    const copyCode = container.querySelector(
+      '[data-testid="activation-kit-code"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      copyCode.click();
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith("TESTCODE");
+    expect(copyCode.textContent).toBe("Copied");
+  });
+
+  it("keeps the physical awaiting-shipping copy unchanged", () => {
+    mockCampaign.mockReturnValue({
+      data: {
+        id: "application-1",
+        dropId: "drop-1",
+        brandName: "Test Brand",
+        title: "Test Drop",
+        description: "Test campaign",
+        appliedAt: 1,
+        decision: "accepted",
+        stage: "live",
+        progress: "accepted",
+        shipments: [],
+        linksOpen: true,
+        fulfillmentMode: "physical",
+        activationKit: null,
+      },
+      isLoading: false,
+      error: null,
+    });
+    const { container } = renderWithProviders(<OrgCampaignDetailPage />, {
+      route: "/org/campaigns/application-1",
+      path: "/org/campaigns/:campaignId",
+    });
+    expect(container.textContent).toContain("Accepted — awaiting shipping.");
+    expect(container.textContent).not.toContain("activation kit");
+  });
+});
+
 /** The real query hooks share one warmed cache across all withdrawal surfaces. */
 describe("Org withdrawal cache refresh", () => {
   const campaign = {
@@ -72,6 +164,7 @@ describe("Org withdrawal cache refresh", () => {
     decision: "applied", decisionAt: null, deliveredAt: null,
     stage: "applying", progress: null, shipments: [], linksOpen: false,
     allocatedUnits: null, totalProductUnits: null, pitch: null, capacityTotal: 10,
+    fulfillmentMode: "physical", activationKit: null,
   } satisfies CampaignDetail;
   const drop = {
     ...campaign, id: campaign.dropId, location: "Test City",

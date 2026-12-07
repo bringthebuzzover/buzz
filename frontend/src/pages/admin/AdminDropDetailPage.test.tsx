@@ -15,6 +15,12 @@ const mockUseAdminDrop = jest.fn();
 const mockDecide = jest.fn().mockResolvedValue({});
 const mockSetWrapped = jest.fn();
 const mockPatch = jest.fn().mockResolvedValue({});
+const mockSetKit = jest.fn().mockResolvedValue({
+  id: "kit-1",
+  code: "TESTCODE",
+  url: null,
+  instructions: null,
+});
 
 jest.mock("../../api/hooks/useAdminHooks", () => ({
   useAdminDrop: (...args: unknown[]) => mockUseAdminDrop(...args),
@@ -22,6 +28,7 @@ jest.mock("../../api/hooks/useAdminHooks", () => ({
   usePublishDrop: () => idleMutation(),
   useAddApplicantShipment: () => idleMutation(),
   useDeleteApplicantShipment: () => idleMutation(),
+  useSetApplicantActivationKit: () => ({ ...idleMutation(), mutateAsync: mockSetKit }),
   useSetAdminSeatDecision: () => ({ ...idleMutation(), mutateAsync: mockDecide }),
   useSendAdminDecisions: () => idleMutation(),
   useSetDropWrapped: () => ({ ...idleMutation(), mutateAsync: mockSetWrapped }),
@@ -67,6 +74,7 @@ function adminDrop(overrides: Record<string, unknown> = {}) {
     intents: [],
     trackerEvents: [],
     brandCanEditCreative: false,
+    fulfillmentMode: "physical",
     ...overrides,
   };
 }
@@ -476,6 +484,49 @@ describe("AdminDropDetailPage", () => {
     expect(chip.getAttribute("aria-label")).toMatch(new RegExp(`^${label}.* – shipments for Kappa$`));
   });
 
+  it("shows an activation-kit chip instead of shipping on a non-physical drop, and saves from the modal", async () => {
+    mockSetKit.mockClear();
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({
+        publishedAt: now,
+        stage: "live",
+        fulfillmentMode: "link",
+        applicants: [seat({})],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1");
+
+    expect(container.querySelector('[data-testid="shipping-app-3"]')).toBeNull();
+    const chip = container.querySelector(
+      '[data-testid="activation-kit-app-3"]',
+    ) as HTMLButtonElement;
+    expect(chip.textContent).toContain("No kit yet");
+
+    act(() => chip.click());
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain("Activation kit · Kappa");
+    const codeInput = dialog.querySelector(
+      '[id^="activation-kit-code-"]',
+    ) as HTMLInputElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(codeInput, "TESTCODE");
+      codeInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      (
+        dialog.querySelector('[data-testid="activation-kit-save-app-3"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(mockSetKit).toHaveBeenCalledWith({ code: "TESTCODE", url: null, instructions: null });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it("offers cancel on a running drop and shows a canceled drop as final", () => {
     mockUseAdminDrop.mockReturnValue({
       data: adminDrop({ publishedAt: now, stage: "live" }),
@@ -639,6 +690,7 @@ describe("AdminDropDetailPage", () => {
     expect(disabled("drop-config-capacity")).toBe(true);
     expect(disabled("drop-config-hashtag")).toBe(true);
     expect(disabled("drop-config-close-at")).toBe(true);
+    expect(disabled("drop-config-fulfillment-mode")).toBe(true);
   });
 
   const typeInto = (input: HTMLInputElement, value: string) => {
@@ -677,6 +729,28 @@ describe("AdminDropDetailPage", () => {
       (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
     );
     expect(mockPatch).toHaveBeenCalledWith(expected);
+  });
+
+  it("saves a changed fulfillment mode from Config", async () => {
+    mockPatch.mockClear();
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({ publishedAt: now }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1?tab=config");
+    const select = container.querySelector(
+      "#drop-config-fulfillment-mode",
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("physical");
+    act(() => {
+      select.value = "link";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).toHaveBeenCalledWith({ fulfillmentMode: "link" });
   });
 
   it("does not patch when nothing changed", async () => {

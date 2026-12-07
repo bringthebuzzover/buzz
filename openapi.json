@@ -33,6 +33,56 @@
         "title": "APIResponse",
         "type": "object"
       },
+      "ActivationKitItem": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "url",
+          "instructions"
+        ],
+        "title": "ActivationKitItem",
+        "type": "object"
+      },
       "AddressPreviewResponse": {
         "properties": {
           "deliveryAddress": {
@@ -230,6 +280,16 @@
             "default": false,
             "title": "Accounterased",
             "type": "boolean"
+          },
+          "activationKit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivationKitItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "addedBy": {
             "default": "apply",
@@ -1252,6 +1312,16 @@
             ],
             "title": "Description"
           },
+          "fulfillmentMode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FulfillmentMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "image": {
             "anyOf": [
               {
@@ -1484,6 +1554,9 @@
             ],
             "title": "Droprequestid"
           },
+          "fulfillmentMode": {
+            "$ref": "#/components/schemas/FulfillmentMode"
+          },
           "hiddenAt": {
             "anyOf": [
               {
@@ -1592,6 +1665,7 @@
           "allocatedUnits",
           "campaignHashtag",
           "brandCanEditCreative",
+          "fulfillmentMode",
           "needsTracking",
           "applyOpenAt",
           "applyCloseAt",
@@ -3635,6 +3709,45 @@
         "title": "AdminTrackerEventItem",
         "type": "object"
       },
+      "AdminUpsertActivationKitRequest": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "title": "AdminUpsertActivationKitRequest",
+        "type": "object"
+      },
       "AdminVerificationState": {
         "properties": {
           "latestExpiresAt": {
@@ -3993,6 +4106,16 @@
             "title": "Accounterased",
             "type": "boolean"
           },
+          "activationKit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivationKitItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "allocatedUnits": {
             "anyOf": [
               {
@@ -4260,6 +4383,9 @@
             "title": "Description",
             "type": "string"
           },
+          "fulfillmentMode": {
+            "$ref": "#/components/schemas/FulfillmentMode"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4337,6 +4463,7 @@
           "stage",
           "totalProductUnits",
           "campaignHashtag",
+          "fulfillmentMode",
           "brandCanEditCreative",
           "createdAt",
           "applications",
@@ -4391,6 +4518,9 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "fulfillmentMode": {
+            "$ref": "#/components/schemas/FulfillmentMode"
           },
           "id": {
             "format": "uuid",
@@ -4458,6 +4588,7 @@
           "stage",
           "totalProductUnits",
           "campaignHashtag",
+          "fulfillmentMode",
           "createdAt",
           "totalPosts",
           "totalLikes",
@@ -5255,6 +5386,16 @@
       "CampaignDetailResponse": {
         "description": "``GET /api/campaigns/{id}`` \u2014 full application joined with the drop.",
         "properties": {
+          "activationKit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivationKitItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "allocatedUnits": {
             "anyOf": [
               {
@@ -5327,6 +5468,9 @@
             "format": "uuid",
             "title": "Dropid",
             "type": "string"
+          },
+          "fulfillmentMode": {
+            "$ref": "#/components/schemas/FulfillmentMode"
           },
           "id": {
             "format": "uuid",
@@ -5414,7 +5558,8 @@
           "applyOpenAt",
           "applyCloseAt",
           "capacityTotal",
-          "totalProductUnits"
+          "totalProductUnits",
+          "fulfillmentMode"
         ],
         "title": "CampaignDetailResponse",
         "type": "object"
@@ -5422,6 +5567,16 @@
       "CampaignListItem": {
         "description": "One row of ``GET /api/campaigns`` (application + joined drop fields).",
         "properties": {
+          "activationKit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivationKitItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "allocatedUnits": {
             "anyOf": [
               {
@@ -5471,6 +5626,9 @@
             "format": "uuid",
             "title": "Dropid",
             "type": "string"
+          },
+          "fulfillmentMode": {
+            "$ref": "#/components/schemas/FulfillmentMode"
           },
           "id": {
             "format": "uuid",
@@ -5536,7 +5694,8 @@
           "brandName",
           "stage",
           "linksOpen",
-          "image"
+          "image",
+          "fulfillmentMode"
         ],
         "title": "CampaignListItem",
         "type": "object"
@@ -5649,6 +5808,44 @@
           "message"
         ],
         "title": "ContactRequest",
+        "type": "object"
+      },
+      "DataResponse_ActivationKitItem_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivationKitItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "DataResponse[ActivationKitItem]",
         "type": "object"
       },
       "DataResponse_AddressPreviewResponse_": {
@@ -9238,6 +9435,16 @@
         "title": "ForgotPasswordRequest",
         "type": "object"
       },
+      "FulfillmentMode": {
+        "description": "How a drop reaches an accepted org (``drops.fulfillment_mode``).\n\n``physical`` (default) ships product and keeps the existing\nshipped/delivered lifecycle. ``link`` and ``instructions`` skip shipping\nentirely; an accepted seat activates via a per-seat activation kit\ninstead (see :class:`app.models.activation_kit.DropApplicationActivationKit`).",
+        "enum": [
+          "physical",
+          "link",
+          "instructions"
+        ],
+        "title": "FulfillmentMode",
+        "type": "string"
+      },
       "HealthStatusResponse": {
         "properties": {
           "status": {
@@ -11373,9 +11580,10 @@
         "type": "object"
       },
       "SeatProgress": {
-        "description": "Where a live seat has got to: the furthest fact reached, never a gate.\n\nComputed (``app.services.lifecycle.seat_progress``), never stored. Only\naccepted seats whose decision went out have progress.",
+        "description": "Where a live seat has got to: the furthest fact reached, never a gate.\n\nComputed (``app.services.lifecycle.seat_progress``), never stored. Only\naccepted seats whose decision went out have progress.\n\n``READY`` is the non-physical counterpart of the shipped/delivered chain:\na seat on a ``link``/``instructions`` drop that has an activation kit is\nready to activate (nothing to ship). Physical seats never report it.",
         "enum": [
           "accepted",
+          "ready",
           "shipped",
           "delivered",
           "posted"
@@ -11870,6 +12078,76 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/admin/applications/{application_id}/activation-kit": {
+      "put": {
+        "description": "Set or replace the non-physical activation kit for an accepted seat.",
+        "operationId": "set_application_activation_kit_api_admin_applications__application_id__activation_kit_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUpsertActivationKitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ActivationKitItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Application Activation Kit",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/applications/{application_id}/delivered": {
       "put": {
         "description": "Mark the seat delivered (or not). A fact, never a gate.",

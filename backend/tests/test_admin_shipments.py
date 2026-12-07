@@ -403,6 +403,80 @@ class TestBrandShipmentEditing:
         assert result.status_code == 403
 
 
+class TestAdminActivationKit:
+    """Non-physical per-seat kits (PRODUCT activation-kit MVP)."""
+
+    async def test_accepted_seat_upsert_and_fetch(self, app_client: AsyncClient, db_session):
+        drop, _, app = await _accepted_seat(db_session)
+        headers = await admin_headers(db_session)
+
+        created = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={
+                "code": "TESTCODE",
+                "url": "https://example.com/x",
+                "instructions": "Post with #test",
+            },
+            headers=headers,
+        )
+        assert created.status_code == 200, created.text
+        kit = created.json()["data"]
+        assert kit["code"] == "TESTCODE"
+        assert kit["url"] == "https://example.com/x"
+        assert kit["instructions"] == "Post with #test"
+
+        detail = await app_client.get(f"/api/admin/drops/{drop.id}", headers=headers)
+        applicant = detail.json()["data"]["applicants"][0]
+        assert applicant["activationKit"]["code"] == "TESTCODE"
+
+        # A second PUT upserts the same row rather than creating a duplicate.
+        updated = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "NEWCODE"},
+            headers=headers,
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["data"]["id"] == kit["id"]
+        assert updated.json()["data"]["code"] == "NEWCODE"
+        assert updated.json()["data"]["url"] is None
+
+    async def test_non_accepted_seat_rejected(self, app_client: AsyncClient, db_session):
+        brand = await make_brand(db_session)
+        drop = await make_drop(db_session, brand)
+        org = await make_org(db_session, await persist(db_session, make_user(role=PortalRole.ORG)))
+        app = await make_application(db_session, drop, org, decision=ApplicationDecision.APPLIED)
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "TESTCODE"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 409, res.text
+
+    async def test_canceled_drop_rejected(self, app_client: AsyncClient, db_session):
+        drop, _, app = await _accepted_seat(db_session)
+        drop.canceled_at = utcnow()
+        await db_session.flush()
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "TESTCODE"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 409, res.text
+        assert res.json()["error"]["code"] == "DROP_CANCELED"
+
+    async def test_all_fields_null_rejected(self, app_client: AsyncClient, db_session):
+        _, _, app = await _accepted_seat(db_session)
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 422, res.text
+
+
 async def _brand_user(db_session, drop):
     brand = await db_session.get(Brand, drop.brand_id)
     return await db_session.get(User, brand.user_id)

@@ -77,6 +77,7 @@ import {
 import AddOrgToDropModal from "../../components/admin/AddOrgToDropModal";
 import CopyPublicDropUrl from "../../components/drop/CopyPublicDropUrl";
 import { ApplicantShipping } from "../../components/admin/ApplicantShipping";
+import { ApplicantActivationKit } from "../../components/admin/ApplicantActivationKit";
 import { ENDED_DECISIONS } from "../../utils/dropStage";
 import { SeatDecisionSelect, SendDecisionsBar } from "../../components/drop/SeatDecisions";
 
@@ -508,10 +509,12 @@ function Applicants({
   dropId,
   applicants,
   unitsMode,
+  fulfillmentMode,
 }: {
   dropId: string;
   applicants: AdminApplicant[];
   unitsMode: boolean;
+  fulfillmentMode: AdminDropDetail["fulfillmentMode"];
 }) {
   const decide = useSetAdminSeatDecision(dropId);
   const send = useSendAdminDecisions(dropId);
@@ -645,8 +648,10 @@ function Applicants({
               {applicant.accountErased ||
               (applicant.decision !== "applied" && applicant.decision !== "accepted") ? (
                 <span className="text-xs font-medium text-muted">—</span>
-              ) : (
+              ) : fulfillmentMode === "physical" ? (
                 <ApplicantShipping dropId={dropId} applicant={applicant} live={live} />
+              ) : (
+                <ApplicantActivationKit dropId={dropId} applicant={applicant} live={live} />
               )}
             </Cell>
             <Cell align="right">
@@ -923,6 +928,7 @@ export default function AdminDropDetailPage() {
                 dropId={data.id}
                 applicants={data.applicants}
                 unitsMode={data.totalProductUnits != null}
+                fulfillmentMode={data.fulfillmentMode}
               />
               {addOrgOpen && (
                 <AddOrgToDropModal

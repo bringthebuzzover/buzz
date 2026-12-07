@@ -15,7 +15,8 @@ from datetime import datetime
 
 from pydantic import field_serializer
 
-from app.models.enums import DropStage, SeatProgress
+from app.models.enums import DropStage, FulfillmentMode, SeatProgress
+from app.schemas.activation_kits import ActivationKitItem
 from app.schemas.common import CamelModel, to_epoch_ms, to_epoch_ms_required
 from app.schemas.shipments import ShipmentItem
 
@@ -38,6 +39,8 @@ class CampaignListItem(CamelModel):
     stage: DropStage
     links_open: bool
     image: str
+    fulfillment_mode: FulfillmentMode
+    activation_kit: ActivationKitItem | None = None
 
     @field_serializer("applied_at")
     def _epoch_required(self, value: datetime) -> int:
@@ -72,6 +75,8 @@ class CampaignDetailResponse(CamelModel):
     apply_close_at: datetime
     capacity_total: int
     total_product_units: int | None
+    fulfillment_mode: FulfillmentMode
+    activation_kit: ActivationKitItem | None = None
 
     @field_serializer("applied_at", "apply_open_at", "apply_close_at")
     def _epoch_required(self, value: datetime) -> int:
