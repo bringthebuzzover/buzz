@@ -47,13 +47,19 @@ export function CardHeader({
 }) {
   return (
     <div className={cn("mb-4 flex flex-wrap items-start justify-between gap-4", className)}>
-      <div className="sm:min-w-0 sm:flex-1">
+      {/*
+       * `lg:` not `sm:`. The narrowest caller is the brand dashboard's right
+       * column — 1fr of a 1.6fr/1fr split, ~219px of content at 768 — where a
+       * zero-basis flex-1 title collapses to a few characters per line. Below
+       * lg the title keeps its natural width and the actions wrap beneath it.
+       */}
+      <div className="lg:min-w-0 lg:flex-1">
         <h3 className={TEXT.h3}>{title}</h3>
         {description && (
           <p className={cn(TEXT.meta, "mt-1 max-w-prose")}>{description}</p>
         )}
       </div>
-      {actions && <div className="flex max-w-full flex-wrap items-center gap-2 sm:shrink-0">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2 lg:shrink-0">{actions}</div>}
     </div>
   );
 }
