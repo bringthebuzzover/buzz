@@ -1515,12 +1515,16 @@ async def test_partial_grant_with_successful_revoke_keeps_the_plain_message(
 
 
 @pytest.mark.asyncio
-async def test_failed_profile_fetch_with_failed_revoke_names_the_zombie_grant(
+async def test_failed_profile_fetch_with_failed_revoke_keeps_the_upstream_status(
     app_client: AsyncClient,
     db_session,
     fake_tiktok: FakeTikTokClient,
 ) -> None:
-    """A failed profile fetch leaves a live grant unless the revoke lands."""
+    """A failed profile fetch leaves a live grant unless the revoke lands.
+
+    The upstream status must survive: a TikTok 502 is not a client error, and
+    alerting keys off it.
+    """
 
     headers, org, user = await _active_org(db_session)
     state = await _bind_state(app_client, headers, org, user)
@@ -1534,9 +1538,43 @@ async def test_failed_profile_fetch_with_failed_revoke_names_the_zombie_grant(
         headers=headers,
         json={"code": "auth-code", "state": state},
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 502
     assert fake_tiktok.revoke_calls == ["fake-tt-access"]
-    assert "remove access" in resp.json()["error"]["message"]
+    message = resp.json()["error"]["message"]
+    assert message.startswith("BUZZ could not finish connecting TikTok.")
+    assert "remove access" in message
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_failed_profile_fetch_on_a_dead_token_does_not_claim_a_live_grant(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """TikTok already refused the token, so BUZZ must not send the org hunting.
+
+    A 401 here means the grant is dead or rejected. The revoke fails for the
+    same reason, and telling the user to remove an app that is not listed sends
+    them in a loop.
+    """
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    fake_tiktok.revoke_ok = False
+    fake_tiktok.profile_fetch_error = BuzzAPIException(
+        errors.OAUTH_STATE_INVALID,
+        "TikTok authorization expired; reconnect TikTok.",
+        status_code=401,
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 401
+    assert "remove access" not in resp.json()["error"]["message"]
     assert await db_session.get(OrgTiktokConnection, org.id) is None
 
 
@@ -1558,7 +1596,9 @@ async def test_failed_profile_fetch_with_successful_revoke_keeps_the_plain_error
         headers=headers,
         json={"code": "auth-code", "state": state},
     )
-    assert "remove access" not in resp.json()["error"]["message"]
+    assert resp.status_code == 502
+    assert resp.json()["error"]["message"] == "TikTok profile fetch failed."
+    assert fake_tiktok.revoke_calls == ["fake-tt-access"]
 
 
 @pytest.mark.asyncio

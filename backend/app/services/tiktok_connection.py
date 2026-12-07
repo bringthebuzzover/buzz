@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -38,6 +39,8 @@ from app.services.tiktok_link import (
     project_tiktok_profile,
     refresh_token_still_valid,
 )
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "clear_tiktok_oauth_pending",
@@ -252,12 +255,19 @@ async def _revoke_quiet(tt: TikTokClient, access_token: str) -> bool:
         return False
 
 
-def _zombie_grant_error(code: str, message: str) -> BuzzAPIException:
+def _zombie_grant_error(
+    code: str,
+    message: str,
+    *,
+    status_code: int = 400,
+    details: dict[str, object] | None = None,
+) -> BuzzAPIException:
     """A failed connect whose grant is still live at TikTok.
 
     BUZZ stores nothing, so the org is the only one who can clear it. Always
     say so: a silent zombie grant is one they cannot see and would not think
-    to revoke.
+    to revoke. Callers keep their own code and status so an upstream 401 or 502
+    is not flattened into a 400.
     """
 
     return BuzzAPIException(
@@ -266,7 +276,8 @@ def _zombie_grant_error(code: str, message: str) -> BuzzAPIException:
         "so remove it there: open TikTok, go to Settings and privacy → Security "
         "and permissions → Apps and services permissions, find BUZZ, and remove "
         "access. Then try connecting again.",
-        status_code=400,
+        status_code=status_code,
+        details=details,
     )
 
 
@@ -405,7 +416,15 @@ async def tiktok_callback(
         )
 
     if existing is not None and existing.open_id != bundle.open_id:
-        await _revoke_quiet(tt, bundle.access_token)
+        if not await _revoke_quiet(tt, bundle.access_token):
+            # The grant for the account they just approved is still live at
+            # TikTok even though BUZZ keeps the old link.
+            raise _zombie_grant_error(
+                errors.VALIDATION_ERROR,
+                "Reconnect TikTok with the same account that was linked before, "
+                "so BUZZ kept the old link.",
+                status_code=409,
+            )
         raise BuzzAPIException(
             errors.VALIDATION_ERROR,
             "Reconnect TikTok with the same account that was linked before.",
@@ -414,14 +433,25 @@ async def tiktok_callback(
 
     try:
         profile = await tt.fetch_profile(bundle.access_token, bundle.open_id)
-    except BuzzAPIException:
+    except BuzzAPIException as exc:
         # Tokens exist at TikTok even though the profile call failed. Revoke
         # them so the failed connect leaves no live grant.
         if not await _revoke_quiet(tt, bundle.access_token):
+            # Keep the original code and status: a 401 means TikTok already
+            # refused the token, so "BUZZ is still authorized" would be a claim
+            # we cannot back up. Only say it when a live grant is plausible.
+            logger.warning(
+                "tiktok callback: profile fetch failed and revoke did not land code=%s",
+                exc.code,
+            )
+            if exc.code == errors.OAUTH_STATE_INVALID:
+                raise
             raise _zombie_grant_error(
-                errors.HTTP_ERROR,
+                exc.code,
                 "BUZZ could not finish connecting TikTok.",
-            ) from None
+                status_code=exc.status_code,
+                details=exc.details,
+            ) from exc
         raise
     was_new = existing is None
     try:
@@ -446,11 +476,13 @@ async def tiktok_callback(
             ) from exc
         # TikTok already issued this grant. If BUZZ cannot store it, revoke it
         # so the user is not left with a live authorization we cannot see.
+        logger.exception("tiktok callback: could not store the connection")
         if not await _revoke_quiet(tt, bundle.access_token):
             raise _zombie_grant_error(
                 errors.HTTP_ERROR,
                 "BUZZ could not save the TikTok connection.",
-            ) from None
+                status_code=500,
+            ) from exc
         raise
 
     return ("new" if was_new else "reconnect"), bundle.open_id
