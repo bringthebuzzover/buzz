@@ -83,10 +83,15 @@ export default function SiteLayout() {
 function MobileJoinDock() {
   const { pathname } = useLocation();
   const { openAuthModal } = useSiteChrome();
+  // The header swaps its Join button for Logout once signed in; the dock must
+  // follow or a signed-in visitor gets a fixed "Join us" bar over every page.
+  const { status } = useAuth();
   const forBrands = pathname === "/for-brands";
   const forOrgs = pathname === "/for-orgs";
   const dockClass =
     "pointer-events-auto mx-auto flex h-11 max-w-md px-5 shadow-buzz";
+
+  if (status === "authenticated") return null;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 p-3 md:hidden">

@@ -15,7 +15,7 @@
  */
 import type { ReactNode } from "react";
 import PostInsights from "./PostInsights";
-import type { InsightSource } from "./insightMetrics";
+import { insightMetricsFor, type InsightSource } from "./insightMetrics";
 import { displayableImageSrc, RemoteImage } from "../ui/RemoteImage";
 import { PAD, SURFACE, TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
@@ -37,7 +37,11 @@ export default function PostCard({
   hideEmptyThumb?: boolean;
 }) {
   const showThumb = !hideEmptyThumb || displayableImageSrc(thumb) != null;
-  const stackedInsights = <PostInsights post={post} stacked />;
+  // `insightMetricsFor` returns an empty array (not null) when nothing has
+  // synced, so length is the real test. Rendering the wrapper anyway leaves an
+  // empty flex column beside the thumbnail, which reads as a stray gap.
+  const hasInsights = (insightMetricsFor(post)?.length ?? 0) > 0;
+  const stackedInsights = hasInsights ? <PostInsights post={post} stacked /> : null;
   return (
     <li
       className={cn(
@@ -55,7 +59,9 @@ export default function PostCard({
             fallback="placeholder"
             className="aspect-[4/5] w-20 shrink-0 rounded-buzzCard border border-line object-cover sm:aspect-auto sm:h-[120px] sm:w-24"
           />
-          <div className="min-w-0 flex-1 sm:hidden">{stackedInsights}</div>
+          {hasInsights ? (
+            <div className="min-w-0 flex-1 sm:hidden">{stackedInsights}</div>
+          ) : null}
         </div>
       ) : null}
       <div className="min-w-0 flex-1">
@@ -69,9 +75,11 @@ export default function PostCard({
         ) : null}
         {/* With a thumbnail the tiles already sit beside it on phones, so this
             copy is desktop-only; without one there is nothing to pair them with. */}
-        <div className={showThumb ? "hidden sm:block" : undefined}>
-          <PostInsights post={post} />
-        </div>
+        {hasInsights ? (
+          <div className={showThumb ? "hidden sm:block" : undefined}>
+            <PostInsights post={post} />
+          </div>
+        ) : null}
       </div>
       {aside != null ? (
         <div className="flex shrink-0 justify-end">{aside}</div>

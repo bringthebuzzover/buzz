@@ -27,12 +27,18 @@ export default function PostInsights({ post, stacked = false }: Props) {
       <dl
         className={
           stacked
-            ? "grid grid-cols-2 gap-x-2 gap-y-4"
+            ? // `auto-fit` with a 4.25rem floor: two tiles up wherever the
+              // column is wide enough (375px+), one per row only on the
+              // narrowest phones where a 6-digit figure would otherwise run
+              // into the next tile. The floor is deliberate: two columns need
+              // 2x68 + 8px gap, which a 320px card cannot give but a 375px one
+              // can by a few pixels.
+              "grid grid-cols-[repeat(auto-fit,minmax(4.25rem,1fr))] gap-x-2 gap-y-4"
             : "grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]"
         }
       >
         {metrics.map((metric) => (
-          <div key={metric.key}>
+          <div key={metric.key} className="min-w-0">
             <dt className="text-xs text-quiet">{metric.label}</dt>
             <dd className="mt-0.5 text-sm tabular-nums text-primary">{metric.value}</dd>
           </div>

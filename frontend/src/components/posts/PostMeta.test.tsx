@@ -25,9 +25,30 @@ describe("PostMeta", () => {
     // The counts are one unwrappable unit.
     expect(figures).toContain("0 likes · 0 comments");
     expect(hasTime).toBe(true);
-    // The separator dot belongs to the time unit, so it goes when the time goes
-    // to its own line — it cannot dangle at the end of the figures line.
-    expect(figures).not.toContain("·</span></span>");
+    // The separator dot is its own item inside the time unit, hidden when the
+    // time drops to a row of its own, so it cannot dangle at the end of the
+    // figures row.
+    const timeUnit = /data-post-meta-time[^>]*>(.*?)<\/span>/s.exec(html)?.[1] ?? "";
+    expect(timeUnit).toContain('aria-hidden="true" class="max-sm:hidden"');
+  });
+
+  it("keeps the stale marker on one row with its dot attached", () => {
+    const { html } = render(
+      <PostMeta
+        platform="instagram"
+        likes={5}
+        comments={1}
+        postedAt={NOW - 7_200_000}
+        metricsStale
+        staleTestId="stale"
+      />,
+    );
+    // The dot and the label are one flex item carrying the same phone-row class
+    // as the time, so the marker wraps as a whole and never starts a row with a
+    // bare "·".
+    const staleUnit =
+      /<span class="inline-flex items-center gap-x-1\.5 max-sm:basis-full"><span aria-hidden="true" class="max-sm:hidden">· <\/span><span data-testid="stale">/;
+    expect(staleUnit.test(html)).toBe(true);
   });
 
   it("still renders the counts when there is no timestamp", () => {

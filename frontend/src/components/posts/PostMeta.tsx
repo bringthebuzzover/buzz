@@ -66,20 +66,25 @@ export function PostMeta({
         </span>
       </span>
       {postedTime ? (
-        <span className="max-sm:basis-full" data-post-meta-time>
+        <span
+          className="inline-flex items-center gap-x-1.5 max-sm:basis-full"
+          data-post-meta-time
+        >
           <span aria-hidden className="max-sm:hidden">
-            {" · "}
+            {"·"}
           </span>
           <span>{postedTime}</span>
         </span>
       ) : null}
       {metricsStale ? (
-        <>
-          <span aria-hidden>·</span>
+        <span className="inline-flex items-center gap-x-1.5 max-sm:basis-full">
+          <span aria-hidden className="max-sm:hidden">
+            {"· "}
+          </span>
           <span data-testid={staleTestId}>
             Final figures (account no longer connected)
           </span>
-        </>
+        </span>
       ) : null}
     </>
   );

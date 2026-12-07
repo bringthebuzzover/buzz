@@ -40,11 +40,17 @@ describe("PostCard mobile insights placement", () => {
     expect(view.match(/Views/g)).toHaveLength(2);
     expect(view.match(/Reach/g)).toHaveLength(2);
 
-    // The one paired with the picture is phone-only; the column copy is desktop-only.
-    const besideThumb = /sm:hidden[^>]*>.*?Views/.test(view);
-    expect(besideThumb).toBe(true);
-    const inColumn = /hidden sm:block[^>]*>.*?Views/.test(view);
-    expect(inColumn).toBe(true);
+    // Exactly one wrapper may be phone-only and one desktop-only. Anchoring on
+    // the wrapper div (not a loose tag scan) is what makes this catch a missing
+    // or duplicated copy: both would otherwise show, or neither.
+    const phoneWrappers = view.match(/<div class="min-w-0 flex-1 sm:hidden">/g) ?? [];
+    const deskWrappers = view.match(/<div class="hidden sm:block">/g) ?? [];
+    expect(phoneWrappers).toHaveLength(1);
+    expect(deskWrappers).toHaveLength(1);
+
+    // The phone copy must come first, paired with the picture, so a reader on a
+    // phone meets the numbers before the caption.
+    expect(view.indexOf("sm:hidden")).toBeLessThan(view.indexOf("hidden sm:block"));
   });
 
   it("keeps the caption and the like/time line in one full-width column", () => {
@@ -74,6 +80,22 @@ describe("PostCard mobile insights placement", () => {
     expect(view.match(/data-testid="post-insights"/g)).toHaveLength(1);
     // No thumbnail wrapper, so the tiles stay in the text column at every width.
     expect(view).not.toContain("items-start gap-3");
+  });
+
+  it("renders no empty column beside the thumbnail when the post has no metrics", () => {
+    const view = renderToStaticMarkup(
+      <ul>
+        <PostCard
+          post={{ platform: "instagram" }}
+          thumb="/media/post.jpg"
+          caption="Just a picture, no numbers yet"
+        />
+      </ul>,
+    );
+    expect(view).not.toContain("post-insights");
+    // The phone-only wrapper is what would otherwise leave a gap next to the
+    // thumbnail, so it must not be rendered at all.
+    expect(view).not.toContain("sm:hidden");
   });
 
   it("keeps the row action hard right on phones and in the row on desktop", () => {
