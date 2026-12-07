@@ -161,3 +161,31 @@ it("clears a dimension when its 'all' option is picked", () => {
 
   expect(container.querySelector("output")?.textContent).toBe("");
 });
+
+it("marks the phone card for a pending request and leaves approved quiet", () => {
+  const { container } = renderWithProviders(<AdminIgChangeRequestsPage />);
+  const cards = Array.from(container.querySelectorAll("[data-change-card]"));
+  expect(cards).toHaveLength(3);
+
+  // Berkeley Rowing Club has two requests (Instagram pending, address denied),
+  // so select by the status inside the card, not by the name.
+  const withStatus = (status: string) =>
+    cards.filter((card) =>
+      card.querySelector("[data-change-card-status]")?.textContent === status,
+    );
+  const [pendingCard] = withStatus("pending");
+  const [approvedCard] = withStatus("approved");
+  expect(pendingCard.className).toContain("border-buzz-yellowLine");
+  expect(approvedCard.className).not.toContain("border-buzz-yellowLine");
+});
+
+it("labels the phone card columns and links the chevron to the request", () => {
+  const { container } = renderWithProviders(<AdminIgChangeRequestsPage />);
+  const card = container.querySelector("[data-change-card]") as HTMLElement;
+
+  // The card spells its own column names; the table header is desktop-only.
+  expect(card.textContent).toContain("Change");
+  expect(card.textContent).toContain("Created");
+  const open = card.querySelector('a[aria-label^="Open request"]');
+  expect(open?.getAttribute("href")).toMatch(/^\/admin\/changes\/(ig|address)\//);
+});

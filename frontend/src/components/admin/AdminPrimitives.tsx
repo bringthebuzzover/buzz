@@ -281,6 +281,7 @@ export function AdminTable({
   isEmpty,
   inPanel = false,
   clearFilters = false,
+  cards,
 }: {
   headers: readonly string[];
   children: ReactNode;
@@ -288,6 +289,12 @@ export function AdminTable({
   isEmpty: boolean;
   inPanel?: boolean;
   clearFilters?: boolean;
+  /**
+   * Phone layout for a page whose columns don't survive the hybrid grid.
+   * Pass a list of cards and the table is desktop-only; omit it and the
+   * existing hybrid rows are untouched.
+   */
+  cards?: ReactNode;
 }) {
   if (isEmpty) {
     return (
@@ -307,8 +314,11 @@ export function AdminTable({
   }
 
   return (
-    <div className="md:overflow-x-auto">
-      <table className="w-full text-left text-sm max-md:block">
+    <div className={cards ? "" : "md:overflow-x-auto"}>
+      {cards ? (
+        <div className="flex flex-col gap-3 md:hidden">{cards}</div>
+      ) : null}
+      <table className={cn("w-full text-left text-sm max-md:block", cards ? "max-md:hidden" : undefined)}>
         <thead className="max-md:hidden">
           <tr>
             {headers.map((header, i) => (

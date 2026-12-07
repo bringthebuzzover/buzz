@@ -1,5 +1,6 @@
 /** Shared review queue for organization and brand Instagram requests and org address changes. */
 import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { ChevronRight, Store, UsersRound } from "lucide-react";
 import {
   useAdminBrandIgChangeRequests,
   useAdminIgChangeRequests,
@@ -18,6 +19,9 @@ import {
 } from "../../components/admin/AdminPrimitives";
 import { formatDate } from "../../components/admin/labels";
 import { formatShippingAddress } from "../../utils/shippingAddress";
+import { TEXT } from "../../theme/tokens";
+import { focusRingClass } from "../../theme/controls";
+import { cn } from "../../theme/cn";
 
 const STATUS_FILTERS = [
   { value: null, label: "All" },
@@ -61,6 +65,95 @@ function statusTone(status: string): "good" | "warn" | "bad" | "neutral" {
 function atHandle(raw: string): string {
   const handle = raw.replace(/^@/, "").trim();
   return handle ? `@${handle}` : "—";
+}
+
+/** `old → new` split so the pair can be laid out on two lines on a phone. */
+function splitChange(change: string): { from: string; to: string } {
+  const [from, to] = change.split(" → ");
+  return { from: from ?? change, to: to ?? "" };
+}
+
+/**
+ * Phone card for one request. The whole card opens the request (stretched
+ * link on the chevron) and the name stays a link to the account, which is the
+ * secondary action the desktop table offers in its own column.
+ */
+function ChangeCard({ ticket }: { ticket: ListedRequest }) {
+  const Icon = ticket.type === "Brand" ? Store : UsersRound;
+  const { from, to } = splitChange(ticket.change);
+  const pending = ticket.status === "pending";
+  return (
+    <div
+      data-change-card
+      className={cn(
+        "relative rounded-buzzBoard border p-4 buzz-glass-tile",
+        pending ? "border-buzz-yellowLine" : "border-line",
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <span
+          className={cn(
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-buzzField",
+            // Pending earns the yellow here, not on the card fill: a wash on
+            // the card would swallow the yellow status pill.
+            pending ? "bg-accent-wash text-accent" : "bg-buzz-paper08 text-muted",
+          )}
+        >
+          <Icon size={16} aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className={cn(TEXT.micro, "text-quiet")}>{ticket.type}</p>
+          <Link
+            to={ticket.accountTo}
+            className={cn(
+              "relative z-10 break-words text-sm text-primary hover:text-accent",
+              focusRingClass,
+            )}
+          >
+            {ticket.name}
+          </Link>
+        </div>
+        <Link
+          to={ticket.openTo}
+          aria-label={`Open request for ${ticket.name}`}
+          className={cn(
+            "shrink-0 text-quiet after:absolute after:inset-0 after:content-[''] hover:text-primary",
+            focusRingClass,
+          )}
+        >
+          <ChevronRight size={16} aria-hidden />
+        </Link>
+      </div>
+
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_5.5rem] gap-x-4 border-t border-line pt-3">
+        <div className="min-w-0">
+          <p className={cn(TEXT.micro, "text-quiet")}>Change</p>
+          {/* Breaks between the two values, never inside a handle. */}
+          <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1 text-sm">
+            <span className="text-muted">{from}</span>
+            {to ? (
+              <>
+                <span className="text-quiet" aria-hidden>
+                  →
+                </span>
+                <span className="text-primary">{to}</span>
+              </>
+            ) : null}
+          </p>
+        </div>
+        <div className="min-w-0 border-l border-line pl-4">
+          <p className={cn(TEXT.micro, "text-quiet")}>Created</p>
+          <p className="mt-0.5 text-sm text-primary">{formatDate(ticket.createdAt)}</p>
+        </div>
+      </div>
+
+      <div className="mt-3">
+        <span data-change-card-status className="contents">
+          <Pill tone={statusTone(ticket.status)}>{ticket.status}</Pill>
+        </span>
+      </div>
+    </div>
+  );
 }
 
 export default function AdminIgChangeRequestsPage() {
@@ -180,6 +273,9 @@ export default function AdminIgChangeRequestsPage() {
           isEmpty={rows.length === 0}
           empty={hasFilters ? "No change requests match these filters." : "No change requests yet."}
           clearFilters={hasFilters}
+          cards={rows.map((ticket) => (
+            <ChangeCard key={ticket.key} ticket={ticket} />
+          ))}
         >
           {rows.map((ticket) => (
             <Row key={ticket.key} attention={ticket.status === "pending"}>
