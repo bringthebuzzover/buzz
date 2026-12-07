@@ -46,6 +46,9 @@ describe("marketing mobile dock", () => {
     mockStatus = "authenticated";
     const { container } = renderWithProviders(<SiteLayout />, { route: "/" });
     expect(container.textContent).not.toContain("Join us");
+    // Prove the layout still mounted, so this cannot pass because the whole
+    // tree failed to render.
+    expect(container.querySelector("header")).not.toBeNull();
   });
 
   it("keeps the role-specific dock on the for-orgs page for a guest", () => {

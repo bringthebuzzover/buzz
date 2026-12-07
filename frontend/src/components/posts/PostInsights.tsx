@@ -8,10 +8,12 @@
  * from every card that has tiles.
  *
  * `stacked` is the phone placement: the tiles sit in a column beside the
- * thumbnail instead of under the caption, so the grid stays two-up and gets a
- * taller row gap. Same three tiles, same order, only the column is narrower.
+ * thumbnail instead of under the caption, two per row while the column is wide
+ * enough (360px phones and up) and one per row on a 320px phone. Same three
+ * tiles, same order, only the column is narrower.
  */
 import { insightMetricsFor, type InsightSource } from "./insightMetrics";
+import { cn } from "../../theme/cn";
 
 type Props = {
   post: InsightSource;
@@ -39,7 +41,18 @@ export default function PostInsights({ post, stacked = false }: Props) {
         {metrics.map((metric) => (
           <div key={metric.key} className="min-w-0">
             <dt className="text-xs text-quiet">{metric.label}</dt>
-            <dd className="mt-0.5 text-sm tabular-nums text-primary">{metric.value}</dd>
+            <dd
+              className={cn(
+                "mt-0.5 text-sm tabular-nums text-primary",
+                // In the narrow stacked column a 100M+ figure is wider than its
+                // 64px track at 360px. The browser will not break inside a
+                // comma-grouped number, so without this the value draws over the
+                // neighbouring tile. Wrapping keeps it inside its own cell.
+                stacked && "[overflow-wrap:anywhere]",
+              )}
+            >
+              {metric.value}
+            </dd>
           </div>
         ))}
       </dl>
