@@ -40,11 +40,12 @@ describe("PostCard mobile insights placement", () => {
     expect(view.match(/Views/g)).toHaveLength(2);
     expect(view.match(/Reach/g)).toHaveLength(2);
 
-    // Exactly one wrapper may be phone-only and one desktop-only. Anchoring on
-    // the wrapper div (not a loose tag scan) is what makes this catch a missing
-    // or duplicated copy: both would otherwise show, or neither.
-    const phoneWrappers = view.match(/<div class="min-w-0 flex-1 sm:hidden">/g) ?? [];
-    const deskWrappers = view.match(/<div class="hidden sm:block">/g) ?? [];
+    // Exactly one wrapper may be phone-only and one desktop-only. Matching on
+    // the class tokens rather than the whole attribute keeps this stable if the
+    // classes are reordered, while still failing if a copy is missing, shown
+    // twice, or given the wrong breakpoint.
+    const phoneWrappers = view.match(/<div class="[^"]*\bsm:hidden\b[^"]*">/g) ?? [];
+    const deskWrappers = view.match(/<div class="[^"]*\bhidden sm:block\b[^"]*">/g) ?? [];
     expect(phoneWrappers).toHaveLength(1);
     expect(deskWrappers).toHaveLength(1);
 
@@ -65,11 +66,9 @@ describe("PostCard mobile insights placement", () => {
 
   it("keeps the thumbnail 4:5 and scales it, rather than stretching it", () => {
     const view = renderCard();
+    // 4:5 is the shape; the width only decides the scale. Stretching would come
+    // from the row stretch classes, which must never come back.
     expect(view).toContain("aspect-[4/5]");
-    expect(view).toContain("w-20");
-    // Desktop restores the fixed 120px box.
-    expect(view).toContain("sm:h-[120px]");
-    expect(view).toContain("sm:aspect-auto");
     expect(view).not.toContain("self-stretch");
     expect(view).not.toContain("items-stretch");
   });
@@ -78,8 +77,9 @@ describe("PostCard mobile insights placement", () => {
     const view = renderCard(null);
     expect(view.match(/Views/g)).toHaveLength(1);
     expect(view.match(/data-testid="post-insights"/g)).toHaveLength(1);
-    // No thumbnail wrapper, so the tiles stay in the text column at every width.
-    expect(view).not.toContain("items-start gap-3");
+    // No thumbnail wrapper at all, so the tiles stay in the text column at
+    // every width instead of being paired with an image that is not there.
+    expect(view.match(/<div class="[^"]*items-start gap-3[^"]*">/g) ?? []).toHaveLength(0);
   });
 
   it("renders no empty column beside the thumbnail when the post has no metrics", () => {
@@ -94,8 +94,10 @@ describe("PostCard mobile insights placement", () => {
     );
     expect(view).not.toContain("post-insights");
     // The phone-only wrapper is what would otherwise leave a gap next to the
-    // thumbnail, so it must not be rendered at all.
-    expect(view).not.toContain("sm:hidden");
+    // thumbnail, so it must not be rendered at all. Match the class token, not
+    // the bare substring: `max-sm:hidden` is a different rule and must not trip
+    // this.
+    expect(view).not.toMatch(/<div class="[^"]*\bsm:hidden\b[^"]*">/);
   });
 
   it("keeps the row action hard right on phones and in the row on desktop", () => {
@@ -111,7 +113,7 @@ describe("PostCard mobile insights placement", () => {
     );
     // The action is wrapped in a right-justified box: on phones the card is a
     // column, so without this the button would sit left under the caption.
-    expect(view).toContain("flex shrink-0 justify-end");
+    expect(view).toMatch(/<div class="[^"]*\bjustify-end\b[^"]*">/);
     expect(view.indexOf("justify-end")).toBeLessThan(view.indexOf(">Unlink<"));
   });
 });

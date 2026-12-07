@@ -29,7 +29,7 @@ describe("PostMeta", () => {
     // time drops to a row of its own, so it cannot dangle at the end of the
     // figures row.
     const timeUnit = /data-post-meta-time[^>]*>(.*?)<\/span>/s.exec(html)?.[1] ?? "";
-    expect(timeUnit).toContain('aria-hidden="true" class="max-sm:hidden"');
+    expect(timeUnit).toMatch(/aria-hidden="true"[^>]*\bmax-sm:hidden\b/);
   });
 
   it("keeps the stale marker on one row with its dot attached", () => {
@@ -43,12 +43,15 @@ describe("PostMeta", () => {
         staleTestId="stale"
       />,
     );
-    // The dot and the label are one flex item carrying the same phone-row class
-    // as the time, so the marker wraps as a whole and never starts a row with a
-    // bare "·".
-    const staleUnit =
-      /<span class="inline-flex items-center gap-x-1\.5 max-sm:basis-full"><span aria-hidden="true" class="max-sm:hidden">· <\/span><span data-testid="stale">/;
-    expect(staleUnit.test(html)).toBe(true);
+    // The dot and the label must be one flex item carrying the same phone-row
+    // class as the time, so the marker wraps as a whole and never starts a row
+    // with a bare "·". Matched on tokens, not the exact attribute, so reordering
+    // the classes does not fail the test.
+    expect(html).toMatch(
+      /<span class="[^"]*\bmax-sm:basis-full\b[^"]*"><span aria-hidden="true" class="[^"]*\bmax-sm:hidden\b[^"]*">\s*·\s*<\/span><span data-testid="stale">/,
+    );
+    // The dot must not be a loose sibling in front of the label.
+    expect(html).not.toMatch(/<\/span><span aria-hidden="true"[^>]*>\s*·\s*<\/span><span data-testid="stale"/);
   });
 
   it("still renders the counts when there is no timestamp", () => {
@@ -58,6 +61,7 @@ describe("PostMeta", () => {
 
     expect(figures).toContain("12 likes · 3 comments");
     expect(hasTime).toBe(false);
+    expect(html).not.toContain("data-post-meta-time");
     expect(html).not.toContain("ago");
   });
 

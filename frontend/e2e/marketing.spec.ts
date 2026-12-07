@@ -372,8 +372,11 @@ test("mobile layout hides secondary chrome and opens the join chooser from the h
   await expect(page.getByRole("link", { name: /see how organizations join/i })).toBeHidden();
   await expect(page.getByRole("link", { name: /see how brands run a campaign/i })).toBeHidden();
 
+  // The home footer renders without its CTA block (`showCta={false}`), so the
+  // large address is not in the DOM here at all. Asserting it on `/` would pass
+  // for the wrong reason; the real mobile hide is checked on `/for-orgs` below,
+  // where the CTA block does mount.
   const footer = page.getByRole("contentinfo");
-  await expect(footer.getByRole("link", { name: "hello@bringthebuzzover.com" })).toBeHidden();
   await expect(footer.getByRole("link", { name: "Email", exact: true })).toBeVisible();
 
   const joinDock = page.getByRole("button", { name: "Join us", exact: true });
@@ -388,6 +391,11 @@ test("mobile layout hides secondary chrome and opens the join chooser from the h
   await expect(page.locator('div.fixed a[href="/org/apply"]')).toHaveText(
     "Join as a student organization",
   );
+  // `/for-orgs` mounts the footer CTA block, so the bare address IS in the DOM
+  // here. That makes this the assertion that actually proves `max-md:hidden`.
+  await expect(
+    page.getByRole("contentinfo").getByRole("link", { name: "hello@bringthebuzzover.com" }),
+  ).toBeHidden();
 
   await page.goto("/for-brands");
   await expect(page.locator('div.fixed a[href="/brand/apply"]')).toHaveText("Apply as a brand");
