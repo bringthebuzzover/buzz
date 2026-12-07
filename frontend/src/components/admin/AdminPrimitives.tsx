@@ -10,6 +10,7 @@ import {
   cloneElement,
   isValidElement,
   useEffect,
+  useCallback,
   useId,
   useRef,
   useState,
@@ -502,13 +503,16 @@ export function FilterSelect({
     setOpen((prev) => !prev);
   };
 
-  const choose = (index: number) => {
-    const option = options[index];
-    if (!option) return;
-    onChange(option.value);
-    setOpen(false);
-    triggerRef.current?.focus();
-  };
+  const choose = useCallback(
+    (index: number) => {
+      const option = options[index];
+      if (!option) return;
+      onChange(option.value);
+      setOpen(false);
+      triggerRef.current?.focus();
+    },
+    [options, onChange],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -556,7 +560,7 @@ export function FilterSelect({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, activeIndex, options, value]);
+  }, [open, activeIndex, options, value, choose]);
 
   return (
     <div ref={rootRef} className="relative min-w-0 shrink">
