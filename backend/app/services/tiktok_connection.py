@@ -252,6 +252,24 @@ async def _revoke_quiet(tt: TikTokClient, access_token: str) -> bool:
         return False
 
 
+def _zombie_grant_error(code: str, message: str) -> BuzzAPIException:
+    """A failed connect whose grant is still live at TikTok.
+
+    BUZZ stores nothing, so the org is the only one who can clear it. Always
+    say so: a silent zombie grant is one they cannot see and would not think
+    to revoke.
+    """
+
+    return BuzzAPIException(
+        code,
+        f"{message} TikTok still lists BUZZ in this account's authorized apps, "
+        "so remove it there: open TikTok, go to Settings and privacy → Security "
+        "and permissions → Apps and services permissions, find BUZZ, and remove "
+        "access. Then try connecting again.",
+        status_code=400,
+    )
+
+
 async def tiktok_bind_start(db: AsyncSession, user: User) -> str:
     _reject_view_as(user)
     if not tiktok_configured():
@@ -360,16 +378,11 @@ async def tiktok_callback(
             if revoked:
                 raise
             # The grant is still live at TikTok and BUZZ stores nothing, so the
-            # org has to remove it themselves. Say so instead of only reporting
-            # the missing permission.
-            raise BuzzAPIException(
+            # org has to remove it themselves.
+            raise _zombie_grant_error(
                 exc.code,
                 "TikTok approved without all the required permissions, so BUZZ "
-                "did not link this account. Open TikTok, go to Settings and "
-                "privacy → Security and permissions → Apps and services "
-                "permissions, find BUZZ, and remove access. Then try again and "
-                "approve every permission.",
-                status_code=exc.status_code,
+                "did not link this account.",
             ) from exc
         raise BuzzAPIException(
             errors.VALIDATION_ERROR,
@@ -404,7 +417,11 @@ async def tiktok_callback(
     except BuzzAPIException:
         # Tokens exist at TikTok even though the profile call failed. Revoke
         # them so the failed connect leaves no live grant.
-        await _revoke_quiet(tt, bundle.access_token)
+        if not await _revoke_quiet(tt, bundle.access_token):
+            raise _zombie_grant_error(
+                errors.HTTP_ERROR,
+                "BUZZ could not finish connecting TikTok.",
+            ) from None
         raise
     was_new = existing is None
     try:
@@ -429,7 +446,11 @@ async def tiktok_callback(
             ) from exc
         # TikTok already issued this grant. If BUZZ cannot store it, revoke it
         # so the user is not left with a live authorization we cannot see.
-        await _revoke_quiet(tt, bundle.access_token)
+        if not await _revoke_quiet(tt, bundle.access_token):
+            raise _zombie_grant_error(
+                errors.HTTP_ERROR,
+                "BUZZ could not save the TikTok connection.",
+            ) from None
         raise
 
     return ("new" if was_new else "reconnect"), bundle.open_id

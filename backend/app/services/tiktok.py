@@ -682,9 +682,10 @@ def _parse_token_response(
             status_code=error_status,
         )
 
-    # Initial-grant scope enforcement runs in exchange_code after parsing so a
-    # partial-consent grant can still be revoked before raising. Refreshes that
-    # narrow the grant return the rotated bundle so the caller persists it.
+    # Initial-grant scope enforcement runs in exchange_code after parsing so the
+    # caller can check which org owns this open_id before revoking anything.
+    # Refreshes that narrow the grant return the rotated bundle so the caller
+    # persists it.
     return TiktokTokenBundle(
         access_token=access,
         refresh_token=refresh_token,

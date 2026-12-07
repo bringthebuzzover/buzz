@@ -1515,6 +1515,53 @@ async def test_partial_grant_with_successful_revoke_keeps_the_plain_message(
 
 
 @pytest.mark.asyncio
+async def test_failed_profile_fetch_with_failed_revoke_names_the_zombie_grant(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A failed profile fetch leaves a live grant unless the revoke lands."""
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    fake_tiktok.revoke_ok = False
+    fake_tiktok.profile_fetch_error = BuzzAPIException(
+        errors.HTTP_ERROR, "TikTok profile fetch failed.", status_code=502
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 400
+    assert fake_tiktok.revoke_calls == ["fake-tt-access"]
+    assert "remove access" in resp.json()["error"]["message"]
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_failed_profile_fetch_with_successful_revoke_keeps_the_plain_error(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    headers, _org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, _org, user)
+    fake_tiktok.revoke_ok = True
+    fake_tiktok.profile_fetch_error = BuzzAPIException(
+        errors.HTTP_ERROR, "TikTok profile fetch failed.", status_code=502
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert "remove access" not in resp.json()["error"]["message"]
+
+
+@pytest.mark.asyncio
 async def test_discard_unconfirmed_rejects_view_as(
     app_client: AsyncClient,
     db_session,
