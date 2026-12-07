@@ -8,7 +8,7 @@ import {
 import {
   AdminTable,
   Cell,
-  FilterChips,
+  FilterSelect,
   PageHeading,
   Pill,
   entityLinkClass,
@@ -64,10 +64,18 @@ function atHandle(raw: string): string {
 }
 
 export default function AdminIgChangeRequestsPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const status = searchParams.get("status");
   const account = searchParams.get("account");
   const change = searchParams.get("change");
+
+  /** Set or clear one filter param, keeping the others and replacing history. */
+  const setParam = (key: string, value: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setSearchParams(next, { replace: true });
+  };
   const hasFilters = Boolean(status || account || change);
   const showOrgInstagram = account !== "brand" && change !== "address";
   const showBrandInstagram = account !== "organization" && change !== "address";
@@ -144,9 +152,27 @@ export default function AdminIgChangeRequestsPage() {
         title="Changes"
         subtitle="Review organization and brand Instagram requests, plus organization shipping address changes."
       />
-      <FilterChips options={ACCOUNT_FILTERS} active={account} basePath="/admin/changes" param="account" />
-      <FilterChips options={CHANGE_FILTERS} active={change} basePath="/admin/changes" param="change" />
-      <FilterChips options={STATUS_FILTERS} active={status} basePath="/admin/changes" param="status" />
+      {/* One row on every width: three dropdowns instead of nine chips. */}
+      <div className="mb-4 flex flex-wrap items-center gap-2 max-[420px]:gap-1.5 min-[361px]:flex-nowrap">
+        <FilterSelect
+          label="Account"
+          options={ACCOUNT_FILTERS}
+          value={account}
+          onChange={(next) => setParam("account", next)}
+        />
+        <FilterSelect
+          label="Change"
+          options={CHANGE_FILTERS}
+          value={change}
+          onChange={(next) => setParam("change", next)}
+        />
+        <FilterSelect
+          label="Status"
+          options={STATUS_FILTERS}
+          value={status}
+          onChange={(next) => setParam("status", next)}
+        />
+      </div>
       <QueryState isPending={pending} isError={failed} label="change requests" />
       {ready && (
         <AdminTable

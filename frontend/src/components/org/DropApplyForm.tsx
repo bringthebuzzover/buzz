@@ -28,7 +28,7 @@ export default function DropApplyForm({
   };
 
   return (
-    <Card kind="card" pad="roomy" className="mx-auto max-w-md">
+    <Card kind="card" pad="roomy" className="w-full">
       <h2 className={cn(TEXT.h2, "mb-4")}>Apply to this campaign</h2>
       <div className={STACK.default}>
         <TextArea

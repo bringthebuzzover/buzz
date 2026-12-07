@@ -429,6 +429,126 @@ export function FilterChips({
   );
 }
 
+/**
+ * Width of a `FilterSelect` / `FilterMultiSelect` panel, in px, so a trigger can
+ * decide whether a left-anchored panel would hang off the viewport.
+ */
+const PANEL_WIDTH = 240;
+
+/**
+ * Dropdown for mutually exclusive list filters. Same trigger chip as
+ * `FilterMultiSelect` so a filter row reads as one control family, but one
+ * choice at a time; the trigger names the current choice, or the dimension
+ * ("Status") while everything is shown. URL owned by caller.
+ */
+export function FilterSelect({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: ReadonlyArray<{ value: string | null; label: string }>;
+  value: string | null;
+  onChange: (next: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  /** Anchor right when a left-anchored panel would hang off the viewport. */
+  const [alignRight, setAlignRight] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const current = options.find((option) => option.value === value);
+  const summary = current && current.value ? current.label : label;
+
+  const toggleOpen = () => {
+    if (!open) {
+      const box = triggerRef.current?.getBoundingClientRect();
+      setAlignRight(Boolean(box && box.left + PANEL_WIDTH > window.innerWidth - 8));
+    }
+    setOpen((prev) => !prev);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative min-w-0 shrink">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={toggleOpen}
+        className={cn(
+          filterChipClass(Boolean(value)),
+          // Three dropdowns hold one row from 361px up; below that a long
+          // choice ellipsizes rather than dropping the row to two lines, and
+          // the panel still spells every option out.
+          "max-w-full max-[420px]:gap-1 max-[420px]:px-2 max-[420px]:text-[13px] min-[421px]:min-w-0",
+        )}
+      >
+        <span className="truncate">{summary}</span>
+        <ChevronDown size={12} className="ml-1 shrink-0" aria-hidden />
+      </button>
+      {open && (
+        <div
+          id={listId}
+          role="listbox"
+          aria-label={label}
+          className={cn(
+            "absolute z-buzzDrawer mt-2 flex max-w-[calc(100vw-2rem)] flex-col gap-0.5 rounded-buzzField border border-line bg-surface-pop p-2 shadow-buzz",
+            alignRight ? "right-0" : "left-0",
+          )}
+          style={{ width: PANEL_WIDTH }}
+        >
+          {options.map((option) => {
+            const selected = option.value === value;
+            return (
+              <button
+                key={option.label}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                  triggerRef.current?.focus();
+                }}
+                className={cn(
+                  "rounded-buzzControl px-3 py-2 text-left text-sm text-primary",
+                  focusRingClass,
+                  selected ? "bg-accent-wash" : "hover:bg-buzz-paper08",
+                )}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Dropdown multiselect for combinable admin list filters (URL owned by caller). */
 export function FilterMultiSelect({
   label,

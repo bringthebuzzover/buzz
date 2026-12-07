@@ -157,10 +157,13 @@ test("brand settings shows name, locked email, and the handle request", async ({
       expect(saveBox).not.toBeNull();
       if (width >= 640) {
         expect(saveBox!.x).toBeGreaterThanOrEqual(nameBox!.x + nameBox!.width);
-        expect(Math.abs(nameBox!.y - saveBox!.y)).toBeLessThanOrEqual(2);
-        expect(
-          Math.abs(nameBox!.y + nameBox!.height - saveBox!.y - saveBox!.height),
-        ).toBeLessThanOrEqual(2);
+        // The save pill is the 40px primary beside a 48px field; `mt-1` centres
+        // it on the field instead of stretching it to 48px, which read as
+        // oversized. Subpixel layout makes the ideal 0 come out a couple of px.
+        const nameCenter = nameBox!.y + nameBox!.height / 2;
+        const saveCenter = saveBox!.y + saveBox!.height / 2;
+        expect(Math.abs(nameCenter - saveCenter)).toBeLessThanOrEqual(4);
+        expect(saveBox!.height).toBeLessThan(nameBox!.height);
       } else {
         expect(saveBox!.y).toBeGreaterThanOrEqual(nameBox!.y + nameBox!.height);
         expect(Math.abs(saveBox!.x - nameBox!.x)).toBeLessThanOrEqual(1);
