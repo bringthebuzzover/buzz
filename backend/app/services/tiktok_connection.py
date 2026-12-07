@@ -237,17 +237,19 @@ async def _obtain_access_token(
     return bundle.access_token, bundle
 
 
-async def _revoke_quiet(tt: TikTokClient, access_token: str) -> None:
+async def _revoke_quiet(tt: TikTokClient, access_token: str) -> bool:
     """Best-effort revoke for a grant BUZZ is about to discard.
 
     TikTok already issued tokens for this code, so failing the bind without
-    revoking would leave a live grant the user cannot see in BUZZ.
+    revoking would leave a live grant the user cannot see in BUZZ. Returns
+    whether the revoke actually landed so the caller can tell the org to remove
+    the app themselves when it did not.
     """
 
     try:
-        await tt.revoke(access_token)
+        return bool(await tt.revoke(access_token))
     except Exception:  # noqa: BLE001 — provider best-effort; the bind still fails
-        pass
+        return False
 
 
 async def tiktok_bind_start(db: AsyncSession, user: User) -> str:
@@ -354,8 +356,21 @@ async def tiktok_callback(
             )
         )
         if taken is None:
-            await _revoke_quiet(tt, exc.bundle.access_token)
-            raise
+            revoked = await _revoke_quiet(tt, exc.bundle.access_token)
+            if revoked:
+                raise
+            # The grant is still live at TikTok and BUZZ stores nothing, so the
+            # org has to remove it themselves. Say so instead of only reporting
+            # the missing permission.
+            raise BuzzAPIException(
+                exc.code,
+                "TikTok approved without all the required permissions, so BUZZ "
+                "did not link this account. Open TikTok, go to Settings and "
+                "privacy → Security and permissions → Apps and services "
+                "permissions, find BUZZ, and remove access. Then try again and "
+                "approve every permission.",
+                status_code=exc.status_code,
+            ) from exc
         raise BuzzAPIException(
             errors.VALIDATION_ERROR,
             "That TikTok account is already linked to another organization.",

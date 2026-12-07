@@ -1433,6 +1433,88 @@ async def test_bind_start_allowed_for_a_three_scope_row(
 
 
 @pytest.mark.asyncio
+async def test_partial_grant_with_failed_revoke_tells_the_org_to_remove_it(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """A zombie grant must not be silent.
+
+    TikTok issues tokens, the partial scope set fails the connect, and the
+    revoke fails too. BUZZ stores nothing, so the only way the org can clear the
+    live grant is in TikTok settings — the error has to say that.
+    """
+
+    from app.services.tiktok import EXPECTED_TIKTOK_SCOPES, TiktokScopeError
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    full = sorted(EXPECTED_TIKTOK_SCOPES)
+    fake_tiktok.revoke_ok = False
+    fake_tiktok.exchange_error = TiktokScopeError(
+        TiktokTokenBundle(
+            access_token="zombie-access",
+            refresh_token=None,
+            open_id=fake_tiktok.open_id,
+            scope=tuple(full[:-1]),
+            expires_in=3600,
+            refresh_expires_in=None,
+        ),
+        "OAUTH_STATE_INVALID",
+        "TikTok did not return the required permissions.",
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 400
+    assert fake_tiktok.revoke_calls == ["zombie-access"]
+    message = resp.json()["error"]["message"]
+    assert "remove access" in message
+    assert "did not link this account" in message
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
+async def test_partial_grant_with_successful_revoke_keeps_the_plain_message(
+    app_client: AsyncClient,
+    db_session,
+    fake_tiktok: FakeTikTokClient,
+) -> None:
+    """When the cleanup worked, do not send the org on a manual TikTok errand."""
+
+    from app.services.tiktok import EXPECTED_TIKTOK_SCOPES, TiktokScopeError
+
+    headers, org, user = await _active_org(db_session)
+    state = await _bind_state(app_client, headers, org, user)
+    full = sorted(EXPECTED_TIKTOK_SCOPES)
+    fake_tiktok.revoke_ok = True
+    fake_tiktok.exchange_error = TiktokScopeError(
+        TiktokTokenBundle(
+            access_token="partial-access",
+            refresh_token=None,
+            open_id=fake_tiktok.open_id,
+            scope=tuple(full[:-1]),
+            expires_in=3600,
+            refresh_expires_in=None,
+        ),
+        "OAUTH_STATE_INVALID",
+        "TikTok did not return the required permissions.",
+    )
+
+    resp = await app_client.post(
+        "/api/auth/tiktok/callback",
+        headers=headers,
+        json={"code": "auth-code", "state": state},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["message"] == "TikTok did not return the required permissions."
+    assert await db_session.get(OrgTiktokConnection, org.id) is None
+
+
+@pytest.mark.asyncio
 async def test_discard_unconfirmed_rejects_view_as(
     app_client: AsyncClient,
     db_session,
