@@ -73,7 +73,9 @@ export default function PostCard({
           <PostInsights post={post} />
         </div>
       </div>
-      {aside}
+      {aside != null ? (
+        <div className="flex shrink-0 justify-end">{aside}</div>
+      ) : null}
     </li>
   );
 }

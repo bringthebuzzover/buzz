@@ -75,4 +75,21 @@ describe("PostCard mobile insights placement", () => {
     // No thumbnail wrapper, so the tiles stay in the text column at every width.
     expect(view).not.toContain("items-start gap-3");
   });
+
+  it("keeps the row action hard right on phones and in the row on desktop", () => {
+    const view = renderToStaticMarkup(
+      <ul>
+        <PostCard
+          post={post}
+          thumb="/media/post.jpg"
+          caption="Game day essentials unlocked"
+          aside={<button type="button">Unlink</button>}
+        />
+      </ul>,
+    );
+    // The action is wrapped in a right-justified box: on phones the card is a
+    // column, so without this the button would sit left under the caption.
+    expect(view).toContain("flex shrink-0 justify-end");
+    expect(view.indexOf("justify-end")).toBeLessThan(view.indexOf(">Unlink<"));
+  });
 });
