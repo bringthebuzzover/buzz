@@ -3955,7 +3955,13 @@ export interface components {
             /** Stage */
             stage: string;
         };
-        /** AdminUpsertActivationKitRequest */
+        /**
+         * AdminUpsertActivationKitRequest
+         * @description Bounds match the columns so an oversized value is a 422, not a DB error.
+         *
+         *     Blank/whitespace-only values normalize to ``None`` — a kit row holding only
+         *     blanks would mark a seat Ready with nothing to show the org.
+         */
         AdminUpsertActivationKitRequest: {
             /** Code */
             code?: string | null;

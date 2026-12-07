@@ -30,6 +30,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { pathForUser } from "../../utils/landing";
 import { mergeShipment, omitShipment, type Shipment } from "../../utils/shipments";
 import type { components } from "../generated/schema";
+import type { FulfillmentMode } from "../../utils/dropStage";
 
 export type TokenResponse = components["schemas"]["TokenResponse"];
 export type UserResponse = components["schemas"]["UserResponse"];
@@ -919,7 +920,7 @@ export type AdminDropConfigPatch = {
   image?: string;
   location?: string;
   brandCanEditCreative?: boolean;
-  fulfillmentMode?: string;
+  fulfillmentMode?: FulfillmentMode;
 };
 
 export type AdminDropCreateInput = {

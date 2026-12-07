@@ -63,7 +63,9 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.ForeignKeyConstraint(["application_id"], ["drop_applications.id"]),
+        sa.ForeignKeyConstraint(
+            ["application_id"], ["drop_applications.id"], ondelete="CASCADE"
+        ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(
             "application_id", name="uq_drop_application_activation_kits_application_id"

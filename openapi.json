@@ -3710,10 +3710,12 @@
         "type": "object"
       },
       "AdminUpsertActivationKitRequest": {
+        "description": "Bounds match the columns so an oversized value is a 422, not a DB error.\n\nBlank/whitespace-only values normalize to ``None`` \u2014 a kit row holding only\nblanks would mark a seat Ready with nothing to show the org.",
         "properties": {
           "code": {
             "anyOf": [
               {
+                "maxLength": 120,
                 "type": "string"
               },
               {
@@ -3725,6 +3727,7 @@
           "instructions": {
             "anyOf": [
               {
+                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -3736,6 +3739,7 @@
           "url": {
             "anyOf": [
               {
+                "maxLength": 1024,
                 "type": "string"
               },
               {

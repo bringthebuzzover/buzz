@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
 from app.exceptions import BuzzAPIException
+from app.models.activation_kit import DropApplicationActivationKit
 from app.models.admin_audit_event import AdminAuditEvent
 from app.models.application import DropApplication
 from app.models.enums import OrgUserStatus
@@ -94,6 +95,11 @@ async def delete_seat(
     await db.execute(
         delete(DropApplicationShipment).where(
             DropApplicationShipment.application_id == saved_application_id
+        )
+    )
+    await db.execute(
+        delete(DropApplicationActivationKit).where(
+            DropApplicationActivationKit.application_id == saved_application_id
         )
     )
     await db.execute(delete(DropApplication).where(DropApplication.id == saved_application_id))

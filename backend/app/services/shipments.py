@@ -15,7 +15,7 @@ from app import errors
 from app.exceptions import BuzzAPIException
 from app.models.application import DropApplication
 from app.models.drop import Drop
-from app.models.enums import ApplicationDecision, OrgUserStatus
+from app.models.enums import ApplicationDecision, FulfillmentMode, OrgUserStatus
 from app.models.organization import Organization
 from app.models.shipment import CARRIERS, DropApplicationShipment
 from app.models.user import User
@@ -109,7 +109,12 @@ async def shipments_by_application_ids(
 
 
 def unshipped_live_seat_clause() -> tuple[ColumnElement[bool], ...]:
-    """Attention / KPI: an unwrapped drop with a live seat that has no shipment yet."""
+    """Attention / KPI: an unwrapped *physical* drop with a live seat and no shipment yet.
+
+    ``link`` / ``instructions`` drops never ship, so they must not sit in the
+    "no tracking" attention queue or inflate ``live_seats_no_tracking``.
+    """
+
     has_unshipped = exists(
         select(1)
         .select_from(DropApplication)
@@ -123,7 +128,7 @@ def unshipped_live_seat_clause() -> tuple[ColumnElement[bool], ...]:
             ),
         )
     )
-    return (drop_running(), has_unshipped)
+    return (drop_running(), Drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value, has_unshipped)
 
 
 async def _live_seat(db: AsyncSession, application_id: UUID, action: str) -> DropApplication:
@@ -151,6 +156,12 @@ async def _live_seat(db: AsyncSession, application_id: UUID, action: str) -> Dro
             status_code=400,
         )
     require_drop(drop)
+    if drop.fulfillment_mode != FulfillmentMode.PHYSICAL.value:
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "This campaign has no shipment; it activates with an activation kit.",
+            status_code=409,
+        )
     return cast(DropApplication, application)
 
 

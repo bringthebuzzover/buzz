@@ -11,7 +11,7 @@ from app import errors
 from app.exceptions import BuzzAPIException
 from app.models.activation_kit import DropApplicationActivationKit
 from app.models.application import DropApplication
-from app.models.enums import ApplicationDecision
+from app.models.enums import ApplicationDecision, FulfillmentMode
 from app.schemas.activation_kits import ActivationKitItem, AdminUpsertActivationKitRequest
 from app.services.lifecycle import require_drop
 from app.services.seats import lock_drop
@@ -61,10 +61,29 @@ async def upsert_activation_kit(
         raise BuzzAPIException(errors.NOT_FOUND, "Application not found.", status_code=404)
     drop = await lock_drop(db, application.drop_id)
     require_drop(drop)
-    if application.decision != ApplicationDecision.ACCEPTED.value:
+    # Reload the seat under the drop lock so a concurrent end_seat can't slip in.
+    application = await db.scalar(
+        select(DropApplication)
+        .where(DropApplication.id == application_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if application is None:
+        raise BuzzAPIException(errors.NOT_FOUND, "Application not found.", status_code=404)
+    if drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value:
         raise BuzzAPIException(
             errors.VALIDATION_ERROR,
-            "An activation kit can only be set on an accepted seat.",
+            "A physical drop ships product; set the fulfillment mode to link or "
+            "instructions to use an activation kit.",
+            status_code=409,
+        )
+    if (
+        application.decision != ApplicationDecision.ACCEPTED.value
+        or application.decision_sent_at is None
+    ):
+        raise BuzzAPIException(
+            errors.VALIDATION_ERROR,
+            "An activation kit can only be set once the acceptance is sent.",
             status_code=409,
         )
 

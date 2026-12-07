@@ -610,6 +610,7 @@ async def make_drop(
     apply_open_at: datetime | None = None,
     apply_close_at: datetime | None = None,
     total_product_units: int | None = None,
+    fulfillment_mode: str = "physical",
     published_at: datetime | None | object = ...,
     wrapped_at: datetime | None = None,
 ) -> Drop:
@@ -637,6 +638,7 @@ async def make_drop(
         apply_open_at=open_at,
         apply_close_at=close_at,
         total_product_units=total_product_units,
+        fulfillment_mode=fulfillment_mode,
         published_at=pub,  # type: ignore[arg-type]
         wrapped_at=wrapped_at,
     )

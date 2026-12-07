@@ -27,7 +27,10 @@ class DropApplicationActivationKit(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
     application_id: Mapped[uuid.UUID] = mapped_column(
-        sa.Uuid, sa.ForeignKey("drop_applications.id"), unique=True, nullable=False
+        sa.Uuid,
+        sa.ForeignKey("drop_applications.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
     )
 
     code: Mapped[str | None] = mapped_column(sa.String(120), nullable=True)

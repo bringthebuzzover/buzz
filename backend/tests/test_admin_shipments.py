@@ -29,9 +29,9 @@ from tests.conftest import (
 )
 
 
-async def _accepted_seat(db_session):
+async def _accepted_seat(db_session, *, fulfillment_mode: str = "physical"):
     brand = await make_brand(db_session)
-    drop = await make_drop(db_session, brand)
+    drop = await make_drop(db_session, brand, fulfillment_mode=fulfillment_mode)
     org_user = await persist(db_session, make_user(role=PortalRole.ORG))
     org = await make_org(db_session, org_user)
     app = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
@@ -407,7 +407,7 @@ class TestAdminActivationKit:
     """Non-physical per-seat kits (PRODUCT activation-kit MVP)."""
 
     async def test_accepted_seat_upsert_and_fetch(self, app_client: AsyncClient, db_session):
-        drop, _, app = await _accepted_seat(db_session)
+        drop, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
         headers = await admin_headers(db_session)
 
         created = await app_client.put(
@@ -454,7 +454,7 @@ class TestAdminActivationKit:
         assert res.status_code == 409, res.text
 
     async def test_canceled_drop_rejected(self, app_client: AsyncClient, db_session):
-        drop, _, app = await _accepted_seat(db_session)
+        drop, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
         drop.canceled_at = utcnow()
         await db_session.flush()
 
@@ -467,7 +467,7 @@ class TestAdminActivationKit:
         assert res.json()["error"]["code"] == "DROP_CANCELED"
 
     async def test_all_fields_null_rejected(self, app_client: AsyncClient, db_session):
-        _, _, app = await _accepted_seat(db_session)
+        _, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
 
         res = await app_client.put(
             f"/api/admin/applications/{app.id}/activation-kit",
@@ -475,6 +475,69 @@ class TestAdminActivationKit:
             headers=await admin_headers(db_session),
         )
         assert res.status_code == 422, res.text
+
+    async def test_physical_drop_rejected(self, app_client: AsyncClient, db_session):
+        """A physical drop ships product; a kit would strand the shipment flow."""
+
+        _, _, app = await _accepted_seat(db_session)
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "TESTCODE"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 409, res.text
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"code": "   "},
+            {"url": "not-a-url"},
+            {"instructions": "x" * 2001},
+            {"code": "x" * 121},
+        ],
+    )
+    async def test_invalid_payload_rejected(self, app_client: AsyncClient, db_session, payload):
+        _, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json=payload,
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 422, res.text
+
+    async def test_blank_values_normalize_to_null(self, app_client: AsyncClient, db_session):
+        """Blank code is dropped, so a real link still makes a usable kit."""
+
+        _, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "  ", "url": "https://example.com/x"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["data"]["code"] is None
+
+    async def test_delete_seat_with_kit_cascades(self, app_client: AsyncClient, db_session):
+        """Hard-deleting a seat must remove its kit, not 500 on the FK."""
+
+        drop, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
+        headers = await admin_headers(db_session)
+        put = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "TESTCODE"},
+            headers=headers,
+        )
+        assert put.status_code == 200, put.text
+
+        deleted = await app_client.post(
+            f"/api/admin/drops/{drop.id}/applications/{app.id}/delete",
+            json={"confirm": "delete"},
+            headers=headers,
+        )
+        assert deleted.status_code == 200, deleted.text
 
 
 async def _brand_user(db_session, drop):

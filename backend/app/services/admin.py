@@ -1309,6 +1309,20 @@ async def unhide_drop(db: AsyncSession, drop_id: UUID) -> Drop:
     return drop
 
 
+async def _drop_has_accepted_seat(db: AsyncSession, drop_id: UUID) -> bool:
+    """Any accepted seat (sent or draft) — the point fulfillment becomes structural."""
+
+    found = await db.scalar(
+        select(DropApplication.id)
+        .where(
+            DropApplication.drop_id == drop_id,
+            DropApplication.decision == ApplicationDecision.ACCEPTED.value,
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
 async def update_drop_config(
     db: AsyncSession,
     drop_id: UUID,
@@ -1342,6 +1356,16 @@ async def update_drop_config(
     for key in ("title", "description", "location"):
         if key in updates and isinstance(updates[key], str):
             updates[key] = updates[key].strip()
+
+    # Fulfillment is structural: flipping it after seats exist would hide real
+    # shipments/kits and regress seat progress, so only allow it before that.
+    if "fulfillment_mode" in updates and updates["fulfillment_mode"] != drop.fulfillment_mode:
+        if await _drop_has_accepted_seat(db, drop.id):
+            raise BuzzAPIException(
+                errors.VALIDATION_ERROR,
+                "Cannot change fulfillment once orgs are accepted on this drop.",
+                status_code=409,
+            )
 
     if "total_product_units" in updates and (drop.total_product_units is None) != (
         updates["total_product_units"] is None

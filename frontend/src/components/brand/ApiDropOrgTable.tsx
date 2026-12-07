@@ -66,6 +66,8 @@ type Props = {
   /** Replaces the organization count. Used for spot and unit capacity. */
   description?: string;
   canEditShipments?: boolean;
+  /** False on link/instructions drops: no shipment line to render. */
+  shipsProduct?: boolean;
 };
 
 export default function ApiDropOrgTable({
@@ -73,6 +75,7 @@ export default function ApiDropOrgTable({
   title = "Posts by organization",
   description,
   canEditShipments = true,
+  shipsProduct = true,
 }: Props) {
   const accepted = useMemo(() => applicants.filter(participated), [applicants]);
   const [category, setCategory] = useState<string>("all");
@@ -158,7 +161,9 @@ export default function ApiDropOrgTable({
             ) : null}
           </div>
 
-          <OrgShipmentLine applicant={a} canEdit={canEditShipments} />
+          {shipsProduct ? (
+            <OrgShipmentLine applicant={a} canEdit={canEditShipments} />
+          ) : null}
 
           {a.posts.length > 0 ? (
             <ul className="flex flex-col gap-3">

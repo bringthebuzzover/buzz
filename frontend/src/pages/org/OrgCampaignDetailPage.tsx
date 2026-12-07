@@ -6,6 +6,7 @@
 import { useState, type ReactNode } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import ApiPostSelector from "../../components/org/ApiPostSelector";
+import CopyField from "../../components/drop/CopyField";
 import { CampaignStatusBadge } from "../../components/org/CampaignRow";
 import {
   useCampaignAggregate,
@@ -128,45 +129,17 @@ function DeliveredControl({ detail }: { detail: CampaignDetail }) {
 
 const backLink = <BackLink to="/org/campaigns">Back to My campaigns</BackLink>;
 
-/** One copyable field in the kit panel (code or link). Mirrors `CopyPublicDropUrl`. */
-function CopyField({ label, value, testId }: { label: string; value: string; testId: string }) {
-  const [copied, setCopied] = useState(false);
-  const onCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  };
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <code
-        className={cn(
-          SURFACE.inset,
-          TEXT.body,
-          "flex h-11 min-w-0 flex-1 basis-64 items-center truncate px-4 font-sans text-muted",
-        )}
-      >
-        {value}
-      </code>
-      <Button type="button" variant="ghost" size="compact" data-testid={testId} onClick={() => void onCopy()}>
-        {copied ? "Copied" : `Copy ${label.toLowerCase()}`}
-      </Button>
-    </div>
-  );
-}
-
 /** What the org sees instead of shipping on a link/instructions drop. */
-function ActivationKitPanel({ kit }: { kit: CampaignDetail["activationKit"] }) {
+function ActivationKitPanel({ kit, posted }: { kit: CampaignDetail["activationKit"]; posted: boolean }) {
   if (!kit || (kit.code == null && kit.url == null && kit.instructions == null)) {
+    // A seat can post before BUZZ fills the kit in; don't claim it's pending then.
+    if (posted) return null;
     return <StatePanel>BUZZ is still preparing your activation kit. Check back soon.</StatePanel>;
   }
   return (
     <div className="flex flex-col gap-3">
-      {kit.code ? <CopyField label="Code" value={kit.code} testId="activation-kit-code" /> : null}
-      {kit.url ? <CopyField label="Link" value={kit.url} testId="activation-kit-url" /> : null}
+      {kit.code ? <CopyField label="code" value={kit.code} testId="activation-kit-code" size="compact" /> : null}
+      {kit.url ? <CopyField label="link" value={kit.url} testId="activation-kit-url" size="compact" /> : null}
       {kit.instructions ? (
         <p className={cn(TEXT.body, "text-muted")}>{kit.instructions}</p>
       ) : null}
@@ -332,7 +305,7 @@ function ApiCampaignDetail() {
                 description={seatCopy?.description}
               />
               {!physical && seated ? (
-                <ActivationKitPanel kit={detail.activationKit} />
+                <ActivationKitPanel kit={detail.activationKit} posted={status === "posted"} />
               ) : onTheWay ? (
                 <>
                   <OrgTracking shipments={shipments} />
