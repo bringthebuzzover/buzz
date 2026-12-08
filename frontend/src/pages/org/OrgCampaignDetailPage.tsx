@@ -288,6 +288,12 @@ function ApiCampaignDetail() {
   // code/link during the post-wrap grace window, and skip an empty card when posted without a kit.
   const showKitCard = !physical && (hasKitContent || (seated && status !== "posted"));
   const seatCopy = seated ? seatHeading(status as SeatProgress, detail.fulfillmentMode) : null;
+  // Physical drops can carry drop-wide notes too; an accepted seat keeps seeing
+  // them after wrap, when the status leaves the seated set.
+  const physicalInstructions =
+    physical && detail.decision === "accepted" && detail.fulfillmentInstructions
+      ? detail.fulfillmentInstructions
+      : null;
 
   return (
     <PageShell width="wide" className="flex flex-col gap-10">
@@ -336,16 +342,23 @@ function ApiCampaignDetail() {
 
       {seatCopy || status === "wrapped" ? (
         <>
-          {seatCopy || onTheWay || showKitCard ? (
+          {seatCopy || onTheWay || showKitCard || physicalInstructions ? (
             <Card kind="panel" pad="card">
               <CardHeader
                 className={onTheWay || showKitCard ? "mb-5" : "mb-0"}
-                title={seatCopy?.title ?? (showKitCard ? acceptedCopy(detail.fulfillmentMode).title : "Shipments")}
+                title={
+                  seatCopy?.title ??
+                  (showKitCard
+                    ? acceptedCopy(detail.fulfillmentMode).title
+                    : physicalInstructions
+                      ? "Campaign instructions"
+                      : "Shipments")
+                }
                 description={seatCopy?.description}
               />
-              {seated && physical && detail.fulfillmentInstructions ? (
+              {physicalInstructions ? (
                 <p className={cn(TEXT.body, "mb-5 whitespace-pre-wrap text-muted")}>
-                  {detail.fulfillmentInstructions}
+                  {physicalInstructions}
                 </p>
               ) : null}
               {showKitCard ? (

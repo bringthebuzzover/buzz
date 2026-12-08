@@ -163,6 +163,16 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
     expect(view.textContent).toContain("Open the package on camera and tag the brand.");
   });
 
+  it("keeps a physical drop's wide instructions after wrap", () => {
+    const view = renderLinkDrop({
+      fulfillmentMode: "physical",
+      stage: "wrapped",
+      progress: "delivered",
+      fulfillmentInstructions: "Open the package on camera and tag the brand.",
+    });
+    expect(view.textContent).toContain("Open the package on camera and tag the brand.");
+  });
+
   it("keeps the physical awaiting-shipping copy unchanged", () => {
     mockCampaign.mockReturnValue({
       data: {
