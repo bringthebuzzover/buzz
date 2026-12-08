@@ -116,4 +116,48 @@ describe("PostCard mobile insights placement", () => {
     expect(view).toMatch(/<div class="[^"]*\bjustify-end\b[^"]*">/);
     expect(view.indexOf("justify-end")).toBeLessThan(view.indexOf(">Unlink<"));
   });
+
+  it("sizes the phone thumbnail to the tile count it has to sit level with", () => {
+    const two = renderToStaticMarkup(
+      <ul>
+        <PostCard
+          post={{ platform: "tiktok", views: 210_000, shares: 890 }}
+          thumb="/media/post.jpg"
+          caption="TikTok post"
+        />
+      </ul>,
+    );
+    const three = renderToStaticMarkup(
+      <ul>
+        <PostCard
+          post={{ platform: "instagram", views: 12_400, shares: 12, reach: 4100 }}
+          thumb="/media/post.jpg"
+          caption="Instagram post"
+        />
+      </ul>,
+    );
+    const one = renderToStaticMarkup(
+      <ul>
+        <PostCard
+          post={{ platform: "instagram", views: 7200 }}
+          thumb="/media/post.jpg"
+          caption="Views only"
+        />
+      </ul>,
+    );
+
+    // Three tiles stack to ~145px, which at 4:5 needs 116px; two tiles to ~93px,
+    // needing 74px. Getting these wrong leaves the picture taller or shorter than
+    // the numbers beside it, which is the whole point of the sizing.
+    expect(three).toContain("max-sm:w-[7.25rem]");
+    expect(two).toContain("max-sm:w-[4.625rem]");
+    // A single tile is shorter than any sensible picture, so it keeps the default.
+    expect(one).not.toContain("max-sm:w-[");
+    // All of them keep 4:5 and the desktop box.
+    for (const view of [one, two, three]) {
+      expect(view).toContain("aspect-[4/5]");
+      expect(view).toContain("sm:h-[120px]");
+      expect(view).toContain("sm:w-24");
+    }
+  });
 });

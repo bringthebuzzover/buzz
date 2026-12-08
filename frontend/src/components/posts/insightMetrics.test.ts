@@ -14,9 +14,9 @@ describe("formatInsightCount", () => {
   });
 
   it("compacts thousands and millions so a tile can never overflow", () => {
-    // Five characters at most, whatever the figure: the tiles sit two-up beside
-    // a thumbnail on a phone and an unbreakable nine-character number overlapped
-    // its neighbour.
+    // Five characters at most, whatever the figure: a nine-character full number
+    // could not fit the narrow tile column beside a phone thumbnail and drew
+    // over its neighbour.
     expect(formatInsightCount(640)).toBe("640");
     expect(formatInsightCount(3300)).toBe("3.3k");
     expect(formatInsightCount(12400)).toBe("12.4k");
@@ -115,5 +115,26 @@ describe("formatCompactCount", () => {
     for (const value of values) {
       expect(formatCompactCount(value).length).toBeLessThanOrEqual(5);
     }
+  });
+
+  it("handles the boundaries where a figure changes unit", () => {
+    expect(formatCompactCount(999)).toBe("999");
+    expect(formatCompactCount(1000)).toBe("1.0k");
+    expect(formatCompactCount(9949)).toBe("9.9k");
+    expect(formatCompactCount(9950)).toBe("10.0k");
+    expect(formatCompactCount(99_949)).toBe("99.9k");
+    expect(formatCompactCount(99_950)).toBe("100k");
+    expect(formatCompactCount(999_499)).toBe("999k");
+    expect(formatCompactCount(999_500)).toBe("1.0M");
+    expect(formatCompactCount(999_999)).toBe("1.0M");
+    expect(formatCompactCount(99_949_999)).toBe("99.9M");
+    expect(formatCompactCount(999_500_000)).toBe("1.0B");
+  });
+
+  it("treats a negative count as zero rather than printing a longer string", () => {
+    // Counts cannot be negative in the data, but "-12.4k" would be six
+    // characters and break the layout promise if one ever arrived.
+    expect(formatCompactCount(-12_400)).toBe("0");
+    expect(formatCompactCount(-1)).toBe("0");
   });
 });

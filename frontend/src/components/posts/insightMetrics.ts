@@ -47,11 +47,14 @@ const COMPACT_UNITS = ["k", "M", "B", "T"] as const;
  * reads the order of magnitude here and opens the post for the exact figure.
  */
 export function formatCompactCount(value: number): string {
-  const rounded = Math.round(value);
+  // Counts are non-negative everywhere they come from (integer columns defaulted
+  // to 0, importers filter negatives). Clamping keeps the five-character promise
+  // for bad data too: "-12.4k" would be six.
+  const rounded = Math.max(0, Math.round(value));
   if (!Number.isFinite(rounded)) return INSIGHT_MISSING;
-  if (Math.abs(rounded) < 1000) return String(rounded);
+  if (rounded < 1000) return String(rounded);
 
-  let scaled = Math.abs(rounded) / 1000;
+  let scaled = rounded / 1000;
   let unit = 0;
   // Step up a unit while the number would not fit three digits. The threshold is
   // 999.5, not 1000, because figures from 99.95 up are rounded to a whole
@@ -62,7 +65,7 @@ export function formatCompactCount(value: number): string {
   }
 
   const shown = scaled < 99.95 ? (Math.round(scaled * 10) / 10).toFixed(1) : String(Math.round(scaled));
-  return `${rounded < 0 ? "-" : ""}${shown}${COMPACT_UNITS[unit]}`;
+  return `${shown}${COMPACT_UNITS[unit]}`;
 }
 
 export function insightMetricsFor(post: InsightSource): InsightMetric[] | null {
