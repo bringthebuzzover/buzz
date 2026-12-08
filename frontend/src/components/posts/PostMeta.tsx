@@ -46,31 +46,45 @@ export function PostMeta({
 
   return (
     <>
-      <PlatformIcon platform={platform} />
-      {label ? (
-        <>
-          <span className="font-medium text-muted">{label}</span>
-          <span aria-hidden>·</span>
-        </>
-      ) : null}
-      <span>
-        {`${formatInsightCount(likes)} likes · ${formatInsightCount(
-          comments,
-        )} comments`}
+      {/*
+       * Two units, not five fragments: the row may wrap between "[icon] 0 likes ·
+       * 0 comments" and "24h ago" but never inside the counts, and never
+       * leaving the platform icon orphaned on its own line.
+       */}
+      <span className="inline-flex items-center gap-x-1 sm:gap-x-1.5 max-sm:basis-full">
+        <PlatformIcon platform={platform} />
+        {label ? (
+          <>
+            <span className="font-medium text-muted">{label}</span>
+            <span aria-hidden>·</span>
+          </>
+        ) : null}
+        <span data-post-meta-figures>
+          {`${formatInsightCount(likes)} likes · ${formatInsightCount(
+            comments,
+          )} comments`}
+        </span>
       </span>
       {postedTime ? (
-        <>
-          <span aria-hidden>·</span>
+        <span
+          className="inline-flex items-center gap-x-1.5 max-sm:basis-full"
+          data-post-meta-time
+        >
+          <span aria-hidden className="max-sm:hidden">
+            {"·"}
+          </span>
           <span>{postedTime}</span>
-        </>
+        </span>
       ) : null}
       {metricsStale ? (
-        <>
-          <span aria-hidden>·</span>
+        <span className="inline-flex items-center gap-x-1.5 max-sm:basis-full">
+          <span aria-hidden className="max-sm:hidden">
+            {"·"}
+          </span>
           <span data-testid={staleTestId}>
             Final figures (account no longer connected)
           </span>
-        </>
+        </span>
       ) : null}
     </>
   );

@@ -84,7 +84,10 @@ export default function SiteFooter({
             target="_blank"
             rel="noopener noreferrer"
             className={cn(
-              "mt-8 break-all text-[20px] font-medium leading-tight md:text-buzzStatement hover:text-accent inline-block",
+              // The mobile dock already owns the bottom of the screen, and the
+              // Social column keeps a labelled Email link, so the bare address
+              // is desktop-only.
+              "mt-8 max-md:hidden break-all text-[20px] font-medium leading-tight md:text-buzzStatement hover:text-accent inline-block",
               MOTION.press,
               focusRingClass,
             )}

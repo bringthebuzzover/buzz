@@ -112,10 +112,10 @@ describe("ApiPostSelector insights", () => {
     expect(view).toContain("820 likes");
     expect(view).toContain("53 comments");
     expect(view).toContain("Views");
-    expect(view).toContain("12,400");
+    expect(view).toContain("12.4k");
     expect(view).toContain("Shares");
     expect(view).toContain("Reach");
-    expect(view).toContain("4,100");
+    expect(view).toContain("4.1k");
     // Insights we no longer render, even when the post has them stored.
     expect(view).not.toContain("Saves");
     expect(view).not.toContain("Avg watch time");
