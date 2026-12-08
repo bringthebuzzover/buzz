@@ -735,7 +735,10 @@ async def test_seat_progress_posted_wins_over_ready(db_session) -> None:
     drop.fulfillment_mode = "link"
     _, org = await _org(db_session, "Posted link")
     seat = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
-    db_session.add(DropApplicationActivationKit(application_id=seat.id, code="TESTCODE"))
+    # A real artifact first, so the seat is Ready before the post wins.
+    db_session.add(
+        DropApplicationActivationKit(application_id=seat.id, url="https://example.test/posted")
+    )
     await make_post_link(db_session, await make_social_post(db_session, org), seat)
     await db_session.flush()
     progress = await seat_progress(db_session, [seat])

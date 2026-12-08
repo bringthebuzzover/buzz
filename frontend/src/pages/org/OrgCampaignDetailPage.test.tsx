@@ -154,6 +154,15 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
     expect(view.textContent).toContain("Mention the welcome fair.");
   });
 
+  it("shows a physical drop's wide instructions alongside shipping", () => {
+    const view = renderLinkDrop({
+      fulfillmentMode: "physical",
+      fulfillmentInstructions: "Open the package on camera and tag the brand.",
+    });
+    expect(view.textContent).toContain("Accepted — awaiting shipping.");
+    expect(view.textContent).toContain("Open the package on camera and tag the brand.");
+  });
+
   it("keeps the physical awaiting-shipping copy unchanged", () => {
     mockCampaign.mockReturnValue({
       data: {

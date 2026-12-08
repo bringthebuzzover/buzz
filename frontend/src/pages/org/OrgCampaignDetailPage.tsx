@@ -343,6 +343,11 @@ function ApiCampaignDetail() {
                 title={seatCopy?.title ?? (showKitCard ? acceptedCopy(detail.fulfillmentMode).title : "Shipments")}
                 description={seatCopy?.description}
               />
+              {seated && physical && detail.fulfillmentInstructions ? (
+                <p className={cn(TEXT.body, "mb-5 whitespace-pre-wrap text-muted")}>
+                  {detail.fulfillmentInstructions}
+                </p>
+              ) : null}
               {showKitCard ? (
                 <ActivationKitPanel
                   kit={detail.activationKit}

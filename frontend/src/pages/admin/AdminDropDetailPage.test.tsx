@@ -712,7 +712,7 @@ describe("AdminDropDetailPage", () => {
       isError: false,
     });
     renderAt("/admin/drops/drop-1?tab=config");
-    expect(container.textContent).toContain("only the copy and location can change");
+    expect(container.textContent).toContain("only the copy, location and fulfillment instructions can change");
     const disabled = (id: string) =>
       (container.querySelector(`#${id}`) as HTMLInputElement | null)?.disabled;
     expect(disabled("drop-config-title")).toBe(false);

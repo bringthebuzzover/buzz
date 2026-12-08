@@ -260,7 +260,7 @@ export function DropFormFields({
       </DropFormSection>
       <DropFormSection config={config} className="relative z-20" title="Logistics" description={config
         ? copyOnly
-          ? "Wrapped up: only the copy and location can change. Unwrap the drop to change seats, units, dates or the hashtag."
+          ? "Wrapped up: only the copy, location and fulfillment instructions can change. Unwrap the drop to change seats, units, dates or the hashtag."
           : "Where it runs, how many seats, and the apply window. To reopen applications, move the close date later."
         : "Where it runs, how many seats, and the apply window."}>
         <div className={config ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-6" : "grid gap-3 sm:grid-cols-2"}>
