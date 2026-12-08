@@ -93,7 +93,7 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
   it("shows mode copy and a preparing panel when there is no kit yet", () => {
     const view = renderLinkDrop();
     expect(view.textContent).toContain("Your link");
-    expect(view.textContent).toContain("Accepted — your link is below.");
+    expect(view.textContent).not.toContain("Accepted — your link is below.");
     expect(view.textContent).not.toContain("awaiting shipping");
     expect(view.textContent).toContain("This brand is still preparing your details.");
   });

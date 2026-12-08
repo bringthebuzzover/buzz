@@ -354,7 +354,9 @@ function ApiCampaignDetail() {
                       ? "Campaign instructions"
                       : "Shipments")
                 }
-                description={seatCopy?.description}
+                description={
+                  showKitCard && !hasKitContent ? undefined : seatCopy?.description
+                }
               />
               {physicalInstructions ? (
                 <p className={cn(TEXT.body, "mb-5 whitespace-pre-wrap text-muted")}>
