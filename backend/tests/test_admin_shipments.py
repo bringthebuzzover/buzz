@@ -856,6 +856,70 @@ class TestFulfillmentModeAndVisibility:
         )
         assert logistics.status_code == 409, logistics.text
 
+    @pytest.mark.parametrize(
+        ("fulfillment_mode", "payload", "word"),
+        [
+            ("code", {"code": "TAILGATE10"}, "code"),
+            ("link", {"url": "https://example.test/r/berkeley"}, "link"),
+        ],
+    )
+    async def test_kit_ready_email_is_one_shot_with_mode_copy(
+        self, app_client: AsyncClient, db_session, monkeypatch, fulfillment_mode, payload, word
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode=fulfillment_mode)
+        org_user.edu_email = "org1@example.edu"
+        await db_session.flush()
+        brand_user = await _brand_user(db_session, drop)
+        headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+        calls: list[tuple[tuple, dict]] = []
+
+        async def capture(*args, **kwargs):
+            calls.append((args, kwargs))
+            return True
+
+        monkeypatch.setattr(drop_notices, "schedule_email", capture)
+        url = f"/api/brands/me/drops/{drop.id}/applications/{seat.id}/activation-kit"
+
+        first = await app_client.put(url, json=payload, headers=headers)
+        assert first.status_code == 200, first.text
+        assert len(calls) == 1
+        _, kwargs = calls[0]
+        assert kwargs["paragraphs"][-1] == (
+            f"Open the campaign to get your {word} and the steps to post."
+        )
+
+        # Later edits stay silent: the acceptance is the only reminder the org needs.
+        edited = dict(payload)
+        edited["code" if fulfillment_mode == "code" else "url"] = (
+            "TAILGATE20" if fulfillment_mode == "code" else "https://example.test/r/updated"
+        )
+        second = await app_client.put(url, json=edited, headers=headers)
+        assert second.status_code == 200, second.text
+        assert len(calls) == 1
+
+    async def test_instructions_kit_note_sends_no_ready_email(
+        self, app_client: AsyncClient, db_session, monkeypatch
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="instructions")
+        org_user.edu_email = "org1@example.edu"
+        await db_session.flush()
+        brand_user = await _brand_user(db_session, drop)
+        headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+        calls: list[tuple[tuple, dict]] = []
+
+        async def capture(*args, **kwargs):
+            calls.append((args, kwargs))
+            return True
+
+        monkeypatch.setattr(drop_notices, "schedule_email", capture)
+        res = await app_client.put(
+            f"/api/brands/me/drops/{drop.id}/applications/{seat.id}/activation-kit",
+            json={"instructions": "Mention the welcome fair."},
+            headers=headers,
+        )
+        assert res.status_code == 200, res.text
+        assert calls == []
+
     async def test_draft_accepted_seat_kit_rejected(self, app_client: AsyncClient, db_session):
         _, _, seat = await _accepted_seat(db_session, fulfillment_mode="link")
         seat.decision_sent_at = None

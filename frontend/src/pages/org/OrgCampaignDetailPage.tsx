@@ -287,6 +287,17 @@ function ApiCampaignDetail() {
   // Keep a filled activation kit visible after wrap-up so the org still has its
   // code/link during the post-wrap grace window, and skip an empty card when posted without a kit.
   const showKitCard = !physical && (hasKitContent || (seated && status !== "posted"));
+  // The "your code/link is below" line may only appear once that artifact is
+  // actually there. Wide instructions alone (the normal order of work) are not
+  // enough; for instructions mode the wide text is the artifact.
+  const artifactReady =
+    detail.fulfillmentMode === "instructions"
+      ? hasKitContent
+      : detail.fulfillmentMode === "code"
+        ? detail.activationKit?.code != null
+        : detail.fulfillmentMode === "link"
+          ? detail.activationKit?.url != null
+          : false;
   const seatCopy = seated ? seatHeading(status as SeatProgress, detail.fulfillmentMode) : null;
   // Physical drops can carry drop-wide notes too; an accepted seat keeps seeing
   // them after wrap, when the status leaves the seated set.
@@ -354,9 +365,7 @@ function ApiCampaignDetail() {
                       ? "Campaign instructions"
                       : "Shipments")
                 }
-                description={
-                  showKitCard && !hasKitContent ? undefined : seatCopy?.description
-                }
+                description={showKitCard && !artifactReady ? undefined : seatCopy?.description}
               />
               {physicalInstructions ? (
                 <p className={cn(TEXT.body, "mb-5 whitespace-pre-wrap text-muted")}>

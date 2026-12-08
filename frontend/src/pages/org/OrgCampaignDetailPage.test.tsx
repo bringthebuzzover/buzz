@@ -98,6 +98,24 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
     expect(view.textContent).toContain("This brand is still preparing your details.");
   });
 
+  it("does not promise a code or link that has not been filled in yet", () => {
+    const code = renderLinkDrop({
+      fulfillmentMode: "code",
+      fulfillmentInstructions: "Tag @brand in the caption.",
+      activationKit: null,
+    });
+    expect(code.textContent).toContain("Tag @brand in the caption.");
+    expect(code.textContent).not.toContain("your code is below");
+
+    const link = renderLinkDrop({
+      fulfillmentMode: "link",
+      fulfillmentInstructions: "Share the link in your bio.",
+      activationKit: null,
+    });
+    expect(link.textContent).toContain("Share the link in your bio.");
+    expect(link.textContent).not.toContain("your link is below");
+  });
+
   it("renders the link with a working copy button", async () => {
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
