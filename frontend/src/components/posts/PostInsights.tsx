@@ -30,13 +30,12 @@ export default function PostInsights({ post, stacked = false }: Props) {
       <dl
         className={
           stacked
-            ? // One tile per row on the narrowest phones, two above that. The
-              // single column at 320px is deliberate: the figures are now at most
-              // five characters, so that column only needs ~60px, and the width it
-              // frees goes to the picture. The row gaps are tuned so the stack
-              // measures the same height as the 4:5 thumbnail beside it: three
-              // single rows at 320px, two two-up rows from 360px.
-              "grid grid-cols-1 min-[360px]:grid-cols-2 gap-x-2 gap-y-6 max-[359px]:gap-y-4"
+            ? // One tile per row at every phone width. The figures are now at most
+              // five characters, so a single narrow column is enough, and a fixed
+              // row count is what lets the picture beside it be sized to match:
+              // three tiles stack to 146px, two to 92px. Two-up at wider phones
+              // collapsed TikTok to one 38px row and left the picture 62px taller.
+              "grid grid-cols-1 gap-y-4"
             : "grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]"
         }
       >

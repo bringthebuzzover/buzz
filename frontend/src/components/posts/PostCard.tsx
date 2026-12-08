@@ -61,16 +61,17 @@ export default function PostCard({
             className={cn(
               // 4:5 at every width, as before.
               "aspect-[4/5] shrink-0 rounded-buzzCard border border-line object-cover",
-              // Narrowest phones: the stat column is one tile wide, so its height
-              // is what the picture has to match. Three tiles (Instagram) stack to
-              // 146px, which at 4:5 needs 116px of width; two tiles (TikTok) stack
-              // to 92px, needing 74px. Sizing by tile count keeps the picture level
-              // with the column in both, instead of leaving it stranded short.
+              // The stat column is one tile wide at every phone width, so its
+              // height is fixed by tile count and the picture must be sized to
+              // match it: three tiles stack to ~145px, which at 4:5 needs 116px of
+              // width; two tiles stack to ~93px, needing 74px. That keeps the two
+              // halves level instead of the picture being stranded short (or
+              // taller, if the tiles went two-up).
               "w-20",
               metricCount >= 3
-                ? "max-[359px]:w-[7.25rem]"
+                ? "max-sm:w-[7.25rem]"
                 : metricCount === 2
-                  ? "max-[359px]:w-[4.625rem]"
+                  ? "max-sm:w-[4.625rem]"
                   : "w-20",
               // Desktop keeps the original fixed 96x120 box.
               "sm:aspect-auto sm:h-[120px] sm:w-24",
