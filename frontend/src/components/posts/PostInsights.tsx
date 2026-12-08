@@ -30,13 +30,13 @@ export default function PostInsights({ post, stacked = false }: Props) {
       <dl
         className={
           stacked
-            ? // `auto-fit` with a 4rem floor, chosen from measurements: a
-              // 7-digit figure is ~63px wide at `text-sm`, so a column must be
-              // at least 64px or the value wraps and splits the number. One tile
-              // per row at 320px (96px of column), two from 360px (136px, just
-              // enough for 2x64 + 8), three from 440px. A 3.75rem floor also
-              // gave 62.7px columns at 428px, which broke "1,234,567" in two.
-              "grid grid-cols-[repeat(auto-fit,minmax(4rem,1fr))] gap-x-2 gap-y-4"
+            ? // One tile per row on the narrowest phones, two above that. The
+              // single column at 320px is deliberate: the figures are now at most
+              // five characters, so that column only needs ~60px, and the width it
+              // frees goes to the picture. The row gaps are tuned so the stack
+              // measures the same height as the 4:5 thumbnail beside it: three
+              // single rows at 320px, two two-up rows from 360px.
+              "grid grid-cols-1 min-[360px]:grid-cols-2 gap-x-2 gap-y-6 max-[359px]:gap-y-4"
             : "grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]"
         }
       >

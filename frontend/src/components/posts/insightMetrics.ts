@@ -27,7 +27,42 @@ export type InsightMetric = {
 
 export function formatInsightCount(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return INSIGHT_MISSING;
-  return Math.round(value).toLocaleString("en-US");
+  return formatCompactCount(value);
+}
+
+/** Units in order. The last one only matters for absurd numbers, never BUZZ data. */
+const COMPACT_UNITS = ["k", "M", "B", "T"] as const;
+
+/**
+ * Compact figure for a tile or a count line: never wider than 5 characters.
+ *
+ * Under 1,000 the exact number is short enough already ("640", "999"). Above
+ * that one decimal is kept while the scaled value is under 100 and dropped at
+ * 100 and over, which is what bounds the string:
+ *
+ *     1.2k   12.3k   123k   1.2M   12.3M   123M
+ *
+ * Full numbers were breaking layouts: "1,234,567" is nine characters of
+ * unbreakable text and could not fit a two-up tile on a narrow phone. A brand
+ * reads the order of magnitude here and opens the post for the exact figure.
+ */
+export function formatCompactCount(value: number): string {
+  const rounded = Math.round(value);
+  if (!Number.isFinite(rounded)) return INSIGHT_MISSING;
+  if (Math.abs(rounded) < 1000) return String(rounded);
+
+  let scaled = Math.abs(rounded) / 1000;
+  let unit = 0;
+  // Step up a unit while the number would not fit three digits. The threshold is
+  // 999.5, not 1000, because figures from 99.95 up are rounded to a whole
+  // number: 999,949 would otherwise round to "1000k".
+  while (scaled >= 999.5 && unit < COMPACT_UNITS.length - 1) {
+    scaled /= 1000;
+    unit += 1;
+  }
+
+  const shown = scaled < 99.95 ? (Math.round(scaled * 10) / 10).toFixed(1) : String(Math.round(scaled));
+  return `${rounded < 0 ? "-" : ""}${shown}${COMPACT_UNITS[unit]}`;
 }
 
 export function insightMetricsFor(post: InsightSource): InsightMetric[] | null {

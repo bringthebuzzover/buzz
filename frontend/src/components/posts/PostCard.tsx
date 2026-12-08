@@ -40,7 +40,8 @@ export default function PostCard({
   // `insightMetricsFor` returns an empty array (not null) when nothing has
   // synced, so length is the real test. Rendering the wrapper anyway leaves an
   // empty flex column beside the thumbnail, which reads as a stray gap.
-  const hasInsights = (insightMetricsFor(post)?.length ?? 0) > 0;
+  const metricCount = insightMetricsFor(post)?.length ?? 0;
+  const hasInsights = metricCount > 0;
   const stackedInsights = hasInsights ? <PostInsights post={post} stacked /> : null;
   return (
     <li
@@ -57,10 +58,26 @@ export default function PostCard({
             label="Post"
             alt=""
             fallback="placeholder"
-            className="aspect-[4/5] w-20 shrink-0 rounded-buzzCard border border-line object-cover sm:aspect-auto sm:h-[120px] sm:w-24"
+            className={cn(
+              // 4:5 at every width, as before.
+              "aspect-[4/5] shrink-0 rounded-buzzCard border border-line object-cover",
+              // Narrowest phones: the stat column is one tile wide, so its height
+              // is what the picture has to match. Three tiles (Instagram) stack to
+              // 146px, which at 4:5 needs 116px of width; two tiles (TikTok) stack
+              // to 92px, needing 74px. Sizing by tile count keeps the picture level
+              // with the column in both, instead of leaving it stranded short.
+              "w-20",
+              metricCount >= 3
+                ? "max-[359px]:w-[7.25rem]"
+                : metricCount === 2
+                  ? "max-[359px]:w-[4.625rem]"
+                  : "w-20",
+              // Desktop keeps the original fixed 96x120 box.
+              "sm:aspect-auto sm:h-[120px] sm:w-24",
+            )}
           />
           {hasInsights ? (
-            <div className="min-w-0 flex-1 sm:hidden">{stackedInsights}</div>
+            <div className="min-w-0 flex-1 self-center sm:hidden">{stackedInsights}</div>
           ) : null}
         </div>
       ) : null}
