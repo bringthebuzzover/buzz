@@ -78,7 +78,7 @@ export default function TopRegionsPanel({
           onChange={setMetric}
         />
       }
-      className="mb-4"
+      className="mb-4 lg:flex-nowrap"
     />
   );
 

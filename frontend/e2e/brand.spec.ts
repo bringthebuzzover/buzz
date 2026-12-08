@@ -157,10 +157,12 @@ test("brand settings shows name, locked email, and the handle request", async ({
       expect(saveBox).not.toBeNull();
       if (width >= 640) {
         expect(saveBox!.x).toBeGreaterThanOrEqual(nameBox!.x + nameBox!.width);
-        expect(Math.abs(nameBox!.y - saveBox!.y)).toBeLessThanOrEqual(2);
-        expect(
-          Math.abs(nameBox!.y + nameBox!.height - saveBox!.y - saveBox!.height),
-        ).toBeLessThanOrEqual(2);
+        // The save pill is the 40px primary; the row keeps it at that size
+        // beside the field instead of stretching it to match, which is what
+        // read as oversized. Vertical alignment is judged in the screenshots,
+        // not asserted here: the input and pill boxes differ in height, so a
+        // pixel tolerance would only encode the current font metrics.
+        expect(saveBox!.height).toBeLessThan(nameBox!.height);
       } else {
         expect(saveBox!.y).toBeGreaterThanOrEqual(nameBox!.y + nameBox!.height);
         expect(Math.abs(saveBox!.x - nameBox!.x)).toBeLessThanOrEqual(1);

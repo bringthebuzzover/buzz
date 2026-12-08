@@ -11,8 +11,8 @@ describe("PostInsights", () => {
     const order = ["Views", "Shares", "Reach"].map((label) => view.indexOf(label));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(view).toContain("12,400");
-    expect(view).toContain("4,100");
+    expect(view).toContain("12.4k");
+    expect(view).toContain("4.1k");
   });
 
   it("drops the insights we no longer show", () => {
@@ -52,7 +52,7 @@ describe("PostInsights", () => {
     );
     expect(view).not.toContain("TikTok insights");
     expect(view).toContain("Views");
-    expect(view).toContain("41,000");
+    expect(view).toContain("41.0k");
     expect(view).toContain("Shares");
     expect(view).not.toContain("Reach");
   });

@@ -10,6 +10,7 @@ import {
   cloneElement,
   isValidElement,
   useEffect,
+  useCallback,
   useId,
   useRef,
   useState,
@@ -26,14 +27,14 @@ import { PageHeader, BackLink } from "../ui/PageHeader";
 import { tableHeadClass } from "../ui/Table";
 import { filterChipClass } from "../ui/navItem";
 import { StatePanel } from "../ui/StatePanel";
-import { TEXT } from "../../theme/tokens";
+import { GAP, SURFACE, TEXT } from "../../theme/tokens";
 import { focusRingClass } from "../../theme/controls";
 import { cn } from "../../theme/cn";
 
 /** Admin call sites keep `good`/`bad`. Mapped onto pen badge kinds. */
-type Tone = "neutral" | "good" | "warn" | "bad";
+type Tone = "neutral" | "good" | "warn" | "bad" | "onWarm";
 
-type BadgeKind = "done" | "live" | "attention" | "quiet" | "danger";
+type BadgeKind = "done" | "live" | "attention" | "quiet" | "danger" | "onWarm";
 
 const BADGE_CLASS: Record<BadgeKind, string> = {
   /** Active / approved / published: paper-08, paper dot. */
@@ -45,6 +46,12 @@ const BADGE_CLASS: Record<BadgeKind, string> = {
   /** Closed / draft / quiet: paper-08, quiet type. */
   quiet: "border-transparent bg-buzz-paper08 text-quiet",
   danger: "border-buzz-dangerLine bg-buzz-dangerFaded text-buzz-danger",
+  /**
+   * Full-saturation accent fill, named for where it is needed: a badge sitting
+   * on SURFACE.cardWarm, where the `live` yellow-on-yellow has no edge. Not a
+   * general status tone — it says "on a warm surface", not "this status".
+   */
+  onWarm: "border-transparent bg-accent text-on-accent",
 };
 
 function badgeKindForStatus(status: string): BadgeKind {
@@ -88,6 +95,7 @@ const TONE_KIND: Record<Tone, BadgeKind> = {
   good: "done",
   warn: "live",
   bad: "danger",
+  onWarm: "onWarm",
 };
 
 function AdminBadge({
@@ -102,7 +110,9 @@ function AdminBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium",
+        "inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 font-medium",
+        // Chip scale, per the kit's 12px badge rank.
+        TEXT.micro,
         BADGE_CLASS[kind],
       )}
     >
@@ -221,10 +231,12 @@ export function AdminBackLink({ to, children }: { to: string; children: ReactNod
 export function Panel({
   title,
   description,
+  actions,
   children,
 }: {
   title?: string;
   description?: string;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -234,6 +246,7 @@ export function Panel({
           <CardHeader
             title={title}
             description={description}
+            actions={actions}
             className="mb-0"
           />
         </header>
@@ -278,6 +291,7 @@ export function AdminTable({
   isEmpty,
   inPanel = false,
   clearFilters = false,
+  cards,
 }: {
   headers: readonly string[];
   children: ReactNode;
@@ -285,6 +299,12 @@ export function AdminTable({
   isEmpty: boolean;
   inPanel?: boolean;
   clearFilters?: boolean;
+  /**
+   * Phone layout for a page whose columns don't survive the hybrid grid.
+   * Pass a list of cards and the table is desktop-only; omit it and the
+   * existing hybrid rows are untouched.
+   */
+  cards?: ReactNode;
 }) {
   if (isEmpty) {
     return (
@@ -305,7 +325,10 @@ export function AdminTable({
 
   return (
     <div className="md:overflow-x-auto">
-      <table className="w-full text-left text-sm max-md:block">
+      {cards ? (
+        <div className="flex flex-col gap-3 md:hidden">{cards}</div>
+      ) : null}
+      <table className={cn("w-full text-left text-sm max-md:block", cards ? "max-md:hidden" : undefined)}>
         <thead className="max-md:hidden">
           <tr>
             {headers.map((header, i) => (
@@ -332,7 +355,10 @@ export function Row({
   attention = false,
 }: {
   children: ReactNode;
-  /** Yellow-wash row for a record that is waiting on a decision. */
+  /**
+   * Warm surface for a record that is waiting on a decision: the same
+   * SURFACE.cardWarm the phone card uses, so the table and list agree.
+   */
   attention?: boolean;
 }) {
   return (
@@ -426,6 +452,183 @@ export function FilterChips({
   );
 }
 
+/**
+ * Width of a `FilterSelect` / `FilterMultiSelect` panel, in px, so a trigger can
+ * decide whether a left-anchored panel would hang off the viewport.
+ */
+const PANEL_WIDTH = 240;
+
+/** Panel class shared by every filter dropdown so they cannot drift apart. */
+const FILTER_PANEL_CLASS = cn(
+  "absolute z-buzzDrawer mt-2 flex flex-col p-2",
+  SURFACE.inset,
+  "bg-surface-pop shadow-buzz",
+  GAP.tight,
+  "max-w-[calc(100vw-2rem)]",
+);
+
+/**
+ * Dropdown for mutually exclusive list filters. Same trigger chip as
+ * `FilterMultiSelect` so a filter row reads as one control family, but one
+ * choice at a time; the trigger names the current choice, or the dimension
+ * ("Status") while everything is shown. URL owned by caller.
+ */
+export function FilterSelect({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: ReadonlyArray<{ value: string | null; label: string }>;
+  value: string | null;
+  onChange: (next: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  /** Anchor right when a left-anchored panel would hang off the viewport. */
+  const [alignRight, setAlignRight] = useState(false);
+  /** Which option the keyboard is on while the list is open. */
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const current = options.find((option) => option.value === value);
+  const summary = current && current.value ? current.label : label;
+
+  const toggleOpen = () => {
+    if (!open) {
+      const box = triggerRef.current?.getBoundingClientRect();
+      setAlignRight(Boolean(box && box.left + PANEL_WIDTH > window.innerWidth - 8));
+      // Open on the current choice, so the first arrow key moves from there.
+      const selected = options.findIndex((option) => option.value === value);
+      setActiveIndex(selected >= 0 ? selected : 0);
+    }
+    setOpen((prev) => !prev);
+  };
+
+  const choose = useCallback(
+    (index: number) => {
+      const option = options[index];
+      if (!option) return;
+      onChange(option.value);
+      setOpen(false);
+      triggerRef.current?.focus();
+    },
+    [options, onChange],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    // Arrows move, Enter picks, Escape closes — the same keyboard contract
+    // SegmentedControl gives for the same choose-one-of-N job.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      if (!rootRef.current?.contains(event.target as Node)) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        // Focus stays on the trigger; the listbox reports the active row
+        // through aria-activedescendant, so the panel never steals focus.
+        setActiveIndex((prev) => (prev + delta + options.length) % options.length);
+        return;
+      }
+      if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        setActiveIndex(event.key === "Home" ? 0 : options.length - 1);
+        return;
+      }
+      if (event.key === "Enter" || event.key === " ") {
+        const target = event.target as HTMLElement | null;
+        // Let a focused option handle its own click; otherwise pick the
+        // keyboard-active row. `target` can be `document` itself, which has no
+        // getAttribute.
+        if (target?.getAttribute?.("role") === "option") return;
+        event.preventDefault();
+        choose(activeIndex);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, activeIndex, options, value, choose]);
+
+  return (
+    <div ref={rootRef} className="relative min-w-0 shrink">
+      <button
+        ref={triggerRef}
+        type="button"
+        // Focus never leaves the trigger, so ARIA requires the active option
+        // to be reported here rather than on the listbox, which is a sibling.
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={open ? `${listId}-${activeIndex}` : undefined}
+        aria-label={label}
+        onClick={toggleOpen}
+        className={cn(
+          filterChipClass(Boolean(value)),
+          // Never truncate and never wrap inside the pill: the chosen value is
+          // the point of the control. The row wraps whole chips instead.
+          "max-w-full",
+        )}
+      >
+        <span className="min-w-0">{summary}</span>
+        <ChevronDown size={12} className="ml-1 shrink-0" aria-hidden />
+      </button>
+      {open && (
+        <div
+          id={listId}
+          role="listbox"
+          aria-label={label}
+          className={cn(FILTER_PANEL_CLASS, alignRight ? "right-0" : "left-0")}
+          style={{ width: PANEL_WIDTH }}
+        >
+          {options.map((option, index) => {
+            const selected = option.value === value;
+            return (
+              <button
+                key={option.label}
+                id={`${listId}-${index}`}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                tabIndex={-1}
+                onClick={() => choose(index)}
+                onMouseEnter={() => setActiveIndex(index)}
+                className={cn(
+                  "rounded-buzzControl px-3 py-2 text-left text-primary",
+                  TEXT.body,
+                  focusRingClass,
+                  // The active row is what aria-activedescendant points at, so
+                  // it has to be visible or the arrow keys look dead.
+                  index === activeIndex && "bg-buzz-paper08",
+                  selected && "bg-accent-wash text-accent",
+                )}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Dropdown multiselect for combinable admin list filters (URL owned by caller). */
 export function FilterMultiSelect({
   label,
@@ -500,7 +703,8 @@ export function FilterMultiSelect({
           role="listbox"
           aria-multiselectable="true"
           aria-label={label}
-          className="absolute left-0 z-buzzDrawer mt-2 flex w-[280px] max-w-[calc(100vw-2rem)] flex-col gap-0.5 rounded-buzzField border border-line bg-surface-pop p-2 shadow-buzz"
+          className={cn(FILTER_PANEL_CLASS, "left-0")}
+          style={{ width: 280 }}
         >
           {options.map((option) => {
             const checked = selectedSet.has(option.value);

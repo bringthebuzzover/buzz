@@ -44,6 +44,13 @@ import {
 import { MOTION } from "../../theme/motion";
 import { GAP, PAD, STACK, SURFACE, TEXT, TONE } from "../../theme/tokens";
 import { cx } from "../../theme/shells";
+import {
+  FilterChips,
+  FilterMultiSelect,
+  FilterSelect,
+  Pill,
+  StatusPill,
+} from "../../components/admin/AdminPrimitives";
 
 const TONES = ["neutral", "success", "warn", "danger"] as const;
 const SURFACES = ["card", "cardFlat", "cardWarm", "panel", "tile", "stat", "inset", "modal"] as const;
@@ -65,6 +72,9 @@ export default function UiKitPage() {
   const [tab, setTab] = useState<"config" | "applicants">("config");
   const [range, setRange] = useState<"week" | "month" | "year">("month");
   const [toast, setToast] = useState(false);
+  const [kAccount, setKAccount] = useState<string | null>(null);
+  const [kStatus, setKStatus] = useState<string | null>("pending");
+  const [kCategories, setKCategories] = useState<string[]>([]);
 
   return (
     <div className={STACK.section}>
@@ -277,6 +287,73 @@ export default function UiKitPage() {
                 <p className={TEXT.body}>{tone}</p>
               </div>
             ))}
+          </div>
+        </Card>
+      </Section>
+
+      <Section title="Filters and admin pills">
+        <Card className={STACK.group}>
+          <div>
+            <p className={cx(TEXT.micro, "mb-2 text-quiet")}>FilterSelect — the trigger names the choice, or the dimension when unfiltered.</p>
+            <div className={cx("flex flex-wrap items-center", GAP.tight)}>
+              <FilterSelect
+                label="Account"
+                options={[
+                  { value: null, label: "All accounts" },
+                  { value: "organization", label: "Orgs" },
+                  { value: "brand", label: "Brands" },
+                ]}
+                value={kAccount}
+                onChange={setKAccount}
+              />
+              <FilterSelect
+                label="Status"
+                options={[
+                  { value: null, label: "All" },
+                  { value: "pending", label: "Pending" },
+                  { value: "approved", label: "Approved" },
+                ]}
+                value={kStatus}
+                onChange={setKStatus}
+              />
+            </div>
+          </div>
+          <div>
+            <p className={cx(TEXT.micro, "mb-2 text-quiet")}>FilterChips — every value visible, for two or three options.</p>
+            <FilterChips
+              options={[
+                { value: null, label: "All" },
+                { value: "pending", label: "Pending" },
+                { value: "approved", label: "Approved" },
+              ]}
+              active={kStatus}
+              basePath="/admin/ui-kit"
+              param="status"
+            />
+          </div>
+          <div>
+            <p className={cx(TEXT.micro, "mb-2 text-quiet")}>FilterMultiSelect — combinable dimensions.</p>
+            <FilterMultiSelect
+              label="Category"
+              options={[
+                { value: "sports", label: "Sports" },
+                { value: "greek", label: "Greek life" },
+                { value: "arts", label: "Arts" },
+              ]}
+              selected={kCategories}
+              onChange={setKCategories}
+            />
+          </div>
+          <div>
+            <p className={cx(TEXT.micro, "mb-2 text-quiet")}>Pills — `onWarm` is the accent fill for a badge on a warm surface.</p>
+            <div className={cx("flex flex-wrap items-center", GAP.tight)}>
+              <Pill>neutral</Pill>
+              <Pill tone="good">approved</Pill>
+              <Pill tone="warn">pending</Pill>
+              <Pill tone="bad">denied</Pill>
+              <Pill tone="onWarm">pending on warm</Pill>
+              <StatusPill status="active" />
+            </div>
           </div>
         </Card>
       </Section>

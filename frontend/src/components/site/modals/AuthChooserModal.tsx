@@ -122,7 +122,7 @@ export default function AuthChooserModal({
             }
           }}
           className={cn(
-            "fixed left-1/2 top-1/2 z-buzzModal max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-[680px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto p-6 sm:p-9 focus:outline-none",
+            "fixed left-1/2 top-1/2 z-buzzModal max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-[680px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overflow-x-hidden p-6 sm:p-9 focus:outline-none",
             SURFACE.glassModal,
             MOTION.modal,
           )}
