@@ -30,6 +30,7 @@ import {
   FULFILLMENT_MODE_HINT,
   FULFILLMENT_MODE_LABEL,
   fulfillmentArtifact,
+  fulfillmentArtifactLabel,
 } from "../../utils/dropStage";
 
 function InlineError({ children }: { children: string }) {
@@ -145,7 +146,7 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
                       onClick={() => setSeated(app)}
                     >
                       <Chip tone={set ? "success" : "warn"} dot>
-                        {set ? `${fulfillmentArtifact(mode)} set` : `Add ${fulfillmentArtifact(mode)}`}
+                        {set ? `${fulfillmentArtifactLabel(mode)} set` : `Add ${fulfillmentArtifact(mode)}`}
                         <ChevronRight size={12} aria-hidden />
                       </Chip>
                     </button>
@@ -210,7 +211,7 @@ function BrandKitModal({
 
   return (
     <Modal
-      title={`${fulfillmentArtifact(mode)} · ${applicant.orgName}`}
+      title={`${fulfillmentArtifactLabel(mode)} · ${applicant.orgName}`}
       description={
         mode === "code"
           ? "The code this organization shares for the campaign."

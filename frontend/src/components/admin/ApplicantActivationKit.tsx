@@ -22,7 +22,11 @@ import {
 } from "../fulfillment/ActivationKitFields";
 import { focusRingClass } from "../../theme/controls";
 import { cn } from "../../theme/cn";
-import { fulfillmentArtifact, type FulfillmentMode } from "../../utils/dropStage";
+import {
+  fulfillmentArtifact,
+  fulfillmentArtifactLabel,
+  type FulfillmentMode,
+} from "../../utils/dropStage";
 
 type Props = {
   dropId: string;
@@ -48,7 +52,7 @@ export function ApplicantActivationKit({ dropId, applicant, live, mode }: Props)
         onClick={() => setOpen(true)}
       >
         <Chip tone={set ? "success" : "warn"} dot className="max-md:whitespace-normal">
-          {set ? `${artifact[0].toUpperCase()}${artifact.slice(1)} set` : "No kit yet"}
+          {set ? `${fulfillmentArtifactLabel(mode)} set` : "No kit yet"}
           <ChevronRight size={12} aria-hidden />
         </Chip>
       </button>

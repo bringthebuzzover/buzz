@@ -81,5 +81,11 @@ export function fulfillmentArtifact(mode: FulfillmentMode): string {
   return "note";
 }
 
+/** Capitalized artifact for labels and titles ("Code", "Link", "Note"). */
+export function fulfillmentArtifactLabel(mode: FulfillmentMode): string {
+  const artifact = fulfillmentArtifact(mode);
+  return artifact[0].toUpperCase() + artifact.slice(1);
+}
+
 /** A seat ends by withdrawal or removal (final at once; mirrors the backend). */
 export const ENDED_DECISIONS: ReadonlySet<string> = new Set(["withdrew", "removed"]);
