@@ -1140,6 +1140,75 @@ describe("BrandDropDetailPage", () => {
     expect(container.querySelector('[data-testid="tab-posts"]')).toBeNull();
   });
 
+  it("counts accepted physical seats that still need tracking", () => {
+    const applicant = {
+      id: "app-1",
+      dropId: "drop-1",
+      orgId: "org-1",
+      orgName: "Berkeley Rowing Club",
+      university: "Test University",
+      category: "athletics",
+      instagramHandle: "@berkeleyrowing",
+      followerCount: 500,
+      pitch: "We row",
+      decision: "accepted",
+      decisionSentAt: now,
+      accountErased: false,
+      attributedPostCount: 0,
+      attributedLikes: 0,
+      attributedComments: 0,
+      attributedEngagement: 0,
+      posts: [],
+      shipments: [],
+    };
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(true),
+        stage: "live",
+        applications: [applicant, { ...applicant, id: "app-2", shipments: [{ id: "s-1", carrier: "ups", trackingNumber: "1Z999" }] }],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).toContain("1 of 2 still need tracking");
+  });
+
+  it("shows all physical seats tracked once each has a tracking number", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(true),
+        stage: "live",
+        applications: [
+          {
+            id: "app-1",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Berkeley Rowing Club",
+            university: "Test University",
+            category: "athletics",
+            instagramHandle: "@berkeleyrowing",
+            followerCount: 500,
+            pitch: "We row",
+            decision: "accepted",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [{ id: "s-1", carrier: "ups", trackingNumber: "1Z999" }],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).toContain("All accepted orgs have tracking");
+  });
+
   it("follows server updates to drop-wide instructions while the form is untouched", () => {
     const detail = (instructions: string) => ({
       ...brandDrop(true),

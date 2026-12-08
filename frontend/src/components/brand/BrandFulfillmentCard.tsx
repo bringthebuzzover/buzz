@@ -71,6 +71,9 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
       ? !wideSet && !kitIsSet(mode, app.activationKit)
       : !kitIsSet(mode, app.activationKit),
   ).length;
+  const missingTracking = accepted.filter(
+    (app) => !(app.shipments ?? []).some((row) => Boolean(row.trackingNumber?.trim())),
+  ).length;
 
   async function onSaveWide(event: FormEvent) {
     event.preventDefault();
@@ -94,15 +97,19 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
             : `${FULFILLMENT_MODE_LABEL[mode]} · ${FULFILLMENT_MODE_HINT[mode]}`
         }
         actions={
-          !physical && accepted.length > 0 ? (
-            <Chip tone={missing === 0 ? "success" : "warn"} dot>
-              {missing === 0
-                ? "All accepted orgs have their details"
-                : `${missing} of ${accepted.length} still need ${
-                    missing === 1
-                      ? `a ${fulfillmentArtifact(mode)}`
-                      : `${fulfillmentArtifact(mode)}s`
-                  }`}
+          accepted.length > 0 ? (
+            <Chip tone={(physical ? missingTracking : missing) === 0 ? "success" : "warn"} dot>
+              {physical
+                ? missingTracking === 0
+                  ? "All accepted orgs have tracking"
+                  : `${missingTracking} of ${accepted.length} still need tracking`
+                : missing === 0
+                  ? "All accepted orgs have their details"
+                  : `${missing} of ${accepted.length} still need ${
+                      missing === 1
+                        ? `a ${fulfillmentArtifact(mode)}`
+                        : `${fulfillmentArtifact(mode)}s`
+                    }`}
             </Chip>
           ) : undefined
         }
