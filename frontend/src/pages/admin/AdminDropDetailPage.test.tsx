@@ -76,6 +76,7 @@ function adminDrop(overrides: Record<string, unknown> = {}) {
     trackerEvents: [],
     brandCanEditCreative: false,
     fulfillmentMode: "physical",
+    fulfillmentInstructions: null,
     ...overrides,
   };
 }
@@ -787,6 +788,38 @@ describe("AdminDropDetailPage", () => {
     mockPatch.mockClear();
     mockUseAdminDrop.mockReturnValue({ data: adminDrop(), isPending: false, isError: false });
     renderAt("/admin/drops/drop-1?tab=config");
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("No changes to save.");
+  });
+
+  it("follows a server-side instruction change instead of saving stale text", async () => {
+    mockPatch.mockClear();
+    const drop = adminDrop({
+      publishedAt: now,
+      fulfillmentMode: "link",
+      fulfillmentInstructions: "Old text",
+    });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    const field = () =>
+      container.querySelector<HTMLTextAreaElement>(
+        '[data-testid="drop-config-fulfillment-instructions"]',
+      ) as HTMLTextAreaElement;
+    expect(field().value).toBe("Old text");
+
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, fulfillmentInstructions: "New text" },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect(field().value).toBe("New text");
     await act(async () =>
       (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
     );

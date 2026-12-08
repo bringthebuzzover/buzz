@@ -64,6 +64,7 @@ _DROP_PATCH_KEYS = frozenset(
         "campaign_hashtag",
         "brand_can_edit_creative",
         "fulfillment_mode",
+        "fulfillment_instructions",
         "title",
         "description",
         "image",

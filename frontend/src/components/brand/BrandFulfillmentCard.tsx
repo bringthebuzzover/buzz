@@ -5,7 +5,7 @@
  * Copy is brand-neutral — organizations see these words. Editing stays open
  * until the drop is canceled (including after wrap-up), matching the API.
  */
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronRight } from "lucide-react";
 import { userFacingApiError } from "../../api/userFacingError";
 import {
@@ -45,17 +45,32 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
   const mode = detail.fulfillmentMode;
   const physical = mode == null || mode === "physical";
   const wide = usePutBrandFulfillmentInstructions(detail.id);
-  const [instructions, setInstructions] = useState(detail.fulfillmentInstructions ?? "");
+  const saved = detail.fulfillmentInstructions ?? "";
+  const [instructions, setInstructions] = useState(saved);
+  const lastSaved = useRef(saved);
   const [wideError, setWideError] = useState<string | null>(null);
   const [wideNotice, setWideNotice] = useState<string | null>(null);
   const [seated, setSeated] = useState<BrandDropApplicant | null>(null);
-  const saved = detail.fulfillmentInstructions ?? "";
+  // Follow server updates (another editor, a refetch) unless this form has
+  // unsaved edits of its own; those must never be overwritten silently.
+  useEffect(() => {
+    const previous = lastSaved.current;
+    lastSaved.current = saved;
+    setInstructions((current) => (current === previous ? saved : current));
+  }, [saved]);
   const dirty = instructions.trim() !== saved.trim();
 
   const accepted = detail.applications.filter(
     (app) => !app.accountErased && app.decision === "accepted" && app.decisionSentAt != null,
   );
-  const missing = accepted.filter((app) => !kitIsSet(mode, app.activationKit)).length;
+  const wideSet = saved.trim().length > 0;
+  const missing = accepted.filter((app) =>
+    // In instructions mode the drop-wide text alone already completes a seat;
+    // the per-seat note is optional personalization.
+    mode === "instructions"
+      ? !wideSet && !kitIsSet(mode, app.activationKit)
+      : !kitIsSet(mode, app.activationKit),
+  ).length;
 
   async function onSaveWide(event: FormEvent) {
     event.preventDefault();

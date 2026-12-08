@@ -11,7 +11,7 @@
  * a reason); hard delete is only for test data. Tracking and delivery live on
  * accepted, sent seats.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import {
@@ -153,6 +153,20 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   const copyOnly = data.stage === "wrapped";
   const unpublished = data.publishedAt == null;
   const [form, setForm] = useState(() => dropToForm(data));
+  // The fulfillment instructions are also edited in the brand portal. Follow
+  // server-side changes so an untouched form never saves a stale value back,
+  // but leave an admin's own in-progress edit alone.
+  const savedInstructions = data.fulfillmentInstructions ?? "";
+  const lastSeenInstructions = useRef(savedInstructions);
+  useEffect(() => {
+    const previous = lastSeenInstructions.current;
+    lastSeenInstructions.current = savedInstructions;
+    setForm((current) =>
+      current.fulfillmentInstructions === previous
+        ? { ...current, fulfillmentInstructions: savedInstructions }
+        : current,
+    );
+  }, [savedInstructions]);
   const setField = <K extends keyof DropFormState>(key: K, value: DropFormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };

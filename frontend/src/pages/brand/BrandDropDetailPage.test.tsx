@@ -62,6 +62,8 @@ function brandDrop(brandCanEditCreative: boolean) {
     totalReach: 0,
     brandCanEditCreative,
     publishedAt: now,
+    fulfillmentMode: "physical",
+    fulfillmentInstructions: null,
   };
 }
 
@@ -1136,5 +1138,99 @@ describe("BrandDropDetailPage", () => {
     renderPage();
     expect(container.textContent).not.toContain("Posts by organization");
     expect(container.querySelector('[data-testid="tab-posts"]')).toBeNull();
+  });
+
+  it("follows server updates to drop-wide instructions while the form is untouched", () => {
+    const detail = (instructions: string) => ({
+      ...brandDrop(true),
+      fulfillmentMode: "code",
+      fulfillmentInstructions: instructions,
+      applications: [],
+    });
+    mockUseBrandDropDetail.mockReturnValue({ data: detail("Old text"), isLoading: false, error: null });
+    const { container, rerender } = renderWithProviders(<BrandDropDetailPage />, {
+      route: "/brand/drops/drop-1",
+      path: "/brand/drops/:dropId",
+    });
+    const field = () =>
+      container.querySelector<HTMLTextAreaElement>(
+        '[data-testid="brand-fulfillment-instructions"]',
+      ) as HTMLTextAreaElement;
+    expect(field().value).toBe("Old text");
+
+    mockUseBrandDropDetail.mockReturnValue({ data: detail("New text"), isLoading: false, error: null });
+    rerender(<BrandDropDetailPage />);
+    expect(field().value).toBe("New text");
+    expect(
+      container.querySelector('[data-testid="brand-fulfillment-save"]')?.hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("keeps an unsaved instruction edit when the server value changes", () => {
+    const detail = (instructions: string) => ({
+      ...brandDrop(true),
+      fulfillmentMode: "code",
+      fulfillmentInstructions: instructions,
+      applications: [],
+    });
+    mockUseBrandDropDetail.mockReturnValue({ data: detail("Old text"), isLoading: false, error: null });
+    const { container, rerender } = renderWithProviders(<BrandDropDetailPage />, {
+      route: "/brand/drops/drop-1",
+      path: "/brand/drops/:dropId",
+    });
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '[data-testid="brand-fulfillment-instructions"]',
+    ) as HTMLTextAreaElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(field, "My draft");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(field.value).toBe("My draft");
+
+    mockUseBrandDropDetail.mockReturnValue({ data: detail("Server text"), isLoading: false, error: null });
+    rerender(<BrandDropDetailPage />);
+    expect(field.value).toBe("My draft");
+  });
+
+  it("counts wide instructions as complete for instructions-mode seats", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(true),
+        fulfillmentMode: "instructions",
+        fulfillmentInstructions: "Post a carousel and tag the brand.",
+        applications: [
+          {
+            id: "app-1",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Berkeley Rowing Club",
+            university: "Test University",
+            category: "athletics",
+            instagramHandle: "@berkeleyrowing",
+            followerCount: 500,
+            pitch: "We row",
+            decision: "accepted",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+            activationKit: null,
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).toContain("All accepted orgs have their details");
+    expect(container.textContent).not.toContain("still need a note");
   });
 });
