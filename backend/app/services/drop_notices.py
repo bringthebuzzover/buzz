@@ -43,6 +43,7 @@ from app.services.email import (
     KIND_DROP_WRAPPED,
     KIND_DROP_WRAPPED_ORG,
     KIND_SEAT_ACCEPTED,
+    KIND_SEAT_KIT_READY,
     KIND_SEAT_SHIPPED,
     KIND_SEAT_WITHDREW,
     KIND_SEAT_WITHDREW_OPS,
@@ -123,11 +124,20 @@ async def notify_decisions(
     for application, to, org_name in await _orgs(db, sent):
         if application.decision == ApplicationDecision.ACCEPTED.value:
             units = application.allocated_units
-            next_step = (
-                "Open the campaign to check your shipping address and see what to post."
-                if drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value
-                else "Open the campaign to check your activation kit and see what to post."
-            )
+            next_step = {
+                FulfillmentMode.PHYSICAL.value: (
+                    "Open the campaign to check your shipping address and see what to post."
+                ),
+                FulfillmentMode.CODE.value: (
+                    "Open the campaign to get your code and see what to post."
+                ),
+                FulfillmentMode.LINK.value: (
+                    "Open the campaign to get your link and see what to post."
+                ),
+                FulfillmentMode.INSTRUCTIONS.value: (
+                    "Open the campaign to read the posting instructions."
+                ),
+            }[drop.fulfillment_mode]
             await schedule_email(
                 background_tasks,
                 _send,
@@ -184,6 +194,42 @@ async def notify_shipped(
             ],
             url=shipment.get("track_url") or _campaign_url(application),
             button="Track package" if shipment.get("track_url") else "Open campaign",
+        )
+
+
+async def notify_activation_kit_ready(
+    db: AsyncSession,
+    application: DropApplication,
+    *,
+    drop: Drop | None = None,
+    background_tasks: BackgroundTasks | None = None,
+) -> None:
+    """One-shot "your code/link is ready" notice, deduped per seat.
+
+    The acceptance email goes out before any per-seat artifact exists, so this
+    is the only message that tells the org it can act. It carries no code or
+    link itself — just the way back into the campaign.
+    """
+
+    if drop is None:
+        drop = await db.get(Drop, application.drop_id)
+    if drop is None or drop.wrapped_at is not None or drop.canceled_at is not None:
+        return
+    artifact = "code" if drop.fulfillment_mode == FulfillmentMode.CODE.value else "link"
+    for _, to, org_name in await _orgs(db, [application]):
+        await schedule_email(
+            background_tasks,
+            _send,
+            KIND_SEAT_KIT_READY,
+            (application.id,),
+            to,
+            subject=f"Your {drop.title} activation details are ready",
+            paragraphs=[
+                f"{org_name} can activate {drop.title} now.",
+                f"Open the campaign to get your {artifact} and the steps to post.",
+            ],
+            url=_campaign_url(application),
+            button="Open campaign",
         )
 
 

@@ -49,7 +49,7 @@ from app.schemas.acks import (
     OkResponse,
     SendDecisionsResponse,
 )
-from app.schemas.activation_kits import ActivationKitItem, AdminUpsertActivationKitRequest
+from app.schemas.activation_kits import ActivationKitItem, ActivationKitUpsertRequest
 from app.schemas.admin import (
     AdminBrandDetail,
     AdminBrandIgChangeRequestItem,
@@ -1026,12 +1026,15 @@ async def set_application_delivered(
 )
 async def set_application_activation_kit(
     application_id: uuid.UUID,
-    payload: AdminUpsertActivationKitRequest,
+    payload: ActivationKitUpsertRequest,
+    background_tasks: BackgroundTasks,
     _user: CurrentAdmin,
     db: AsyncSession = Depends(get_db),
 ) -> APIResponse:
     """Set or replace the non-physical activation kit for an accepted seat."""
-    result = await upsert_activation_kit(db, application_id, payload)
+    result = await upsert_activation_kit(
+        db, application_id, payload, actor="admin", background_tasks=background_tasks
+    )
     return api_response(data=result)
 
 

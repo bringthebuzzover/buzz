@@ -357,3 +357,61 @@ export function useUpdateBrandShipment(dropId: string, applicationId: string) {
 export function useDeleteBrandShipment(dropId: string, applicationId: string) {
   return useBrandShipmentMutation<string>(dropId, applicationId, "DELETE", (id) => id);
 }
+
+export type BrandActivationKit = components["schemas"]["ActivationKitItem"];
+
+/** Write the drop-wide activation guidance; returns the fresh detail. */
+export function usePutBrandFulfillmentInstructions(dropId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (instructions: string | null) => {
+      const { data } = await apiFetch<BrandDropDetail>(
+        `/api/brands/me/drops/${dropId}/fulfillment-instructions`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ instructions }),
+        },
+      );
+      return data;
+    },
+    onSuccess: (updated) => {
+      if (updated) queryClient.setQueryData(["brand-drop-detail", dropId], updated);
+      queryClient.invalidateQueries({ queryKey: ["brand-drop-detail", dropId] });
+    },
+  });
+}
+
+/** Set one accepted seat's code/link/note; returns the kit (null when cleared). */
+export function usePutBrandActivationKit(dropId: string, applicationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: { code?: string | null; url?: string | null; instructions?: string | null }) => {
+      const { data } = await apiFetch<BrandActivationKit>(
+        `/api/brands/me/drops/${dropId}/applications/${applicationId}/activation-kit`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+      return data;
+    },
+    onSuccess: (kit) => {
+      // Patch the cached detail so the table refreshes without a full round trip.
+      queryClient.setQueryData<BrandDropDetail | undefined>(
+        ["brand-drop-detail", dropId],
+        (prev: BrandDropDetail | undefined) =>
+          prev == null
+            ? prev
+            : {
+                ...prev,
+                applications: prev.applications.map((app: BrandDropDetail["applications"][number]) =>
+                  app.id === applicationId ? { ...app, activationKit: kit } : app,
+                ),
+              },
+      );
+      queryClient.invalidateQueries({ queryKey: ["brand-drop-detail", dropId] });
+    },
+  });
+}

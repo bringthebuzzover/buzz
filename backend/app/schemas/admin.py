@@ -21,6 +21,7 @@ from pydantic import (
 from pydantic.alias_generators import to_camel
 
 from app.models.enums import DropStage, FulfillmentMode, SeatProgress
+from app.schemas.activation_kits import INSTRUCTIONS_MAX as _INSTRUCTIONS_MAX
 from app.schemas.activation_kits import ActivationKitItem
 from app.schemas.auth import UserResponse
 from app.schemas.common import CamelModel, to_epoch_ms, to_epoch_ms_required
@@ -58,6 +59,7 @@ class AdminDropConfigPatch(CamelModel):
     campaign_hashtag: str | None = None
     brand_can_edit_creative: bool | None = None
     fulfillment_mode: FulfillmentMode | None = None
+    fulfillment_instructions: str | None = Field(default=None, max_length=_INSTRUCTIONS_MAX)
     title: str | None = None
     description: str | None = None
     image: str | None = None
@@ -88,6 +90,14 @@ class AdminDropConfigPatch(CamelModel):
     def _creative_not_null(cls, value: object) -> object:
         if value is None:
             raise ValueError("must not be null")
+        return value
+
+    @field_validator("fulfillment_instructions", mode="before")
+    @classmethod
+    def _instructions_blank_to_none(cls, value: object) -> object:
+        # Unlike logistics fields, an explicit null clears the guidance.
+        if isinstance(value, str):
+            return value.strip() or None
         return value
 
     @field_validator("image")
@@ -698,6 +708,7 @@ class AdminDropDetail(CamelModel):
     campaign_hashtag: str | None
     brand_can_edit_creative: bool
     fulfillment_mode: FulfillmentMode
+    fulfillment_instructions: str | None = None
     needs_tracking: bool
     apply_open_at: datetime
     apply_close_at: datetime

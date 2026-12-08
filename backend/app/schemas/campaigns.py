@@ -41,6 +41,7 @@ class CampaignListItem(CamelModel):
     image: str
     fulfillment_mode: FulfillmentMode
     activation_kit: ActivationKitItem | None = None
+    fulfillment_instructions: str | None = None
 
     @field_serializer("applied_at")
     def _epoch_required(self, value: datetime) -> int:
@@ -77,6 +78,7 @@ class CampaignDetailResponse(CamelModel):
     total_product_units: int | None
     fulfillment_mode: FulfillmentMode
     activation_kit: ActivationKitItem | None = None
+    fulfillment_instructions: str | None = None
 
     @field_serializer("applied_at", "apply_open_at", "apply_close_at")
     def _epoch_required(self, value: datetime) -> int:

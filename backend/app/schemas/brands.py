@@ -273,6 +273,7 @@ class BrandDropDetailResponse(CamelModel):
     total_product_units: int | None
     campaign_hashtag: str | None
     fulfillment_mode: FulfillmentMode
+    fulfillment_instructions: str | None = None
     brand_can_edit_creative: bool
     created_at: datetime
     published_at: datetime | None = None

@@ -102,12 +102,13 @@ async def seat_progress(
 ) -> dict[uuid.UUID, SeatProgress | None]:
     """Per-seat progress (plan §3.3): Accepted → Shipped → Delivered → Posted.
 
-    A non-physical seat (``drops.fulfillment_mode`` in ``link``/``instructions``)
-    skips shipping entirely: it reports Ready once it has an activation kit,
-    Accepted otherwise. Physical seats keep the existing shipped/delivered
-    chain and never report Ready. The furthest fact reached wins either way,
-    so a post before the package ships (or before a kit exists) still reads
-    Posted. ``None`` for seats that are not live.
+    A non-physical seat skips shipping and reports Ready once its mode's
+    activation content exists — a code for ``code``, a link for ``link``, and
+    any activation text (drop-wide or the seat note) for ``instructions``.
+    Physical seats keep the shipped/delivered chain and never report Ready.
+    The furthest fact reached wins either way, so a post before the package
+    ships (or before a kit exists) still reads Posted. ``None`` for seats that
+    are not live.
     """
 
     ids = [application.id for application in applications]
@@ -127,23 +128,41 @@ async def seat_progress(
             .distinct()
         )
     )
-    physical = set(
-        await db.scalars(
-            select(DropApplication.id)
-            .join(Drop, Drop.id == DropApplication.drop_id)
-            .where(
-                DropApplication.id.in_(ids),
-                Drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value,
+    # (mode, has drop-wide instructions) per application; the text itself is
+    # not needed, only whether there is something to read.
+    modes: dict[uuid.UUID, tuple[str, bool]] = {
+        row[0]: (str(row[1]), bool(row[2]))
+        for row in (
+            await db.execute(
+                select(
+                    DropApplication.id,
+                    Drop.fulfillment_mode,
+                    Drop.fulfillment_instructions.is_not(None),
+                )
+                .join(Drop, Drop.id == DropApplication.drop_id)
+                .where(DropApplication.id.in_(ids))
             )
-        )
-    )
-    kitted = set(
-        await db.scalars(
-            select(DropApplicationActivationKit.application_id).where(
+        ).all()
+    }
+    kits = {
+        row.application_id: row
+        for row in await db.scalars(
+            select(DropApplicationActivationKit).where(
                 DropApplicationActivationKit.application_id.in_(ids)
             )
         )
-    )
+    }
+
+    def activation_ready(application: DropApplication) -> bool:
+        mode, wide = modes.get(application.id, (FulfillmentMode.PHYSICAL.value, False))
+        kit = kits.get(application.id)
+        if mode == FulfillmentMode.CODE.value:
+            return kit is not None and kit.code is not None
+        if mode == FulfillmentMode.LINK.value:
+            return kit is not None and kit.url is not None
+        if mode == FulfillmentMode.INSTRUCTIONS.value:
+            return bool(wide) or (kit is not None and kit.instructions is not None)
+        return False
 
     def one(application: DropApplication) -> SeatProgress | None:
         if (
@@ -153,8 +172,9 @@ async def seat_progress(
             return None
         if application.id in posted:
             return SeatProgress.POSTED
-        if application.id not in physical:
-            return SeatProgress.READY if application.id in kitted else SeatProgress.ACCEPTED
+        mode = modes.get(application.id, (FulfillmentMode.PHYSICAL.value, False))[0]
+        if mode != FulfillmentMode.PHYSICAL.value:
+            return SeatProgress.READY if activation_ready(application) else SeatProgress.ACCEPTED
         if application.delivered_at is not None:
             return SeatProgress.DELIVERED
         if application.id in shipped:

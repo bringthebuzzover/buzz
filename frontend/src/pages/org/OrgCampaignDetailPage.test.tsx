@@ -90,15 +90,15 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
     }).container;
   }
 
-  it("shows ready-to-activate copy and a preparing panel when there is no kit yet", () => {
+  it("shows mode copy and a preparing panel when there is no kit yet", () => {
     const view = renderLinkDrop();
-    expect(view.textContent).toContain("Your activation kit");
-    expect(view.textContent).toContain("Accepted — ready to activate.");
+    expect(view.textContent).toContain("Your link");
+    expect(view.textContent).toContain("Accepted — your link is below.");
     expect(view.textContent).not.toContain("awaiting shipping");
-    expect(view.textContent).toContain("BUZZ is still preparing your activation kit.");
+    expect(view.textContent).toContain("This brand is still preparing your details.");
   });
 
-  it("renders the kit's code, link and instructions with working copy buttons", async () => {
+  it("renders the link with a working copy button", async () => {
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     const view = renderLinkDrop({
@@ -110,19 +110,48 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
         instructions: "Post with #test by Friday.",
       },
     });
-    expect(view.textContent).toContain("TESTCODE");
     expect(view.textContent).toContain("https://example.com/x");
-    expect(view.textContent).toContain("Post with #test by Friday.");
+    // Only the field the mode uses is shown.
+    expect(view.textContent).not.toContain("TESTCODE");
 
-    const copyCode = view.querySelector(
-      '[data-testid="activation-kit-code"]',
+    const copyLink = view.querySelector(
+      '[data-testid="activation-kit-url"]',
     ) as HTMLButtonElement;
     await act(async () => {
-      copyCode.click();
+      copyLink.click();
       await Promise.resolve();
     });
-    expect(writeText).toHaveBeenCalledWith("TESTCODE");
-    expect(copyCode.textContent).toBe("Copied");
+    expect(writeText).toHaveBeenCalledWith("https://example.com/x");
+    expect(copyLink.textContent).toBe("Copied");
+  });
+
+  it("renders a code drop's code and wide instructions", () => {
+    const view = renderLinkDrop({
+      fulfillmentMode: "code",
+      progress: "ready",
+      fulfillmentInstructions: "Tag @brand in the caption.",
+      activationKit: { id: "kit-1", code: "BUZZ10", url: null, instructions: null },
+    });
+    expect(view.textContent).toContain("Your code");
+    expect(view.textContent).toContain("BUZZ10");
+    expect(view.textContent).toContain("Tag @brand in the caption.");
+  });
+
+  it("renders instructions-mode wide text and the per-seat note", () => {
+    const view = renderLinkDrop({
+      fulfillmentMode: "instructions",
+      progress: "ready",
+      fulfillmentInstructions: "Post a story and tag the brand.",
+      activationKit: {
+        id: "kit-1",
+        code: null,
+        url: null,
+        instructions: "Mention the welcome fair.",
+      },
+    });
+    expect(view.textContent).toContain("Your instructions");
+    expect(view.textContent).toContain("Post a story and tag the brand.");
+    expect(view.textContent).toContain("Mention the welcome fair.");
   });
 
   it("keeps the physical awaiting-shipping copy unchanged", () => {
@@ -182,10 +211,10 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
       route: "/org/campaigns/application-1",
       path: "/org/campaigns/:campaignId",
     });
-    expect(view.container.textContent).toContain("Your activation kit");
-    expect(view.container.textContent).toContain("WRAPCODE");
+    expect(view.container.textContent).toContain("Your link");
     expect(view.container.textContent).toContain("https://example.com/wrap");
-    expect(view.container.textContent).toContain("Keep posting");
+    expect(view.container.textContent).not.toContain("WRAPCODE");
+    expect(view.container.textContent).not.toContain("Keep posting");
   });
 
   it("defaults absent fulfillmentMode to physical awaiting-shipping copy", () => {

@@ -128,8 +128,9 @@ class SeatProgress(StrEnum):
     accepted seats whose decision went out have progress.
 
     ``READY`` is the non-physical counterpart of the shipped/delivered chain:
-    a seat on a ``link``/``instructions`` drop that has an activation kit is
-    ready to activate (nothing to ship). Physical seats never report it.
+    a seat is ready when its mode's activation content exists — a code for
+    ``code``, a link for ``link``, and any activation text for ``instructions``.
+    Physical seats never report it.
     """
 
     ACCEPTED = "accepted"
@@ -143,12 +144,14 @@ class FulfillmentMode(StrEnum):
     """How a drop reaches an accepted org (``drops.fulfillment_mode``).
 
     ``physical`` (default) ships product and keeps the existing
-    shipped/delivered lifecycle. ``link`` and ``instructions`` skip shipping
-    entirely; an accepted seat activates via a per-seat activation kit
-    instead (see :class:`app.models.activation_kit.DropApplicationActivationKit`).
+    shipped/delivered lifecycle. ``code``, ``link`` and ``instructions`` skip
+    shipping entirely; an accepted seat activates via a per-seat activation
+    kit plus the drop-wide ``drops.fulfillment_instructions`` instead (see
+    :class:`app.models.activation_kit.DropApplicationActivationKit`).
     """
 
     PHYSICAL = "physical"
+    CODE = "code"
     LINK = "link"
     INSTRUCTIONS = "instructions"
 

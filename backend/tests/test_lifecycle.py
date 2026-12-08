@@ -676,27 +676,44 @@ async def test_seat_progress_on_every_surface(app_client: AsyncClient, db_sessio
 
 
 @pytest.mark.parametrize(
-    ("fulfillment_mode", "has_kit", "expected"),
+    ("fulfillment_mode", "kit", "expected"),
     [
-        ("physical", False, SeatProgress.ACCEPTED),
-        ("link", False, SeatProgress.ACCEPTED),
-        ("link", True, SeatProgress.READY),
-        ("instructions", True, SeatProgress.READY),
+        ("physical", None, SeatProgress.ACCEPTED),
+        ("link", None, SeatProgress.ACCEPTED),
+        ("link", {"code": "TESTCODE"}, SeatProgress.ACCEPTED),
+        ("link", {"url": "https://example.com/x"}, SeatProgress.READY),
+        ("code", {"code": "TESTCODE"}, SeatProgress.READY),
+        ("code", {"url": "https://example.com/x"}, SeatProgress.ACCEPTED),
+        ("instructions", None, SeatProgress.ACCEPTED),
+        ("instructions", {"code": "TESTCODE"}, SeatProgress.ACCEPTED),
+        ("instructions", {"instructions": "Say hi"}, SeatProgress.READY),
     ],
 )
 async def test_seat_progress_ready_for_non_physical_with_kit(
-    db_session, fulfillment_mode, has_kit, expected
+    db_session, fulfillment_mode, kit, expected
 ) -> None:
     brand = await make_brand(db_session)
     drop = await make_drop(db_session, brand)
     drop.fulfillment_mode = fulfillment_mode
     _, org = await _org(db_session, "Kit")
     seat = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
-    if has_kit:
-        db_session.add(DropApplicationActivationKit(application_id=seat.id, code="TESTCODE"))
+    if kit is not None:
+        db_session.add(DropApplicationActivationKit(application_id=seat.id, **kit))
     await db_session.flush()
     progress = await seat_progress(db_session, [seat])
     assert progress[seat.id] == expected
+
+
+async def test_seat_progress_instructions_mode_ready_from_wide_text(db_session) -> None:
+    brand = await make_brand(db_session)
+    drop = await make_drop(db_session, brand)
+    drop.fulfillment_mode = "instructions"
+    drop.fulfillment_instructions = "Post a story and tag the brand."
+    _, org = await _org(db_session, "Wide instructions")
+    seat = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
+    await db_session.flush()
+    progress = await seat_progress(db_session, [seat])
+    assert progress[seat.id] == SeatProgress.READY
 
 
 async def test_seat_progress_physical_never_reports_ready(db_session) -> None:

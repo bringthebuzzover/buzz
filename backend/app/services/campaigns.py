@@ -25,6 +25,7 @@ from app.models.enums import ApplicationDecision, DropStage
 from app.models.organization import Organization
 from app.models.shipment import DropApplicationShipment
 from app.models.user import User
+from app.schemas.activation_kits import ActivationKitItem
 from app.schemas.campaigns import CampaignDetailResponse, CampaignListItem
 from app.services.activation_kits import activation_kits_by_application_ids
 from app.services.drop_notices import notify_withdrew
@@ -64,6 +65,24 @@ def _org_seat_fields(application: DropApplication) -> dict[str, object]:
         "decision_at": application.decision_sent_at if sent else None,
         "delivered_at": application.delivered_at,
     }
+
+
+def _org_activation_kit(
+    application: DropApplication, kit: ActivationKitItem | None
+) -> ActivationKitItem | None:
+    """Fulfillment content is for accepted seats only (B1)."""
+
+    if org_visible_decision(application) != ApplicationDecision.ACCEPTED.value:
+        return None
+    return kit
+
+
+def _org_fulfillment_instructions(application: DropApplication, drop: Drop) -> str | None:
+    """Drop-wide activation guidance, revealed with the acceptance (B1)."""
+
+    if org_visible_decision(application) != ApplicationDecision.ACCEPTED.value:
+        return None
+    return drop.fulfillment_instructions
 
 
 async def list_my_campaigns(db: AsyncSession, org_user: User) -> list[CampaignListItem]:
@@ -120,7 +139,8 @@ async def list_my_campaigns(db: AsyncSession, org_user: User) -> list[CampaignLi
             image=drop.image,
             progress=progress[application.id],
             fulfillment_mode=drop.fulfillment_mode,
-            activation_kit=kit_map.get(application.id),
+            activation_kit=_org_activation_kit(application, kit_map.get(application.id)),
+            fulfillment_instructions=_org_fulfillment_instructions(application, drop),
             **_org_seat_fields(application),
         )
         for application, drop, brand in rows
@@ -212,9 +232,11 @@ async def get_my_campaign(
         links_open=org_link_open(drop, utcnow()),
         progress=(await seat_progress(db, [application]))[application.id],
         fulfillment_mode=drop.fulfillment_mode,
-        activation_kit=(await activation_kits_by_application_ids(db, [application.id]))[
-            application.id
-        ],
+        activation_kit=_org_activation_kit(
+            application,
+            (await activation_kits_by_application_ids(db, [application.id]))[application.id],
+        ),
+        fulfillment_instructions=_org_fulfillment_instructions(application, drop),
         **_org_seat_fields(application),
         apply_open_at=drop.apply_open_at,
         apply_close_at=drop.apply_close_at,

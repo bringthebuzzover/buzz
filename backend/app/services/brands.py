@@ -233,6 +233,7 @@ async def build_brand_drop_detail(
 
     return BrandDropDetailResponse(
         **_brand_drop_fields(drop, brand, agg, await drop_stage(db, drop)),
+        fulfillment_instructions=drop.fulfillment_instructions,
         brand_can_edit_creative=drop.brand_can_edit_creative,
         published_at=drop.published_at,
         applications=applicants,

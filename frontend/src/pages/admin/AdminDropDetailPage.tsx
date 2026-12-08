@@ -78,7 +78,7 @@ import AddOrgToDropModal from "../../components/admin/AddOrgToDropModal";
 import CopyPublicDropUrl from "../../components/drop/CopyPublicDropUrl";
 import { ApplicantShipping } from "../../components/admin/ApplicantShipping";
 import { ApplicantActivationKit } from "../../components/admin/ApplicantActivationKit";
-import { ENDED_DECISIONS } from "../../utils/dropStage";
+import { ENDED_DECISIONS, type FulfillmentMode } from "../../utils/dropStage";
 import { SeatDecisionSelect, SendDecisionsBar } from "../../components/drop/SeatDecisions";
 
 const TABS = [
@@ -121,7 +121,7 @@ function StageRail({ current }: { current: string }) {
 
 const INTENT_HEADERS = ["Organization", "Status", "Pitch", "Created"] as const;
 
-function applicantHeaders(fulfillmentMode: "physical" | "link" | "instructions"): readonly string[] {
+function applicantHeaders(fulfillmentMode: FulfillmentMode): readonly string[] {
   return [
     "Organization",
     "Followers",
@@ -188,6 +188,7 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
     const current: AdminDropConfigPatch = {
       ...data,
       brandCanEditCreative: Boolean(data.brandCanEditCreative),
+      fulfillmentInstructions: data.fulfillmentInstructions ?? null,
     };
     const body = Object.fromEntries(
       Object.entries(candidates).filter(
@@ -228,6 +229,7 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
       <DropFormFields
         form={form} setField={setField} prefix="drop-config"
         disabled={patch.isPending} copyOnly={copyOnly}
+        fulfillmentLocked={data.applicants.some((a) => a.decision === "accepted")}
         clearUnits={clearUnits} setClearUnits={setClearUnits}
         clearHashtag={clearHashtag} setClearHashtag={setClearHashtag}
       />
@@ -653,7 +655,12 @@ function Applicants({
               ) : fulfillmentMode === "physical" ? (
                 <ApplicantShipping dropId={dropId} applicant={applicant} live={live} />
               ) : (
-                <ApplicantActivationKit dropId={dropId} applicant={applicant} live={live} />
+                <ApplicantActivationKit
+                  dropId={dropId}
+                  applicant={applicant}
+                  live={live}
+                  mode={fulfillmentMode}
+                />
               )}
             </Cell>
             <Cell align="right">

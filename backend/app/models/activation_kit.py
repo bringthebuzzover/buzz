@@ -1,14 +1,16 @@
 """``drop_application_activation_kits`` — one per-seat activation kit.
 
-For non-physical drops (``drops.fulfillment_mode`` in ``link``/``instructions``)
-an accepted seat activates via a referral code, a link, free-form
-instructions, or any combination — instead of a shipment. ``UNIQUE(application_id)``
-enforces one kit per seat (architecture mirrors ``PostCampaignLink``'s
-one-row-per-parent idiom).
+For non-physical drops (``drops.fulfillment_mode`` in
+``code``/``link``/``instructions``) an accepted seat carries the mode's own
+artifact — a code, a link, or an optional note — instead of a shipment.
+The drop-wide ``drops.fulfillment_instructions`` sits alongside it.
+``UNIQUE(application_id)`` enforces one kit per seat (architecture mirrors
+``PostCampaignLink``'s one-row-per-parent idiom).
 
-All three payload fields are nullable at the column level; a kit with all
-three null is meaningless and is rejected in the service layer
-(``app.services.activation_kits.upsert_activation_kit``), not here.
+All three payload fields are nullable at the column level; the mode decides
+which one is legal, and the service layer rejects anything else
+(``app.services.activation_kits.upsert_activation_kit``). An all-null payload
+is only meaningful for ``instructions`` mode, where it clears the seat note.
 """
 
 from __future__ import annotations

@@ -83,6 +83,49 @@
         "title": "ActivationKitItem",
         "type": "object"
       },
+      "ActivationKitUpsertRequest": {
+        "description": "Bounds match the columns so an oversized value is a 422, not a DB error.\n\nBlank/whitespace-only values normalize to ``None``. Which field is legal\ndepends on ``drops.fulfillment_mode`` and is checked in the service\n(``app.services.activation_kits.upsert_activation_kit``).",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "title": "ActivationKitUpsertRequest",
+        "type": "object"
+      },
       "AddressPreviewResponse": {
         "properties": {
           "deliveryAddress": {
@@ -1312,6 +1355,18 @@
             ],
             "title": "Description"
           },
+          "fulfillmentInstructions": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfillmentinstructions"
+          },
           "fulfillmentMode": {
             "anyOf": [
               {
@@ -1553,6 +1608,17 @@
               }
             ],
             "title": "Droprequestid"
+          },
+          "fulfillmentInstructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfillmentinstructions"
           },
           "fulfillmentMode": {
             "$ref": "#/components/schemas/FulfillmentMode"
@@ -3709,49 +3775,6 @@
         "title": "AdminTrackerEventItem",
         "type": "object"
       },
-      "AdminUpsertActivationKitRequest": {
-        "description": "Bounds match the columns so an oversized value is a 422, not a DB error.\n\nBlank/whitespace-only values normalize to ``None`` \u2014 a kit row holding only\nblanks would mark a seat Ready with nothing to show the org.",
-        "properties": {
-          "code": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Code"
-          },
-          "instructions": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Instructions"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "maxLength": 1024,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          }
-        },
-        "title": "AdminUpsertActivationKitRequest",
-        "type": "object"
-      },
       "AdminVerificationState": {
         "properties": {
           "latestExpiresAt": {
@@ -4386,6 +4409,17 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "fulfillmentInstructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfillmentinstructions"
           },
           "fulfillmentMode": {
             "$ref": "#/components/schemas/FulfillmentMode"
@@ -5473,6 +5507,17 @@
             "title": "Dropid",
             "type": "string"
           },
+          "fulfillmentInstructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfillmentinstructions"
+          },
           "fulfillmentMode": {
             "$ref": "#/components/schemas/FulfillmentMode"
           },
@@ -5630,6 +5675,17 @@
             "format": "uuid",
             "title": "Dropid",
             "type": "string"
+          },
+          "fulfillmentInstructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfillmentinstructions"
           },
           "fulfillmentMode": {
             "$ref": "#/components/schemas/FulfillmentMode"
@@ -9439,10 +9495,30 @@
         "title": "ForgotPasswordRequest",
         "type": "object"
       },
+      "FulfillmentInstructionsPatch": {
+        "description": "Brand/admin write of the drop-wide activation guidance (all modes).",
+        "properties": {
+          "instructions": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          }
+        },
+        "title": "FulfillmentInstructionsPatch",
+        "type": "object"
+      },
       "FulfillmentMode": {
-        "description": "How a drop reaches an accepted org (``drops.fulfillment_mode``).\n\n``physical`` (default) ships product and keeps the existing\nshipped/delivered lifecycle. ``link`` and ``instructions`` skip shipping\nentirely; an accepted seat activates via a per-seat activation kit\ninstead (see :class:`app.models.activation_kit.DropApplicationActivationKit`).",
+        "description": "How a drop reaches an accepted org (``drops.fulfillment_mode``).\n\n``physical`` (default) ships product and keeps the existing\nshipped/delivered lifecycle. ``code``, ``link`` and ``instructions`` skip\nshipping entirely; an accepted seat activates via a per-seat activation\nkit plus the drop-wide ``drops.fulfillment_instructions`` instead (see\n:class:`app.models.activation_kit.DropApplicationActivationKit`).",
         "enum": [
           "physical",
+          "code",
           "link",
           "instructions"
         ],
@@ -11584,7 +11660,7 @@
         "type": "object"
       },
       "SeatProgress": {
-        "description": "Where a live seat has got to: the furthest fact reached, never a gate.\n\nComputed (``app.services.lifecycle.seat_progress``), never stored. Only\naccepted seats whose decision went out have progress.\n\n``READY`` is the non-physical counterpart of the shipped/delivered chain:\na seat on a ``link``/``instructions`` drop that has an activation kit is\nready to activate (nothing to ship). Physical seats never report it.",
+        "description": "Where a live seat has got to: the furthest fact reached, never a gate.\n\nComputed (``app.services.lifecycle.seat_progress``), never stored. Only\naccepted seats whose decision went out have progress.\n\n``READY`` is the non-physical counterpart of the shipped/delivered chain:\na seat is ready when its mode's activation content exists \u2014 a code for\n``code``, a link for ``link``, and any activation text for ``instructions``.\nPhysical seats never report it.",
         "enum": [
           "accepted",
           "ready",
@@ -12118,7 +12194,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminUpsertActivationKitRequest"
+                "$ref": "#/components/schemas/ActivationKitUpsertRequest"
               }
             }
           },
@@ -17777,6 +17853,86 @@
         ]
       }
     },
+    "/api/brands/me/drops/{drop_id}/applications/{application_id}/activation-kit": {
+      "put": {
+        "description": "Set one accepted seat's code/link/note; mode rules live in the service.",
+        "operationId": "put_brand_activation_kit_api_brands_me_drops__drop_id__applications__application_id__activation_kit_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "drop_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Drop Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivationKitUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ActivationKitItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Put Brand Activation Kit",
+        "tags": [
+          "brands"
+        ]
+      }
+    },
     "/api/brands/me/drops/{drop_id}/applications/{application_id}/decision": {
       "put": {
         "description": "Draft one applicant's decision. Nothing reaches the org until Send decisions.",
@@ -18164,6 +18320,76 @@
           }
         },
         "summary": "Update Brand Shipment",
+        "tags": [
+          "brands"
+        ]
+      }
+    },
+    "/api/brands/me/drops/{drop_id}/fulfillment-instructions": {
+      "put": {
+        "description": "Write the drop-wide activation guidance (editable until canceled).",
+        "operationId": "put_brand_fulfillment_instructions_api_brands_me_drops__drop_id__fulfillment_instructions_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "drop_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Drop Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FulfillmentInstructionsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_BrandDropDetailResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Put Brand Fulfillment Instructions",
         "tags": [
           "brands"
         ]

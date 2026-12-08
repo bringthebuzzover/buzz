@@ -1108,6 +1108,9 @@ async def cancel_drop(
 
 
 _CREATIVE_FIELDS = frozenset({"title", "description", "image", "location"})
+# Fulfillment guidance is content, not structure: still correctable during the
+# post-wrap grace window (B2), even though the mode itself is frozen.
+_AFTER_WRAP_FIELDS = _CREATIVE_FIELDS | {"fulfillment_instructions"}
 
 
 def _normalize_campaign_hashtag(raw: str | None) -> str | None:
@@ -1373,8 +1376,9 @@ async def update_drop_config(
     if not updates:
         return
 
-    # After wrap-up only the copy can change (the matrix); unwrap to change more.
-    if drop.wrapped_at is not None and updates.keys() - _CREATIVE_FIELDS:
+    # After wrap-up only copy and fulfillment guidance can change (the matrix);
+    # unwrap to change more.
+    if drop.wrapped_at is not None and updates.keys() - _AFTER_WRAP_FIELDS:
         raise BuzzAPIException(
             errors.DROP_WRAPPED,
             "Only the copy of a wrapped-up drop can change. Unwrap it first.",
@@ -1383,6 +1387,11 @@ async def update_drop_config(
 
     if "campaign_hashtag" in updates:
         updates["campaign_hashtag"] = _normalize_campaign_hashtag(updates["campaign_hashtag"])
+
+    if "fulfillment_instructions" in updates and isinstance(
+        updates["fulfillment_instructions"], str
+    ):
+        updates["fulfillment_instructions"] = updates["fulfillment_instructions"].strip() or None
 
     if "image" in updates:
         updates["image"] = validate_https_image(updates["image"])

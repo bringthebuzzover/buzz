@@ -412,33 +412,71 @@ class TestAdminActivationKit:
 
         created = await app_client.put(
             f"/api/admin/applications/{app.id}/activation-kit",
-            json={
-                "code": "TESTCODE",
-                "url": "https://example.com/x",
-                "instructions": "Post with #test",
-            },
+            json={"url": "https://example.com/x"},
             headers=headers,
         )
         assert created.status_code == 200, created.text
         kit = created.json()["data"]
-        assert kit["code"] == "TESTCODE"
+        assert kit["code"] is None
         assert kit["url"] == "https://example.com/x"
-        assert kit["instructions"] == "Post with #test"
+        assert kit["instructions"] is None
 
         detail = await app_client.get(f"/api/admin/drops/{drop.id}", headers=headers)
         applicant = detail.json()["data"]["applicants"][0]
-        assert applicant["activationKit"]["code"] == "TESTCODE"
+        assert applicant["activationKit"]["url"] == "https://example.com/x"
 
         # A second PUT upserts the same row rather than creating a duplicate.
         updated = await app_client.put(
             f"/api/admin/applications/{app.id}/activation-kit",
-            json={"code": "NEWCODE"},
+            json={"url": "https://example.com/y"},
             headers=headers,
         )
         assert updated.status_code == 200, updated.text
         assert updated.json()["data"]["id"] == kit["id"]
-        assert updated.json()["data"]["code"] == "NEWCODE"
-        assert updated.json()["data"]["url"] is None
+        assert updated.json()["data"]["url"] == "https://example.com/y"
+
+    async def test_code_mode_stores_only_the_code(self, app_client: AsyncClient, db_session):
+        _, _, app = await _accepted_seat(db_session, fulfillment_mode="code")
+        headers = await admin_headers(db_session)
+
+        created = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "BUZZ10"},
+            headers=headers,
+        )
+        assert created.status_code == 200, created.text
+        assert created.json()["data"]["code"] == "BUZZ10"
+
+        # A link on a code drop is refused, not silently dropped.
+        mixed = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "BUZZ10", "url": "https://example.com/x"},
+            headers=headers,
+        )
+        assert mixed.status_code == 422, mixed.text
+
+    async def test_instructions_mode_keeps_a_per_seat_note(
+        self, app_client: AsyncClient, db_session
+    ):
+        _, _, app = await _accepted_seat(db_session, fulfillment_mode="instructions")
+        headers = await admin_headers(db_session)
+
+        created = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"instructions": "Say you found us at the fair."},
+            headers=headers,
+        )
+        assert created.status_code == 200, created.text
+        assert created.json()["data"]["instructions"] == "Say you found us at the fair."
+
+        # All-null removes the note.
+        cleared = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"instructions": "   "},
+            headers=headers,
+        )
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["data"] is None
 
     async def test_non_accepted_seat_rejected(self, app_client: AsyncClient, db_session):
         brand = await make_brand(db_session)
@@ -460,7 +498,7 @@ class TestAdminActivationKit:
 
         res = await app_client.put(
             f"/api/admin/applications/{app.id}/activation-kit",
-            json={"code": "TESTCODE"},
+            json={"url": "https://example.com/x"},
             headers=await admin_headers(db_session),
         )
         assert res.status_code == 409, res.text
@@ -527,7 +565,7 @@ class TestAdminActivationKit:
         headers = await admin_headers(db_session)
         put = await app_client.put(
             f"/api/admin/applications/{app.id}/activation-kit",
-            json={"code": "TESTCODE"},
+            json={"url": "https://example.com/x"},
             headers=headers,
         )
         assert put.status_code == 200, put.text
@@ -609,7 +647,7 @@ class TestFulfillmentModeAndVisibility:
         await db_session.flush()
         put_kit = await app_client.put(
             f"/api/admin/applications/{kit_seat.id}/activation-kit",
-            json={"code": "LOCKED"},
+            json={"url": "https://example.com/locked"},
             headers=headers,
         )
         assert put_kit.status_code == 200, put_kit.text
@@ -685,7 +723,7 @@ class TestFulfillmentModeAndVisibility:
 
         put = await app_client.put(
             f"/api/admin/applications/{seat.id}/activation-kit",
-            json={"code": "BUZZ10", "url": "https://example.com/go"},
+            json={"url": "https://example.com/go"},
             headers=headers,
         )
         assert put.status_code == 200, put.text
@@ -694,11 +732,12 @@ class TestFulfillmentModeAndVisibility:
         org_list = await app_client.get("/api/campaigns", headers=org_headers)
         assert org_list.status_code == 200, org_list.text
         assert org_list.json()["data"][0]["fulfillmentMode"] == "link"
+        assert org_list.json()["data"][0]["activationKit"]["url"] == "https://example.com/go"
 
         org_detail = await app_client.get(f"/api/campaigns/{seat.id}", headers=org_headers)
         assert org_detail.status_code == 200, org_detail.text
         assert org_detail.json()["data"]["fulfillmentMode"] == "link"
-        assert org_detail.json()["data"]["activationKit"]["code"] == "BUZZ10"
+        assert org_detail.json()["data"]["activationKit"]["url"] == "https://example.com/go"
 
         brand_user = await _brand_user(db_session, drop)
         brand_headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
@@ -711,7 +750,10 @@ class TestFulfillmentModeAndVisibility:
         )
         assert brand_detail.status_code == 200, brand_detail.text
         assert brand_detail.json()["data"]["fulfillmentMode"] == "link"
-        assert brand_detail.json()["data"]["applications"][0]["activationKit"]["code"] == "BUZZ10"
+        assert (
+            brand_detail.json()["data"]["applications"][0]["activationKit"]["url"]
+            == "https://example.com/go"
+        )
         assert brand_detail.json()["data"]["applications"][0]["deliveryAddress"] is None
 
         org_user.status = OrgUserStatus.ERASED.value
@@ -721,6 +763,98 @@ class TestFulfillmentModeAndVisibility:
         )
         assert erased_detail.status_code == 200, erased_detail.text
         assert erased_detail.json()["data"]["applications"][0]["activationKit"] is None
+
+    async def test_org_sees_fulfillment_only_after_acceptance(
+        self, app_client: AsyncClient, db_session
+    ):
+        """B1: pending seats get null kit and null wide instructions."""
+
+        brand = await make_brand(db_session)
+        drop = await make_drop(db_session, brand, fulfillment_mode="instructions")
+        drop.fulfillment_instructions = "Post a reel and tag us."
+        org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, org_user)
+        seat = await make_application(db_session, drop, org)
+        await db_session.flush()
+        org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+
+        pending = await app_client.get(f"/api/campaigns/{seat.id}", headers=org_headers)
+        assert pending.status_code == 200, pending.text
+        assert pending.json()["data"]["fulfillmentInstructions"] is None
+        assert pending.json()["data"]["activationKit"] is None
+        pending_list = await app_client.get("/api/campaigns", headers=org_headers)
+        assert pending_list.json()["data"][0]["fulfillmentInstructions"] is None
+
+        seat.decision = ApplicationDecision.ACCEPTED.value
+        seat.decision_sent_at = utcnow()
+        await db_session.flush()
+
+        accepted = await app_client.get(f"/api/campaigns/{seat.id}", headers=org_headers)
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["data"]["fulfillmentInstructions"] == "Post a reel and tag us."
+
+    async def test_brand_writes_wide_instructions_and_seat_kit(
+        self, app_client: AsyncClient, db_session
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="instructions")
+        brand_user = await _brand_user(db_session, drop)
+        brand_headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+
+        wide = await app_client.put(
+            f"/api/brands/me/drops/{drop.id}/fulfillment-instructions",
+            json={"instructions": "Post a story and tag us."},
+            headers=brand_headers,
+        )
+        assert wide.status_code == 200, wide.text
+        assert wide.json()["data"]["fulfillmentInstructions"] == "Post a story and tag us."
+
+        note = await app_client.put(
+            f"/api/brands/me/drops/{drop.id}/applications/{seat.id}/activation-kit",
+            json={"instructions": "Mention the welcome fair."},
+            headers=brand_headers,
+        )
+        assert note.status_code == 200, note.text
+        assert note.json()["data"]["instructions"] == "Mention the welcome fair."
+
+        org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+        org_view = await app_client.get(f"/api/campaigns/{seat.id}", headers=org_headers)
+        assert org_view.json()["data"]["fulfillmentInstructions"] == "Post a story and tag us."
+        assert (
+            org_view.json()["data"]["activationKit"]["instructions"] == "Mention the welcome fair."
+        )
+
+    async def test_admin_fulfillment_instructions_allowed_after_wrap(
+        self, app_client: AsyncClient, db_session
+    ):
+        brand = await make_brand(db_session)
+        drop = await make_drop(db_session, brand, fulfillment_mode="link")
+        drop.wrapped_at = utcnow()
+        await db_session.flush()
+        headers = await admin_headers(db_session)
+
+        fixed = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentInstructions": "Use the updated link."},
+            headers=headers,
+        )
+        assert fixed.status_code == 200, fixed.text
+        assert fixed.json()["data"]["fulfillmentInstructions"] == "Use the updated link."
+
+        cleared = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentInstructions": ""},
+            headers=headers,
+        )
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["data"]["fulfillmentInstructions"] is None
+
+        # Structure stays frozen after wrap.
+        logistics = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"capacityTotal": 5},
+            headers=headers,
+        )
+        assert logistics.status_code == 409, logistics.text
 
     async def test_draft_accepted_seat_kit_rejected(self, app_client: AsyncClient, db_session):
         _, _, seat = await _accepted_seat(db_session, fulfillment_mode="link")
@@ -747,7 +881,7 @@ class TestFulfillmentModeAndVisibility:
         sender.assert_awaited_once()
         body = sender.call_args.kwargs["paragraphs"]
         joined = " ".join(body)
-        assert "activation kit" in joined
+        assert "your link" in joined
         assert "shipping address" not in joined
 
     async def test_non_physical_cancel_email_copy(

@@ -42,6 +42,7 @@ export type DropFormState = {
   hashtag: string;
   brandCanEditCreative: boolean;
   fulfillmentMode: FulfillmentMode;
+  fulfillmentInstructions: string;
 };
 
 export function emptyForm(): DropFormState {
@@ -58,6 +59,7 @@ export function emptyForm(): DropFormState {
     hashtag: "",
     brandCanEditCreative: false,
     fulfillmentMode: "physical",
+    fulfillmentInstructions: "",
   };
 }
 
@@ -74,6 +76,7 @@ export function dropToForm(drop: AdminDropDetail): DropFormState {
     hashtag: drop.campaignHashtag ?? "",
     brandCanEditCreative: Boolean(drop.brandCanEditCreative),
     fulfillmentMode: drop.fulfillmentMode ?? "physical",
+    fulfillmentInstructions: drop.fulfillmentInstructions ?? "",
   };
 }
 
@@ -156,6 +159,7 @@ export function parseDropForm(form: DropFormState, options: ParseOptions = {}) {
     campaignHashtag: clearHashtag ? null : form.hashtag.trim() || null,
     brandCanEditCreative: form.brandCanEditCreative,
     fulfillmentMode: form.fulfillmentMode,
+    fulfillmentInstructions: form.fulfillmentInstructions.trim() || null,
   };
 }
 
@@ -171,6 +175,7 @@ export function DropFormFields({
   copyOnly = false,
   clearUnits = false,
   clearHashtag = false,
+  fulfillmentLocked = false,
   setClearUnits,
   setClearHashtag,
 }: {
@@ -181,6 +186,8 @@ export function DropFormFields({
   copyOnly?: boolean;
   clearUnits?: boolean;
   clearHashtag?: boolean;
+  /** Mode is structural once a seat is accepted or fulfilled. */
+  fulfillmentLocked?: boolean;
   setClearUnits?: (value: boolean) => void;
   setClearHashtag?: (value: boolean) => void;
 }) {
@@ -308,20 +315,39 @@ export function DropFormFields({
       <DropFormSection config={config} className="relative z-10" title="Settings"
         description="Hashtag matching, fulfillment, and who may edit creative after publish.">
         {config && (
-          <Select
-            id="drop-config-fulfillment-mode"
-            data-testid="drop-config-fulfillment-mode"
-            label="Fulfillment"
-            size="compact"
-            value={form.fulfillmentMode}
-            disabled={logisticsLocked}
-            hint="Link/instructions drops skip shipping; orgs activate via a per-seat kit instead."
-            onChange={(e) => setField("fulfillmentMode", e.target.value as FulfillmentMode)}
-          >
-            <option value="physical">Physical — ships product</option>
-            <option value="link">Link — referral link, no shipping</option>
-            <option value="instructions">Instructions — no shipping</option>
-          </Select>
+          <>
+            <Select
+              id="drop-config-fulfillment-mode"
+              data-testid="drop-config-fulfillment-mode"
+              label="Fulfillment"
+              size="compact"
+              value={form.fulfillmentMode}
+              disabled={logisticsLocked || fulfillmentLocked}
+              hint={
+                fulfillmentLocked
+                  ? "Fulfillment is locked because an organization is already accepted on this drop."
+                  : "Code/link/instructions drops skip shipping; each accepted org gets its own activation detail."
+              }
+              onChange={(e) => setField("fulfillmentMode", e.target.value as FulfillmentMode)}
+            >
+              <option value="physical">Physical — ships product</option>
+              <option value="code">Code — referral code, no shipping</option>
+              <option value="link">Link — referral link, no shipping</option>
+              <option value="instructions">Instructions — no shipping</option>
+            </Select>
+            <TextArea
+              id="drop-config-fulfillment-instructions"
+              data-testid="drop-config-fulfillment-instructions"
+              label="Fulfillment instructions"
+              hint="Shown to every accepted organization. Still editable after wrap-up."
+              size="compact"
+              rows={4}
+              maxLength={2000}
+              value={form.fulfillmentInstructions}
+              disabled={disabled}
+              onChange={(e) => setField("fulfillmentInstructions", e.target.value)}
+            />
+          </>
         )}
         <TextField
           {...fieldProps("hashtag")} label="Campaign hashtag" size="compact"

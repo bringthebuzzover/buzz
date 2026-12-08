@@ -276,9 +276,14 @@ function DraftEditor({
         await patch.mutateAsync(body);
         setNotice("Draft updated.");
       } else {
-        // Create doesn't accept fulfillmentMode (always physical until an
-        // admin changes it from Config after the draft exists).
-        const { fulfillmentMode: _fulfillmentMode, ...createBody } = body;
+        // Create doesn't accept fulfillmentMode or fulfillmentInstructions
+        // (always physical until an admin changes it from Config after the
+        // draft exists).
+        const {
+          fulfillmentMode: _fulfillmentMode,
+          fulfillmentInstructions: _fulfillmentInstructions,
+          ...createBody
+        } = body;
         const created = (await create.mutateAsync({
           brandId: ticket.brandId,
           dropRequestId: ticket.id,

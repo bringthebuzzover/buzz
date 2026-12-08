@@ -5,6 +5,7 @@
  */
 import { Navigate, useParams } from "react-router-dom";
 import BrandDropTrackerStepper from "../../components/brand/BrandDropTrackerStepper";
+import { BrandFulfillmentCard } from "../../components/brand/BrandFulfillmentCard";
 import ApiDropOrgTable, {
   AddressPending,
 } from "../../components/brand/ApiDropOrgTable";
@@ -47,7 +48,7 @@ import { cn } from "../../theme/cn";
 import { useMdUp } from "../../hooks/useMdUp";
 import CopyPublicDropUrl from "../../components/drop/CopyPublicDropUrl";
 import { shortDate } from "../../utils/dropStatus";
-import { ENDED_DECISIONS } from "../../utils/dropStage";
+import { ENDED_DECISIONS, FULFILLMENT_MODE_LABEL } from "../../utils/dropStage";
 import { displayableImageSrc, RemoteImage } from "../../components/ui/RemoteImage";
 import { formatDateTime } from "../../components/admin/labels";
 
@@ -655,9 +656,19 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
               value={`${formatDateTime(detail.applyCloseAt)} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`}
             />
             <ConfigurationValue label="Campaign hashtag" value={detail.campaignHashtag || "Not set"} />
+            <ConfigurationValue
+              label="Fulfillment"
+              value={
+                FULFILLMENT_MODE_LABEL[
+                  (detail.fulfillmentMode ?? "physical") as keyof typeof FULFILLMENT_MODE_LABEL
+                ]
+              }
+            />
           </dl>
         </div>
       </Card>
+
+      {stage !== "canceled" ? <BrandFulfillmentCard detail={detail} /> : null}
 
       {canEditCreative && editOpen ? (
         <BrandCampaignModal detail={detail} onClose={() => setEditOpen(false)} />

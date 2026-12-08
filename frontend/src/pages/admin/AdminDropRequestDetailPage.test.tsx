@@ -321,7 +321,9 @@ describe("AdminDropRequestDetailPage", () => {
       applyOpenAt: fieldTime("open-at"), applyCloseAt: fieldTime("close-at"),
       totalProductUnits: edit ? 96 : null, campaignHashtag: edit ? "testdrop" : null,
       brandCanEditCreative: edit,
-      ...(edit ? { fulfillmentMode: "physical" } : {}),
+      ...(edit
+        ? { fulfillmentMode: "physical", fulfillmentInstructions: null }
+        : {}),
     };
     await act(async () => { saveButton().click(); });
     expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledTimes(1);

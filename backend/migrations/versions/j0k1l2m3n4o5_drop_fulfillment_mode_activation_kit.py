@@ -5,9 +5,10 @@ Revises: i9j0k1l2m3n4
 Create Date: 2026-12-07 00:00:00.000000
 
 Activation-kit MVP: a drop can now be fulfilled via ``physical`` shipping
-(unchanged default), or ``link``/``instructions`` with no shipment at all.
-Non-physical accepted seats activate via a per-seat kit (code/url/
-instructions), stored in the new table below.
+(unchanged default), or ``code``/``link``/``instructions`` with no shipment at
+all. A ``drops.fulfillment_instructions`` column holds the drop-wide guidance;
+non-physical accepted seats add a per-seat activation kit (code/url/
+instructions) in the new table below.
 """
 
 from typing import Sequence, Union
@@ -24,6 +25,7 @@ depends_on: Union[str, Sequence[str], None] = None
 # CREATE/DROP it explicitly below (mirrors ``org_category`` in f5058547fe53).
 fulfillment_mode = sa.Enum(
     "physical",
+    "code",
     "link",
     "instructions",
     name="fulfillment_mode",
@@ -43,6 +45,8 @@ def upgrade() -> None:
             server_default="physical",
         ),
     )
+    # Drop-wide activation guidance; NULL until someone writes it.
+    op.add_column("drops", sa.Column("fulfillment_instructions", sa.Text(), nullable=True))
 
     op.create_table(
         "drop_application_activation_kits",
@@ -76,6 +80,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Downgrade schema."""
     op.drop_table("drop_application_activation_kits")
+    op.drop_column("drops", "fulfillment_instructions")
     op.drop_column("drops", "fulfillment_mode")
     # Alembic does not drop the PG enum type on column drop — do it explicitly so
     # a re-`upgrade head` doesn't fail with "type fulfillment_mode already exists"

@@ -1806,6 +1806,26 @@ export interface paths {
         patch: operations["patch_brand_drop_creative_api_brands_me_drops__drop_id__patch"];
         trace?: never;
     };
+    "/api/brands/me/drops/{drop_id}/applications/{application_id}/activation-kit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Brand Activation Kit
+         * @description Set one accepted seat's code/link/note; mode rules live in the service.
+         */
+        put: operations["put_brand_activation_kit_api_brands_me_drops__drop_id__applications__application_id__activation_kit_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/brands/me/drops/{drop_id}/applications/{application_id}/decision": {
         parameters: {
             query?: never;
@@ -1860,6 +1880,26 @@ export interface paths {
         head?: never;
         /** Update Brand Shipment */
         patch: operations["update_brand_shipment_api_brands_me_drops__drop_id__applications__application_id__shipments__shipment_id__patch"];
+        trace?: never;
+    };
+    "/api/brands/me/drops/{drop_id}/fulfillment-instructions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Brand Fulfillment Instructions
+         * @description Write the drop-wide activation guidance (editable until canceled).
+         */
+        put: operations["put_brand_fulfillment_instructions_api_brands_me_drops__drop_id__fulfillment_instructions_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/brands/me/drops/{drop_id}/send-decisions": {
@@ -2687,6 +2727,22 @@ export interface components {
             /** Url */
             url: string | null;
         };
+        /**
+         * ActivationKitUpsertRequest
+         * @description Bounds match the columns so an oversized value is a 422, not a DB error.
+         *
+         *     Blank/whitespace-only values normalize to ``None``. Which field is legal
+         *     depends on ``drops.fulfillment_mode`` and is checked in the service
+         *     (``app.services.activation_kits.upsert_activation_kit``).
+         */
+        ActivationKitUpsertRequest: {
+            /** Code */
+            code?: string | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Url */
+            url?: string | null;
+        };
         /** AddressPreviewResponse */
         AddressPreviewResponse: {
             /** Deliveryaddress */
@@ -3160,6 +3216,8 @@ export interface components {
             capacityTotal?: number | null;
             /** Description */
             description?: string | null;
+            /** Fulfillmentinstructions */
+            fulfillmentInstructions?: string | null;
             fulfillmentMode?: components["schemas"]["FulfillmentMode"] | null;
             /** Image */
             image?: string | null;
@@ -3242,6 +3300,8 @@ export interface components {
             description: string;
             /** Droprequestid */
             dropRequestId?: string | null;
+            /** Fulfillmentinstructions */
+            fulfillmentInstructions?: string | null;
             fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /** Hiddenat */
             hiddenAt?: number | null;
@@ -3955,21 +4015,6 @@ export interface components {
             /** Stage */
             stage: string;
         };
-        /**
-         * AdminUpsertActivationKitRequest
-         * @description Bounds match the columns so an oversized value is a 422, not a DB error.
-         *
-         *     Blank/whitespace-only values normalize to ``None`` — a kit row holding only
-         *     blanks would mark a seat Ready with nothing to show the org.
-         */
-        AdminUpsertActivationKitRequest: {
-            /** Code */
-            code?: string | null;
-            /** Instructions */
-            instructions?: string | null;
-            /** Url */
-            url?: string | null;
-        };
         /** AdminVerificationState */
         AdminVerificationState: {
             /** Latestexpiresat */
@@ -4203,6 +4248,8 @@ export interface components {
             createdAt: number;
             /** Description */
             description: string;
+            /** Fulfillmentinstructions */
+            fulfillmentInstructions?: string | null;
             fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
@@ -4579,6 +4626,8 @@ export interface components {
              * Format: uuid
              */
             dropId: string;
+            /** Fulfillmentinstructions */
+            fulfillmentInstructions?: string | null;
             fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
@@ -4628,6 +4677,8 @@ export interface components {
              * Format: uuid
              */
             dropId: string;
+            /** Fulfillmentinstructions */
+            fulfillmentInstructions?: string | null;
             fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
@@ -5677,16 +5728,25 @@ export interface components {
             email: string;
         };
         /**
+         * FulfillmentInstructionsPatch
+         * @description Brand/admin write of the drop-wide activation guidance (all modes).
+         */
+        FulfillmentInstructionsPatch: {
+            /** Instructions */
+            instructions?: string | null;
+        };
+        /**
          * FulfillmentMode
          * @description How a drop reaches an accepted org (``drops.fulfillment_mode``).
          *
          *     ``physical`` (default) ships product and keeps the existing
-         *     shipped/delivered lifecycle. ``link`` and ``instructions`` skip shipping
-         *     entirely; an accepted seat activates via a per-seat activation kit
-         *     instead (see :class:`app.models.activation_kit.DropApplicationActivationKit`).
+         *     shipped/delivered lifecycle. ``code``, ``link`` and ``instructions`` skip
+         *     shipping entirely; an accepted seat activates via a per-seat activation
+         *     kit plus the drop-wide ``drops.fulfillment_instructions`` instead (see
+         *     :class:`app.models.activation_kit.DropApplicationActivationKit`).
          * @enum {string}
          */
-        FulfillmentMode: "physical" | "link" | "instructions";
+        FulfillmentMode: "physical" | "code" | "link" | "instructions";
         /** HealthStatusResponse */
         HealthStatusResponse: {
             /** Status */
@@ -6396,8 +6456,9 @@ export interface components {
          *     accepted seats whose decision went out have progress.
          *
          *     ``READY`` is the non-physical counterpart of the shipped/delivered chain:
-         *     a seat on a ``link``/``instructions`` drop that has an activation kit is
-         *     ready to activate (nothing to ship). Physical seats never report it.
+         *     a seat is ready when its mode's activation content exists — a code for
+         *     ``code``, a link for ``link``, and any activation text for ``instructions``.
+         *     Physical seats never report it.
          * @enum {string}
          */
         SeatProgress: "accepted" | "ready" | "shipped" | "delivered" | "posted";
@@ -6654,7 +6715,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminUpsertActivationKitRequest"];
+                "application/json": components["schemas"]["ActivationKitUpsertRequest"];
             };
         };
         responses: {
@@ -9894,6 +9955,44 @@ export interface operations {
             };
         };
     };
+    put_brand_activation_kit_api_brands_me_drops__drop_id__applications__application_id__activation_kit_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                drop_id: string;
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivationKitUpsertRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_ActivationKitItem_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
     put_seat_decision_api_brands_me_drops__drop_id__applications__application_id__decision_put: {
         parameters: {
             query?: never;
@@ -10065,6 +10164,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataResponse_ShipmentItem_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
+    put_brand_fulfillment_instructions_api_brands_me_drops__drop_id__fulfillment_instructions_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                drop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FulfillmentInstructionsPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_BrandDropDetailResponse_"];
                 };
             };
             /** @description Unprocessable Entity */

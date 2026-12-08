@@ -1,4 +1,4 @@
-"""Shared activation-kit payload (admin, org campaigns, brand drop detail)."""
+"""Shared activation-kit payload (admin, brand, org campaigns)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,9 @@ from pydantic import Field, field_validator
 
 from app.schemas.common import CamelModel
 
+# Both actors write the same two payloads; the service enforces the mode.
+INSTRUCTIONS_MAX = 2000
+
 
 class ActivationKitItem(CamelModel):
     id: uuid.UUID
@@ -17,16 +20,17 @@ class ActivationKitItem(CamelModel):
     instructions: str | None
 
 
-class AdminUpsertActivationKitRequest(CamelModel):
+class ActivationKitUpsertRequest(CamelModel):
     """Bounds match the columns so an oversized value is a 422, not a DB error.
 
-    Blank/whitespace-only values normalize to ``None`` — a kit row holding only
-    blanks would mark a seat Ready with nothing to show the org.
+    Blank/whitespace-only values normalize to ``None``. Which field is legal
+    depends on ``drops.fulfillment_mode`` and is checked in the service
+    (``app.services.activation_kits.upsert_activation_kit``).
     """
 
     code: str | None = Field(default=None, max_length=120)
     url: str | None = Field(default=None, max_length=1024)
-    instructions: str | None = Field(default=None, max_length=2000)
+    instructions: str | None = Field(default=None, max_length=INSTRUCTIONS_MAX)
 
     @field_validator("code", "url", "instructions", mode="before")
     @classmethod
@@ -46,4 +50,18 @@ class AdminUpsertActivationKitRequest(CamelModel):
         parsed = urlparse(value)
         if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
             raise ValueError("Link must be a valid https:// or http:// URL")
+        return value
+
+
+class FulfillmentInstructionsPatch(CamelModel):
+    """Brand/admin write of the drop-wide activation guidance (all modes)."""
+
+    instructions: str | None = Field(default=None, max_length=INSTRUCTIONS_MAX)
+
+    @field_validator("instructions", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
         return value

@@ -921,6 +921,7 @@ export type AdminDropConfigPatch = {
   location?: string;
   brandCanEditCreative?: boolean;
   fulfillmentMode?: FulfillmentMode;
+  fulfillmentInstructions?: string | null;
 };
 
 export type AdminDropCreateInput = {

@@ -130,18 +130,40 @@ function DeliveredControl({ detail }: { detail: CampaignDetail }) {
 const backLink = <BackLink to="/org/campaigns">Back to My campaigns</BackLink>;
 
 /** What the org sees instead of shipping on a link/instructions drop. */
-function ActivationKitPanel({ kit, posted }: { kit: CampaignDetail["activationKit"]; posted: boolean }) {
-  if (!kit || (kit.code == null && kit.url == null && kit.instructions == null)) {
-    // A seat can post before BUZZ fills the kit in; don't claim it's pending then.
+function ActivationKitPanel({
+  kit,
+  wideInstructions,
+  mode,
+  posted,
+}: {
+  kit: CampaignDetail["activationKit"];
+  wideInstructions: CampaignDetail["fulfillmentInstructions"];
+  mode: CampaignDetail["fulfillmentMode"];
+  posted: boolean;
+}) {
+  const hasKit = Boolean(
+    kit && (kit.code != null || kit.url != null || kit.instructions != null),
+  );
+  if (!hasKit && !wideInstructions) {
+    // A seat can post before the details are filled in; don't claim it's pending then.
     if (posted) return null;
-    return <StatePanel>BUZZ is still preparing your activation kit. Check back soon.</StatePanel>;
+    return <StatePanel>This brand is still preparing your details. Check back soon.</StatePanel>;
   }
   return (
     <div className="flex flex-col gap-3">
-      {kit.code ? <CopyField label="code" value={kit.code} testId="activation-kit-code" size="compact" /> : null}
-      {kit.url ? <CopyField label="link" value={kit.url} testId="activation-kit-url" size="compact" /> : null}
-      {kit.instructions ? (
-        <p className={cn(TEXT.body, "whitespace-pre-wrap text-muted")}>{kit.instructions}</p>
+      {wideInstructions ? (
+        <p className={cn(TEXT.body, "whitespace-pre-wrap text-muted")}>{wideInstructions}</p>
+      ) : null}
+      {mode === "code" && kit?.code ? (
+        <CopyField label="code" value={kit.code} testId="activation-kit-code" size="compact" />
+      ) : null}
+      {mode === "link" && kit?.url ? (
+        <CopyField label="link" value={kit.url} testId="activation-kit-url" size="compact" />
+      ) : null}
+      {mode === "instructions" && kit?.instructions ? (
+        <p className={cn(SURFACE.inset, TEXT.body, "whitespace-pre-wrap p-4 text-muted")}>
+          {kit.instructions}
+        </p>
       ) : null}
     </div>
   );
@@ -152,7 +174,13 @@ function acceptedCopy(mode: CampaignDetail["fulfillmentMode"]): { title: string;
   if (mode == null || mode === "physical") {
     return { title: "Accepted", description: "Accepted — awaiting shipping." };
   }
-  return { title: "Your activation kit", description: "Accepted — ready to activate." };
+  if (mode === "code") {
+    return { title: "Your code", description: "Accepted — your code is below." };
+  }
+  if (mode === "link") {
+    return { title: "Your link", description: "Accepted — your link is below." };
+  }
+  return { title: "Your instructions", description: "Accepted — here is what to post." };
 }
 
 /** What the org reads at each step of its own seat (plan §3.3), once accepted. */
@@ -250,10 +278,11 @@ function ApiCampaignDetail() {
   // Absent (older payloads/tests) means physical: never hide shipping on a guess.
   const physical = detail.fulfillmentMode == null || detail.fulfillmentMode === "physical";
   const hasKitContent = Boolean(
-    detail.activationKit &&
-      (detail.activationKit.code != null ||
-        detail.activationKit.url != null ||
-        detail.activationKit.instructions != null),
+    detail.fulfillmentInstructions ||
+      (detail.activationKit &&
+        (detail.activationKit.code != null ||
+          detail.activationKit.url != null ||
+          detail.activationKit.instructions != null)),
   );
   // Keep a filled activation kit visible after wrap-up so the org still has its
   // code/link during the post-wrap grace window, and skip an empty card when posted without a kit.
@@ -311,11 +340,16 @@ function ApiCampaignDetail() {
             <Card kind="panel" pad="card">
               <CardHeader
                 className={onTheWay || showKitCard ? "mb-5" : "mb-0"}
-                title={seatCopy?.title ?? (showKitCard ? "Your activation kit" : "Shipments")}
+                title={seatCopy?.title ?? (showKitCard ? acceptedCopy(detail.fulfillmentMode).title : "Shipments")}
                 description={seatCopy?.description}
               />
               {showKitCard ? (
-                <ActivationKitPanel kit={detail.activationKit} posted={status === "posted"} />
+                <ActivationKitPanel
+                  kit={detail.activationKit}
+                  wideInstructions={detail.fulfillmentInstructions}
+                  mode={detail.fulfillmentMode}
+                  posted={status === "posted"}
+                />
               ) : onTheWay ? (
                 <>
                   <OrgTracking shipments={shipments} />

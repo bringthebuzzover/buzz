@@ -12,6 +12,7 @@ const mockDecide = jest.fn();
 const mockSend = jest.fn();
 const mockShipment = jest.fn();
 const mockPatchCreative = jest.fn();
+const mockFulfillment = { putInstructions: jest.fn(), putKit: jest.fn() };
 let mockPatchCreativePending = false;
 
 jest.mock("../../api/hooks/useBrandHooks", () => ({
@@ -24,6 +25,14 @@ jest.mock("../../api/hooks/useBrandHooks", () => ({
   usePatchBrandDropCreative: () => ({
     mutateAsync: mockPatchCreative,
     isPending: mockPatchCreativePending,
+  }),
+  usePutBrandFulfillmentInstructions: () => ({
+    mutateAsync: mockFulfillment.putInstructions,
+    isPending: false,
+  }),
+  usePutBrandActivationKit: () => ({
+    mutateAsync: mockFulfillment.putKit,
+    isPending: false,
   }),
 }));
 

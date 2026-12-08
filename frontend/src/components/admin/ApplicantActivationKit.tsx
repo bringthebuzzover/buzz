@@ -1,6 +1,6 @@
 /**
  * Admin applicants "Shipping" cell replacement for non-physical drops: a chip
- * that opens a modal to set the seat's code / link / instructions, mirroring
+ * that opens a modal to set the seat's code / link / note, mirroring
  * `ApplicantShipping`'s chip-opens-modal shape.
  */
 import { useState, type FormEvent } from "react";
@@ -10,41 +10,55 @@ import {
   useSetApplicantActivationKit,
   type AdminApplicant,
 } from "../../api/hooks/useAdminHooks";
-import { Button, TextArea, TextField } from "../forms/controls";
+import { Button } from "../forms/controls";
 import { Chip } from "../ui/Chip";
 import { Modal, ModalActions } from "../ui/Modal";
 import { ErrorNote } from "./AdminPrimitives";
+import {
+  ActivationKitFields,
+  kitIsSet,
+  kitPayload,
+  type ActivationKitDraft,
+} from "../fulfillment/ActivationKitFields";
 import { focusRingClass } from "../../theme/controls";
 import { cn } from "../../theme/cn";
+import { fulfillmentArtifact, type FulfillmentMode } from "../../utils/dropStage";
 
-type Props = { dropId: string; applicant: AdminApplicant; live: boolean };
-
-function hasKit(kit: AdminApplicant["activationKit"]): boolean {
-  return kit != null && (kit.code != null || kit.url != null || kit.instructions != null);
-}
+type Props = {
+  dropId: string;
+  applicant: AdminApplicant;
+  live: boolean;
+  mode: FulfillmentMode;
+};
 
 /** The chip and its modal only on a live (accepted, sent) seat. */
-export function ApplicantActivationKit({ dropId, applicant, live }: Props) {
+export function ApplicantActivationKit({ dropId, applicant, live, mode }: Props) {
   const [open, setOpen] = useState(false);
   if (!live) return <span className="text-xs font-medium text-quiet">—</span>;
-  const set = hasKit(applicant.activationKit);
+  const set = kitIsSet(mode, applicant.activationKit);
+  const artifact = fulfillmentArtifact(mode);
   return (
     <div className="flex flex-col items-start gap-1">
       <button
         type="button"
         data-testid={`activation-kit-${applicant.id}`}
         aria-haspopup="dialog"
-        aria-label={`${set ? "Kit set" : "No kit yet"} – activation kit for ${applicant.orgName}`}
+        aria-label={`${set ? "Set" : "No"} ${artifact} – activation kit for ${applicant.orgName}`}
         className={cn("max-w-full rounded-full text-left", focusRingClass)}
         onClick={() => setOpen(true)}
       >
         <Chip tone={set ? "success" : "warn"} dot className="max-md:whitespace-normal">
-          {set ? "Kit set" : "No kit yet"}
+          {set ? `${artifact[0].toUpperCase()}${artifact.slice(1)} set` : "No kit yet"}
           <ChevronRight size={12} aria-hidden />
         </Chip>
       </button>
       {open && (
-        <ActivationKitModal dropId={dropId} applicant={applicant} onClose={() => setOpen(false)} />
+        <ActivationKitModal
+          dropId={dropId}
+          applicant={applicant}
+          mode={mode}
+          onClose={() => setOpen(false)}
+        />
       )}
     </div>
   );
@@ -53,13 +67,16 @@ export function ApplicantActivationKit({ dropId, applicant, live }: Props) {
 function ActivationKitModal({
   dropId,
   applicant,
+  mode,
   onClose,
-}: Pick<Props, "dropId" | "applicant"> & { onClose: () => void }) {
+}: Pick<Props, "dropId" | "applicant" | "mode"> & { onClose: () => void }) {
   const set = useSetApplicantActivationKit(dropId, applicant.id);
   const kit = applicant.activationKit;
-  const [code, setCode] = useState(kit?.code ?? "");
-  const [url, setUrl] = useState(kit?.url ?? "");
-  const [instructions, setInstructions] = useState(kit?.instructions ?? "");
+  const [draft, setDraft] = useState<ActivationKitDraft>({
+    code: kit?.code ?? "",
+    url: kit?.url ?? "",
+    instructions: kit?.instructions ?? "",
+  });
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -68,11 +85,7 @@ function ActivationKitModal({
     setError(null);
     setFieldErrors({});
     try {
-      await set.mutateAsync({
-        code: code.trim() || null,
-        url: url.trim() || null,
-        instructions: instructions.trim() || null,
-      });
+      await set.mutateAsync(kitPayload(mode, draft));
       onClose();
     } catch (err) {
       const parsed = userFacingApiError(err, "Could not save the activation kit.");
@@ -88,40 +101,24 @@ function ActivationKitModal({
   return (
     <Modal
       title={`Activation kit · ${applicant.orgName}`}
-      description="What this organization sees instead of a shipment: a code, a link, instructions — or a mix."
+      description={
+        mode === "code"
+          ? "The code this organization shares for the campaign."
+          : mode === "link"
+            ? "The link this organization shares for the campaign."
+            : "An optional note for this organization. The drop-wide instructions apply to everyone."
+      }
       dismissible={!set.isPending}
       onClose={onClose}
     >
       <form noValidate className="flex flex-col gap-4" onSubmit={(e) => void onSave(e)}>
         {error && <ErrorNote>{error}</ErrorNote>}
-        <TextField
-          id={`activation-kit-code-${applicant.id}`}
-          label="Code"
-          size="compact"
-          maxLength={120}
-          value={code}
-          error={fieldErrors.code}
-          onChange={(e) => setCode(e.target.value)}
-        />
-        <TextField
-          id={`activation-kit-url-${applicant.id}`}
-          label="Link"
-          type="url"
-          size="compact"
-          maxLength={1024}
-          value={url}
-          error={fieldErrors.url}
-          onChange={(e) => setUrl(e.target.value)}
-        />
-        <TextArea
-          id={`activation-kit-instructions-${applicant.id}`}
-          label="Instructions"
-          size="compact"
-          rows={4}
-          maxLength={2000}
-          value={instructions}
-          error={fieldErrors.instructions}
-          onChange={(e) => setInstructions(e.target.value)}
+        <ActivationKitFields
+          mode={mode}
+          idPrefix={`activation-kit-${applicant.id}`}
+          value={draft}
+          fieldErrors={fieldErrors}
+          onChange={setDraft}
         />
         <ModalActions onCancel={onClose} cancelDisabled={set.isPending}>
           <Button

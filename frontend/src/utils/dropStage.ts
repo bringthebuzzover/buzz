@@ -60,5 +60,26 @@ export const SEAT_PROGRESS_LABEL: Record<SeatProgress, string> = {
 /** How a drop reaches an accepted org — frontend mirror of `FulfillmentMode`. */
 export type FulfillmentMode = components["schemas"]["FulfillmentMode"];
 
+export const FULFILLMENT_MODE_LABEL: Record<FulfillmentMode, string> = {
+  physical: "Physical product",
+  code: "Referral code",
+  link: "Referral link",
+  instructions: "Instructions",
+};
+
+export const FULFILLMENT_MODE_HINT: Record<FulfillmentMode, string> = {
+  physical: "BUZZ ships product to each accepted organization.",
+  code: "Each organization gets its own code to share.",
+  link: "Each organization gets its own link to share.",
+  instructions: "Each organization reads what to post and how.",
+};
+
+/** Per-mode artifact noun for labels and placeholders. */
+export function fulfillmentArtifact(mode: FulfillmentMode): string {
+  if (mode === "code") return "code";
+  if (mode === "link") return "link";
+  return "note";
+}
+
 /** A seat ends by withdrawal or removal (final at once; mirrors the backend). */
 export const ENDED_DECISIONS: ReadonlySet<string> = new Set(["withdrew", "removed"]);

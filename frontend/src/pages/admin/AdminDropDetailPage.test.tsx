@@ -508,23 +508,23 @@ describe("AdminDropDetailPage", () => {
     act(() => chip.click());
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog.textContent).toContain("Activation kit · Kappa");
-    const codeInput = dialog.querySelector(
-      '[id^="activation-kit-code-"]',
+    const urlInput = dialog.querySelector(
+      'input[id$="-url"]',
     ) as HTMLInputElement;
     act(() => {
       const setter = Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
         "value",
       )?.set;
-      setter?.call(codeInput, "TESTCODE");
-      codeInput.dispatchEvent(new Event("input", { bubbles: true }));
+      setter?.call(urlInput, "https://example.com/x");
+      urlInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => {
       (
         dialog.querySelector('[data-testid="activation-kit-save-app-3"]') as HTMLButtonElement
       ).click();
     });
-    expect(mockSetKit).toHaveBeenCalledWith({ code: "TESTCODE", url: null, instructions: null });
+    expect(mockSetKit).toHaveBeenCalledWith({ url: "https://example.com/x" });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 

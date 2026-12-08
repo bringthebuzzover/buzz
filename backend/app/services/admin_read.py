@@ -1228,6 +1228,7 @@ async def get_drop_detail(db: AsyncSession, drop_id: UUID) -> dict[str, Any]:
         "campaign_hashtag": drop.campaign_hashtag,
         "brand_can_edit_creative": drop.brand_can_edit_creative,
         "fulfillment_mode": drop.fulfillment_mode,
+        "fulfillment_instructions": drop.fulfillment_instructions,
         "needs_tracking": (
             await db.scalar(
                 select(Drop.id).where(Drop.id == drop.id, *unshipped_live_seat_clause())
