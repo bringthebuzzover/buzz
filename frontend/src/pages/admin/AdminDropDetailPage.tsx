@@ -238,12 +238,22 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
     }
   };
 
+  // Mirrors the API lock: a mode cannot change once any seat exists as a
+  // record — accepted, delivered, shipped, or carrying an activation kit.
+  const fulfillmentLocked = data.applicants.some(
+    (a) =>
+      a.decision === "accepted" ||
+      a.deliveredAt != null ||
+      (a.shipments?.length ?? 0) > 0 ||
+      a.activationKit != null,
+  );
+
   return (
     <div>
       <DropFormFields
         form={form} setField={setField} prefix="drop-config"
         disabled={patch.isPending} copyOnly={copyOnly}
-        fulfillmentLocked={data.applicants.some((a) => a.decision === "accepted")}
+        fulfillmentLocked={fulfillmentLocked}
         clearUnits={clearUnits} setClearUnits={setClearUnits}
         clearHashtag={clearHashtag} setClearHashtag={setClearHashtag}
       />

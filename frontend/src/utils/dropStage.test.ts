@@ -43,7 +43,8 @@ describe("deriveOrgCampaignStatus", () => {
   });
 
   it("shows a live seat's own progress from the API", () => {
-    for (const progress of ["accepted", "shipped", "delivered", "posted"] as const) {
+    const progresses = ["accepted", "ready", "shipped", "delivered", "posted"] as const;
+    for (const progress of progresses) {
       expect(deriveOrgCampaignStatus({ decision: "accepted", stage: "live", progress })).toBe(
         progress,
       );

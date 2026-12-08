@@ -762,6 +762,48 @@ describe("AdminDropDetailPage", () => {
     expect(mockPatch).toHaveBeenCalledWith(expected);
   });
 
+  it("locks the fulfillment mode when a seat exists only as a kit", () => {
+    // The API locks the mode on any kit, delivered seat, or shipment, not just
+    // an accepted decision — a withdrawn seat keeps its record.
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({
+        publishedAt: now,
+        stage: "selecting",
+        applicants: [
+          {
+            id: "app-1",
+            orgId: "org-1",
+            userId: "user-1",
+            orgName: "Theta",
+            university: "Cornell",
+            instagramHandle: "theta",
+            followerCount: 10,
+            deliveryAddress: null,
+            shippingCity: null,
+            shippingState: null,
+            accountErased: false,
+            decision: "withdrawn",
+            allocatedUnits: null,
+            pitch: null,
+            shipments: [],
+            linkedPostCount: 0,
+            appliedAt: now,
+            decisionAt: now,
+            decisionSentAt: now,
+            activationKit: { id: "kit-1", code: "CODE1", url: null, instructions: null },
+            deliveredAt: null,
+          },
+        ],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1?tab=config");
+    expect(
+      (container.querySelector("#drop-config-fulfillment-mode") as HTMLSelectElement).disabled,
+    ).toBe(true);
+  });
+
   it("saves a changed fulfillment mode from Config", async () => {
     mockPatch.mockClear();
     mockUseAdminDrop.mockReturnValue({
@@ -808,7 +850,7 @@ describe("AdminDropDetailPage", () => {
       path: "/admin/drops/:dropId",
     });
     const field = () =>
-      container.querySelector<HTMLTextAreaElement>(
+      document.querySelector<HTMLTextAreaElement>(
         '[data-testid="drop-config-fulfillment-instructions"]',
       ) as HTMLTextAreaElement;
     expect(field().value).toBe("Old text");
@@ -821,7 +863,7 @@ describe("AdminDropDetailPage", () => {
     rerender(<AdminDropDetailPage />);
     expect(field().value).toBe("New text");
     await act(async () =>
-      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+      (document.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
     );
     expect(mockPatch).not.toHaveBeenCalled();
     expect(container.textContent).toContain("No changes to save.");
