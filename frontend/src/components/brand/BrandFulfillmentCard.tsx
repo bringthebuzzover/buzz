@@ -83,7 +83,11 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
             <Chip tone={missing === 0 ? "success" : "warn"} dot>
               {missing === 0
                 ? "All accepted orgs have their details"
-                : `${missing} of ${accepted.length} still need ${fulfillmentArtifact(mode)}s`}
+                : `${missing} of ${accepted.length} still need ${
+                    missing === 1
+                      ? `a ${fulfillmentArtifact(mode)}`
+                      : `${fulfillmentArtifact(mode)}s`
+                  }`}
             </Chip>
           ) : undefined
         }

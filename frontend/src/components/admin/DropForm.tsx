@@ -325,7 +325,7 @@ export function DropFormFields({
               disabled={logisticsLocked || fulfillmentLocked}
               hint={
                 fulfillmentLocked
-                  ? "Fulfillment is locked because an organization is already accepted on this drop."
+                  ? "How this drop is fulfilled is locked once an organization is accepted. The instructions below stay editable."
                   : "Code/link/instructions drops skip shipping; each accepted org gets its own activation detail."
               }
               onChange={(e) => setField("fulfillmentMode", e.target.value as FulfillmentMode)}
