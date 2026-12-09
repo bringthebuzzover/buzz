@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
 from app.exceptions import BuzzAPIException
+from app.models.activation_kit import DropApplicationActivationKit
 from app.models.application import DropApplication
 from app.models.brand import Brand
 from app.models.brand_invite_token import BrandInviteToken
@@ -150,6 +151,14 @@ TABLES: dict[str, TableSpec] = {
         hidden=frozenset(),
         patchable=frozenset({"tracking_number", "carrier"}),
         filterable=frozenset({"id", "application_id", "carrier"}),
+    ),
+    # Non-physical seats: the per-seat code, link, or note. Read-only here —
+    # the mode rules live in upsert_activation_kit, not in a raw row patch.
+    "drop_application_activation_kits": TableSpec(
+        DropApplicationActivationKit,
+        hidden=frozenset(),
+        patchable=frozenset(),
+        filterable=frozenset({"id", "application_id"}),
     ),
     "social_posts": TableSpec(
         SocialPost,

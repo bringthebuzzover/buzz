@@ -246,6 +246,40 @@ describe("AdminDropRequestDetailPage", () => {
     expect(prefill.disabled).toBe(true);
   });
 
+  it("keeps the editor disabled when the linked draft fails to load", () => {
+    // A converted ticket with no loaded draft is not a blank slate; saving
+    // would try to create a second drop for the same ticket.
+    mockUseAdminDropRequest.mockReturnValue({
+      data: {
+        ...openTicket,
+        status: "converted",
+        convertedDropId: "drop-1",
+      },
+      isPending: false,
+      isError: false,
+    });
+    mockUseAdminDrop.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      isError: true,
+    });
+
+    container = renderWithProviders(<AdminDropRequestDetailPage />, {
+      route: "/admin/requests/req-1",
+      path: "/admin/requests/:requestId",
+    }).container;
+
+    expect(container.textContent).toContain("Could not load the linked drop.");
+    const save = container.querySelector(
+      '[data-testid="save-draft"]',
+    ) as HTMLButtonElement;
+    const title = container.querySelector(
+      '[data-testid="draft-title"]',
+    ) as HTMLInputElement;
+    expect(save.disabled).toBe(true);
+    expect(title.disabled).toBe(true);
+  });
+
   it("keeps draft-title / save-draft / publish-drop for an unpublished converted drop", () => {
     mockUseAdminDropRequest.mockReturnValue({
       data: {
@@ -357,7 +391,6 @@ describe("AdminDropRequestDetailPage", () => {
       totalProductUnits: edit ? 96 : null, campaignHashtag: edit ? "testdrop" : null,
       brandCanEditCreative: edit,
       fulfillmentMode: "physical",
-      ...(edit ? { fulfillmentInstructions: null } : {}),
     };
     await act(async () => { saveButton().click(); });
     expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledTimes(1);
@@ -585,6 +618,36 @@ describe("AdminDropRequestDetailPage", () => {
       (container.querySelector('[data-testid="draft-title"]') as HTMLInputElement).value,
     ).toBe("Fall Cold Brew");
     expect(container.textContent).toContain("Your fulfillment choice was kept.");
+  });
+
+  it("does not clear instructions this page never edits", async () => {
+    // The brand (or the drop config tab) owns this text. Saving a draft from
+    // the request page must leave it alone rather than write a blank.
+    const saved = {
+      ...linkedDrop(null),
+      fulfillmentInstructions: "Use your unique code at checkout.",
+    };
+    mockUseAdminDropRequest.mockReturnValue({
+      data: {
+        ...openTicket,
+        status: "converted",
+        convertedDropId: saved.id,
+      },
+      isPending: false,
+      isError: false,
+    });
+    mockUseAdminDrop.mockReturnValue({ data: saved, isPending: false, isError: false });
+    renderOpenTicket();
+    act(() => {
+      fillRequired(container, "https://cdn.example.test/hero.png");
+    });
+    await act(async () => {
+      saveButton().click();
+    });
+    expect(mockPatchDrop).toHaveBeenCalledTimes(1);
+    expect(mockPatchDrop.mock.calls[0][0]).not.toHaveProperty(
+      "fulfillmentInstructions",
+    );
   });
 
   it("drops the not-sure note once the admin picks a real mode", () => {

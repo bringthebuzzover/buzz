@@ -42,6 +42,8 @@ class TestAdminTablesCatalog:
         by_name = {item["name"]: item for item in res.json()["data"]}
         assert "users" in by_name
         assert "drop_application_shipments" in by_name
+        assert "drop_application_activation_kits" in by_name
+        assert by_name["drop_application_activation_kits"]["writable"] is False
         assert "org_ig_change_requests" in by_name
         assert "drop_apply_intents" in by_name
         assert by_name["drop_apply_intents"]["writable"] is False

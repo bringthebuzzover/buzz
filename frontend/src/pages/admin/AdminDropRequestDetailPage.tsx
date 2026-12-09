@@ -7,7 +7,7 @@
  * capacity, total units, and hashtag, and does not overwrite a fulfillment
  * mode the admin already changed.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   useAdminDrop,
@@ -98,6 +98,18 @@ function draftFromTicket(ticket: AdminDropRequest): DropFormState {
     ...emptyForm(),
     fulfillmentMode: fulfillmentModeFromIntent(ticket.fulfillmentIntent),
   };
+}
+
+/**
+ * The request page never shows fulfillment instructions: they live on drop
+ * config, and the brand can edit them from their own portal. Sending this
+ * page's empty field would clear text someone saved elsewhere, so it is always
+ * omitted here, on create and on update.
+ */
+function parseRequestDropForm(form: DropFormState) {
+  const { fulfillmentInstructions: _fulfillmentInstructions, ...body } =
+    parseDropForm(form);
+  return body;
 }
 
 function display(value: string | number | null | undefined): string {
@@ -284,12 +296,16 @@ function DraftEditor({
   const [fulfillmentTouched, setFulfillmentTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Load the saved draft into the form once. Later refetches of the same drop
+  // must not replace edits the admin has typed since.
+  const loadedDropId = useRef(linkedDrop?.id);
 
   useEffect(() => {
-    if (linkedDrop) {
+    if (linkedDrop && loadedDropId.current !== linkedDrop.id) {
+      loadedDropId.current = linkedDrop.id;
       setForm(dropToForm(linkedDrop));
-      // The saved drop is the truth. The editor stays disabled while it loads,
-      // so nothing typed here can be lost when it arrives.
+      // The editor stays disabled while the draft loads, so nothing typed here
+      // can be lost when it arrives.
       setFulfillmentTouched(false);
     }
   }, [linkedDrop]);
@@ -298,7 +314,13 @@ function DraftEditor({
     linkedDrop?.publishedAt != null || minted?.publishedAt != null;
   const ready = requiredReady(form);
   const busy =
-    create.isPending || patch.isPending || publish.isPending || linkedPending;
+    create.isPending ||
+    patch.isPending ||
+    publish.isPending ||
+    linkedPending ||
+    // A converted ticket whose draft failed to load is not a blank slate:
+    // saving would try to create a second drop for the same ticket.
+    linkedError;
 
   const setField = <K extends keyof DropFormState>(
     key: K,
@@ -312,18 +334,16 @@ function DraftEditor({
     setError(null);
     setNotice(null);
     try {
-      const body = parseDropForm(form);
+      const body = parseRequestDropForm(form);
       if (drop) {
         await patch.mutateAsync(body);
         setNotice("Draft updated.");
       } else {
-        // Instructions stay a config-page edit. Mode is sent now so conversion
-        // does not leave every new drop on physical.
-        const { fulfillmentInstructions: _fulfillmentInstructions, ...createBody } = body;
+        // Mode is sent now so conversion does not leave every new drop on physical.
         const created = (await create.mutateAsync({
           brandId: ticket.brandId,
           dropRequestId: ticket.id,
-          ...createBody,
+          ...body,
         })) as AdminDropDetail | undefined;
         if (created?.id) setMinted(created);
         setNotice("Draft saved. You can publish when ready.");
@@ -347,7 +367,7 @@ function DraftEditor({
       return;
     }
     try {
-      await patch.mutateAsync(parseDropForm(form));
+      await patch.mutateAsync(parseRequestDropForm(form));
       await publish.mutateAsync(undefined);
       setMinted({ ...drop, publishedAt: Date.now() });
       setNotice("Drop published. Brand was emailed the monitor link.");

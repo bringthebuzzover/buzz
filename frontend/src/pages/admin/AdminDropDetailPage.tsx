@@ -150,6 +150,7 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   const patch = usePatchAdminDropConfig(data.id);
   const publish = usePublishDrop(data.id);
   // After wrap-up only the copy (title, story, image, location) can change.
+  // Fulfillment instructions stay editable, so they are handled separately.
   const copyOnly = data.stage === "wrapped";
   const unpublished = data.publishedAt == null;
   const [form, setForm] = useState(() => dropToForm(data));

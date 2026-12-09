@@ -24,21 +24,18 @@ export function FulfillmentIntentField({
 }) {
   const id = useId();
   const errorId = `${id}-error`;
-  const legendId = `${id}-legend`;
 
   return (
-    <fieldset className="min-w-0 border-0 p-0" disabled={disabled}>
-      <legend id={legendId} className={fieldLabelClass}>
-        How will it reach orgs?
-      </legend>
-      <div
-        role="radiogroup"
-        aria-labelledby={legendId}
-        aria-required="true"
-        aria-describedby={error ? errorId : undefined}
-        aria-invalid={error ? true : undefined}
-        className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2"
-      >
+    // The fieldset's legend names the group once. A second labeled radiogroup
+    // inside it would make screen readers announce the same question twice.
+    <fieldset
+      className="min-w-0 border-0 p-0"
+      disabled={disabled}
+      aria-describedby={error ? errorId : undefined}
+      aria-invalid={error ? true : undefined}
+    >
+      <legend className={fieldLabelClass}>How will it reach orgs?</legend>
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
         {FULFILLMENT_INTENTS.map((intent) => (
           <label
             key={intent}
