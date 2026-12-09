@@ -111,8 +111,9 @@ async def shipments_by_application_ids(
 def unshipped_live_seat_clause() -> tuple[ColumnElement[bool], ...]:
     """Attention / KPI: an unwrapped *physical* drop with a live seat and no shipment yet.
 
-    ``link`` / ``instructions`` drops never ship, so they must not sit in the
-    "no tracking" attention queue or inflate ``live_seats_no_tracking``.
+    ``code`` / ``link`` / ``instructions`` drops never ship, so they must not
+    sit in the "no tracking" attention queue or inflate
+    ``live_seats_no_tracking``.
     """
 
     has_unshipped = exists(

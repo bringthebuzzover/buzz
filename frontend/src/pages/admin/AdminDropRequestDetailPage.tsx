@@ -313,11 +313,17 @@ function DraftEditor({
   const published =
     linkedDrop?.publishedAt != null || minted?.publishedAt != null;
   const ready = requiredReady(form);
+  // The linked drop can arrive one render before the effect above copies it
+  // into the form. Saving in that frame would send the ticket's mode over the
+  // draft's saved mode, so the editor stays disabled until the copy lands.
+  const linkedFormPending =
+    linkedDrop != null && loadedDropId.current !== linkedDrop.id;
   const busy =
     create.isPending ||
     patch.isPending ||
     publish.isPending ||
     linkedPending ||
+    linkedFormPending ||
     // A converted ticket whose draft failed to load is not a blank slate:
     // saving would try to create a second drop for the same ticket.
     linkedError;
@@ -470,8 +476,8 @@ function DraftEditor({
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Notice>
             How this drop is fulfilled starts from the request. Prefill also copies
-            title, location, capacity, total units, and the hashtag, and never
-            overwrites a fulfillment mode that is already set or changed. Nothing
+            title, location, capacity, total units, and the hashtag, and keeps a
+            mode the admin already changed or a saved draft already set. Nothing
             is saved until you save the draft.
           </Notice>
           <ActionButton

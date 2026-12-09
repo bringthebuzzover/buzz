@@ -56,8 +56,9 @@ class Drop(Base):
     )
     # How this drop reaches an accepted org (PRODUCT activation-kit MVP).
     # ``physical`` (default) ships product; ``code``/``link``/``instructions``
-    # skip shipping and activate via drop-wide instructions plus (except
-    # ``instructions``) a per-seat DropApplicationActivationKit.
+    # skip shipping and activate via drop-wide instructions plus a per-seat
+    # DropApplicationActivationKit (the code or link, or the optional seat note
+    # in ``instructions`` mode).
     fulfillment_mode: Mapped[FulfillmentMode] = mapped_column(
         FulfillmentModeEnum,
         nullable=False,
