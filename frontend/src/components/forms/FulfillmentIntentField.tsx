@@ -26,14 +26,15 @@ export function FulfillmentIntentField({
   const errorId = `${id}-error`;
 
   return (
-    <fieldset
-      className="min-w-0 border-0 p-0"
-      aria-describedby={error ? errorId : undefined}
-      aria-invalid={error ? true : undefined}
-      disabled={disabled}
-    >
+    <fieldset className="min-w-0 border-0 p-0" disabled={disabled}>
       <legend className={fieldLabelClass}>How will it reach orgs?</legend>
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+      <div
+        role="radiogroup"
+        aria-required="true"
+        aria-describedby={error ? errorId : undefined}
+        aria-invalid={error ? true : undefined}
+        className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2"
+      >
         {FULFILLMENT_INTENTS.map((intent) => (
           <label
             key={intent}
@@ -49,7 +50,6 @@ export function FulfillmentIntentField({
               value={intent}
               required
               disabled={disabled}
-              aria-describedby={error ? errorId : undefined}
             />
             <span className="min-w-0">
               <span className="block text-sm font-medium text-primary">

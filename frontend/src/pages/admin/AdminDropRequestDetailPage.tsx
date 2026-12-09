@@ -357,7 +357,9 @@ function DraftEditor({
   };
 
   const prefill = () => {
-    const keepFulfillmentMode = fulfillmentTouched;
+    // A saved drop's mode is the truth, and so is a mode the admin just typed.
+    // Only a draft that is still untouched takes the brand's answer again.
+    const keepFulfillmentMode = fulfillmentTouched || linkedDrop != null;
     setForm((prev) => applyRequestPrefill(prev, ticket, { keepFulfillmentMode }));
     setError(null);
     setNotice(
@@ -407,7 +409,9 @@ function DraftEditor({
             prefix="draft"
             disabled={busy}
             fulfillmentNote={
-              ticket.fulfillmentIntent === "unsure" ? UNSURE_FULFILLMENT_NOTE : undefined
+              ticket.fulfillmentIntent === "unsure" && form.fulfillmentMode === "physical"
+                ? UNSURE_FULFILLMENT_NOTE
+                : undefined
             }
           />
         </div>

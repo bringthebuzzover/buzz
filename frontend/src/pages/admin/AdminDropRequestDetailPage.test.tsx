@@ -525,6 +525,47 @@ describe("AdminDropRequestDetailPage", () => {
     expect(container.textContent).toContain("Your fulfillment choice was kept.");
   });
 
+  it("keeps the saved drop's fulfillment mode when prefilling", () => {
+    // The ticket said link, but this draft was already saved as code.
+    mockUseAdminDropRequest.mockReturnValue({
+      data: { ...openTicket, title: "Fall Cold Brew", fulfillmentIntent: "link" },
+      isPending: false,
+      isError: false,
+    });
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...linkedDrop(null), fulfillmentMode: "code" },
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+    expect(modeSelect().value).toBe("code");
+    const prefill = container.querySelector(
+      '[data-testid="prefill-from-request"]',
+    ) as HTMLButtonElement;
+    act(() => {
+      prefill.click();
+    });
+    expect(modeSelect().value).toBe("code");
+    expect(
+      (container.querySelector('[data-testid="draft-title"]') as HTMLInputElement).value,
+    ).toBe("Fall Cold Brew");
+    expect(container.textContent).toContain("Your fulfillment choice was kept.");
+  });
+
+  it("drops the not-sure note once the admin picks a real mode", () => {
+    mockUseAdminDropRequest.mockReturnValue({
+      data: { ...openTicket, fulfillmentIntent: "unsure" },
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+    expect(container.textContent).toContain("The brand was not sure yet");
+    act(() => {
+      setSelect(modeSelect(), "link");
+    });
+    expect(container.textContent).not.toContain("The brand was not sure yet");
+  });
+
   it("sends the prefilled mode when creating the drop", async () => {
     mockUseAdminDropRequest.mockReturnValue({
       data: { ...openTicket, fulfillmentIntent: "code" },
