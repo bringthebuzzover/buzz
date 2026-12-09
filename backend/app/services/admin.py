@@ -1179,6 +1179,10 @@ async def create_admin_drop(
         published_at=None,
         drop_request_id=ticket.id if ticket else None,
     )
+    # Absent leaves the column default (physical). A seat cannot exist yet, so
+    # the "mode locks once a seat exists" rule does not apply on create.
+    if payload.fulfillment_mode is not None:
+        drop.fulfillment_mode = payload.fulfillment_mode
     db.add(drop)
     await db.flush()
 

@@ -3256,6 +3256,7 @@ export interface components {
             description: string;
             /** Droprequestid */
             dropRequestId?: string | null;
+            fulfillmentMode?: components["schemas"]["FulfillmentMode"] | null;
             /** Image */
             image: string;
             /** Location */
@@ -3437,6 +3438,7 @@ export interface components {
             convertedDropId: string | null;
             /** Createdat */
             createdAt: number;
+            fulfillmentIntent: components["schemas"]["FulfillmentIntent"] | null;
             /**
              * Id
              * Format: uuid
@@ -4398,12 +4400,15 @@ export interface components {
          * BrandDropRequestCreate
          * @description Body for ``POST /api/brands/me/drop-requests`` (PRODUCT §5.2).
          *
-         *     ``message`` and ``product`` are required. Every other field may be omitted.
-         *     Unknown keys are rejected. Length and range checks run after strip.
+         *     ``message``, ``product``, and ``fulfillment_intent`` are required.
+         *     ``unsure`` is a valid intent, so a brand is never blocked on the choice.
+         *     Every other field may be omitted. Unknown keys are rejected. Length and
+         *     range checks run after strip.
          */
         BrandDropRequestCreate: {
             /** Campaignhashtag */
             campaignHashtag?: string | null;
+            fulfillmentIntent: components["schemas"]["FulfillmentIntent"];
             /** Location */
             location?: string | null;
             /** Message */
@@ -4426,7 +4431,8 @@ export interface components {
          * @description A brand intake ticket (not a live drop).
          *
          *     Structured fields are nullable: tickets filed before they existed only
-         *     have ``message`` and ``notes``.
+         *     have ``message`` and ``notes``. ``fulfillment_intent`` is null on those
+         *     legacy tickets.
          */
         BrandDropRequestResponse: {
             /**
@@ -4440,6 +4446,7 @@ export interface components {
             convertedDropId: string | null;
             /** Createdat */
             createdAt: number;
+            fulfillmentIntent: components["schemas"]["FulfillmentIntent"] | null;
             /**
              * Id
              * Format: uuid
@@ -5735,6 +5742,17 @@ export interface components {
             /** Instructions */
             instructions?: string | null;
         };
+        /**
+         * FulfillmentIntent
+         * @description How a brand expects a requested campaign to reach orgs.
+         *
+         *     Stored on ``drop_requests`` before a drop exists. ``unsure`` is a real
+         *     answer, so the request form never blocks on it. It is not a
+         *     :class:`FulfillmentMode`: a drop has no "unsure" state, and converting a
+         *     ticket starts that drop at ``physical`` when the brand was unsure.
+         * @enum {string}
+         */
+        FulfillmentIntent: "physical" | "code" | "link" | "instructions" | "unsure";
         /**
          * FulfillmentMode
          * @description How a drop reaches an accepted org (``drops.fulfillment_mode``).

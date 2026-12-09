@@ -74,6 +74,61 @@ export const FULFILLMENT_MODE_HINT: Record<FulfillmentMode, string> = {
   instructions: "Each organization reads what to post and how.",
 };
 
+/**
+ * What a brand expects when they request a campaign. Includes `unsure`, which
+ * `FulfillmentMode` does not: a drop always has a real mode.
+ */
+export type FulfillmentIntent = components["schemas"]["FulfillmentIntent"];
+
+export const FULFILLMENT_INTENTS = [
+  "physical",
+  "code",
+  "link",
+  "instructions",
+  "unsure",
+] as const satisfies readonly FulfillmentIntent[];
+
+export const FULFILLMENT_INTENT_LABEL: Record<FulfillmentIntent, string> = {
+  physical: FULFILLMENT_MODE_LABEL.physical,
+  code: FULFILLMENT_MODE_LABEL.code,
+  link: FULFILLMENT_MODE_LABEL.link,
+  instructions: FULFILLMENT_MODE_LABEL.instructions,
+  unsure: "Not sure yet",
+};
+
+export const FULFILLMENT_INTENT_HINT: Record<FulfillmentIntent, string> = {
+  physical: FULFILLMENT_MODE_HINT.physical,
+  code: FULFILLMENT_MODE_HINT.code,
+  link: FULFILLMENT_MODE_HINT.link,
+  instructions: FULFILLMENT_MODE_HINT.instructions,
+  unsure: "We'll work it out on the call.",
+};
+
+/** Label for an admin ticket. Legacy rows have no answer. */
+export function fulfillmentIntentLabel(
+  intent: FulfillmentIntent | null | undefined,
+): string {
+  if (intent == null) return "Not set";
+  return FULFILLMENT_INTENT_LABEL[intent];
+}
+
+/**
+ * Drop-editor mode for a request intent. `unsure` and a legacy blank both
+ * start at physical, which is the drop default.
+ */
+export function fulfillmentModeFromIntent(
+  intent: FulfillmentIntent | null | undefined,
+): FulfillmentMode {
+  if (intent === "code" || intent === "link" || intent === "instructions") {
+    return intent;
+  }
+  return "physical";
+}
+
+export function isFulfillmentIntent(value: string): value is FulfillmentIntent {
+  return (FULFILLMENT_INTENTS as readonly string[]).includes(value);
+}
+
 /** Per-mode artifact noun for labels and placeholders. */
 export function fulfillmentArtifact(mode: FulfillmentMode): string {
   if (mode === "code") return "code";

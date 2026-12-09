@@ -321,9 +321,8 @@ describe("AdminDropRequestDetailPage", () => {
       applyOpenAt: fieldTime("open-at"), applyCloseAt: fieldTime("close-at"),
       totalProductUnits: edit ? 96 : null, campaignHashtag: edit ? "testdrop" : null,
       brandCanEditCreative: edit,
-      ...(edit
-        ? { fulfillmentMode: "physical", fulfillmentInstructions: null }
-        : {}),
+      fulfillmentMode: "physical",
+      ...(edit ? { fulfillmentInstructions: null } : {}),
     };
     await act(async () => { saveButton().click(); });
     expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledTimes(1);
@@ -453,5 +452,94 @@ describe("AdminDropRequestDetailPage", () => {
         .value,
     ).toBe("");
     expect(mockCreateDrop).not.toHaveBeenCalled();
+  });
+
+  function setSelect(el: HTMLSelectElement, value: string) {
+    Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")?.set?.call(
+      el,
+      value,
+    );
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  const modeSelect = () =>
+    container.querySelector(
+      '[data-testid="draft-fulfillment-mode"]',
+    ) as HTMLSelectElement;
+
+  it.each([
+    ["physical", "physical", "Physical product"],
+    ["code", "code", "Referral code"],
+    ["link", "link", "Referral link"],
+    ["instructions", "instructions", "Instructions"],
+    ["unsure", "physical", "The brand was not sure yet, so this starts as physical product."],
+    [null, "physical", "Not set"],
+  ] as const)("prefills fulfillment %s as %s", (intent, mode, visible) => {
+    mockUseAdminDropRequest.mockReturnValue({
+      data: { ...openTicket, fulfillmentIntent: intent, product: "Cans" },
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+    expect(modeSelect().value).toBe(mode);
+    expect(container.textContent).toContain(visible);
+    expect(container.textContent).toContain("How it will reach orgs");
+  });
+
+  it("shows the intent on the ticket", () => {
+    mockUseAdminDropRequest.mockReturnValue({
+      data: { ...openTicket, fulfillmentIntent: "code" },
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+    expect(container.textContent).toContain("How it will reach orgs");
+    expect(container.textContent).toContain("Referral code");
+  });
+
+  it("keeps a fulfillment mode the admin already changed", () => {
+    mockUseAdminDropRequest.mockReturnValue({
+      data: {
+        ...openTicket,
+        title: "Fall Cold Brew",
+        fulfillmentIntent: "link",
+      },
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+    expect(modeSelect().value).toBe("link");
+    act(() => {
+      setSelect(modeSelect(), "instructions");
+    });
+    const prefill = container.querySelector(
+      '[data-testid="prefill-from-request"]',
+    ) as HTMLButtonElement;
+    act(() => {
+      prefill.click();
+    });
+    expect(modeSelect().value).toBe("instructions");
+    expect(
+      (container.querySelector('[data-testid="draft-title"]') as HTMLInputElement).value,
+    ).toBe("Fall Cold Brew");
+    expect(container.textContent).toContain("Your fulfillment choice was kept.");
+  });
+
+  it("sends the prefilled mode when creating the drop", async () => {
+    mockUseAdminDropRequest.mockReturnValue({
+      data: { ...openTicket, fulfillmentIntent: "code" },
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+    act(() => {
+      fillRequired(container, "https://cdn.example.test/hero.png");
+    });
+    await act(async () => {
+      saveButton().click();
+    });
+    expect(mockCreateDrop).toHaveBeenCalledWith(
+      expect.objectContaining({ fulfillmentMode: "code", dropRequestId: "req-1" }),
+    );
   });
 });

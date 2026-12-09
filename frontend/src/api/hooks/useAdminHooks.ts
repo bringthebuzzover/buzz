@@ -937,6 +937,8 @@ export type AdminDropCreateInput = {
   campaignHashtag?: string | null;
   dropRequestId?: string;
   brandCanEditCreative?: boolean;
+  /** Omitted on the server keeps physical. Conversion sends the mapped mode. */
+  fulfillmentMode?: FulfillmentMode;
 };
 
 export function useCreateAdminDrop() {

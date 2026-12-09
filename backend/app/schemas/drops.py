@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta, timezone
 from pydantic import ConfigDict, Field, field_serializer, field_validator
 from pydantic.alias_generators import to_camel
 
-from app.models.enums import DropStage
+from app.models.enums import DropStage, FulfillmentIntent
 from app.schemas.common import CamelModel, to_epoch_ms, to_epoch_ms_required
 from app.schemas.shipments import ShipmentItem
 
@@ -165,14 +165,17 @@ def _blank_to_none(value: object) -> object:
 class BrandDropRequestCreate(CamelModel):
     """Body for ``POST /api/brands/me/drop-requests`` (PRODUCT §5.2).
 
-    ``message`` and ``product`` are required. Every other field may be omitted.
-    Unknown keys are rejected. Length and range checks run after strip.
+    ``message``, ``product``, and ``fulfillment_intent`` are required.
+    ``unsure`` is a valid intent, so a brand is never blocked on the choice.
+    Every other field may be omitted. Unknown keys are rejected. Length and
+    range checks run after strip.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
     message: str = Field(min_length=1, max_length=4000)
     product: str = Field(min_length=1, max_length=1000)
+    fulfillment_intent: FulfillmentIntent
     title: str | None = Field(default=None, min_length=1, max_length=120)
     location: str | None = Field(default=None, max_length=255)
     target_date: date | None = None
@@ -231,13 +234,15 @@ class BrandDropRequestResponse(CamelModel):
     """A brand intake ticket (not a live drop).
 
     Structured fields are nullable: tickets filed before they existed only
-    have ``message`` and ``notes``.
+    have ``message`` and ``notes``. ``fulfillment_intent`` is null on those
+    legacy tickets.
     """
 
     id: uuid.UUID
     brand_id: uuid.UUID
     message: str
     product: str | None
+    fulfillment_intent: FulfillmentIntent | None
     title: str | None
     location: str | None
     target_date: date | None

@@ -156,6 +156,22 @@ class FulfillmentMode(StrEnum):
     INSTRUCTIONS = "instructions"
 
 
+class FulfillmentIntent(StrEnum):
+    """How a brand expects a requested campaign to reach orgs.
+
+    Stored on ``drop_requests`` before a drop exists. ``unsure`` is a real
+    answer, so the request form never blocks on it. It is not a
+    :class:`FulfillmentMode`: a drop has no "unsure" state, and converting a
+    ticket starts that drop at ``physical`` when the brand was unsure.
+    """
+
+    PHYSICAL = "physical"
+    CODE = "code"
+    LINK = "link"
+    INSTRUCTIONS = "instructions"
+    UNSURE = "unsure"
+
+
 class Platform(StrEnum):
     """Source social platform for a ``social_posts`` row."""
 
@@ -276,4 +292,10 @@ DropApplyIntentStatusEnum = sa.Enum(
 )
 FulfillmentModeEnum = sa.Enum(
     FulfillmentMode, name="fulfillment_mode", native_enum=True, values_callable=_enum_values
+)
+FulfillmentIntentEnum = sa.Enum(
+    FulfillmentIntent,
+    name="fulfillment_intent",
+    native_enum=True,
+    values_callable=_enum_values,
 )

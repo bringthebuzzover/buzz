@@ -198,6 +198,7 @@ _STRUCTURED_DROP_REQUEST_COLUMNS = (
     "org_count",
     "units_per_org",
     "campaign_hashtag",
+    "fulfillment_intent",
 )
 
 
@@ -251,7 +252,7 @@ async def _assert_drop_request_columns_nullable(parity_url: str) -> None:
         stored = await conn.fetchrow(
             """
             SELECT message, notes, product, title, location, target_date,
-                   org_count, units_per_org, campaign_hashtag
+                   org_count, units_per_org, campaign_hashtag, fulfillment_intent
             FROM drop_requests
             WHERE id = $1
             """,

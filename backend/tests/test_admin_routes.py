@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
@@ -856,6 +857,7 @@ class TestAdminCreateAndPublish:
         assert data["publishedAt"] is None
         assert data["title"] == "Campus Spring"
         assert data["brandCanEditCreative"] is False
+        assert data["fulfillmentMode"] == "physical"
 
         await db_session.refresh(ticket)
         assert ticket.status == "converted"
@@ -924,6 +926,39 @@ class TestAdminCreateAndPublish:
         assert drop is not None
         assert drop.brand_can_edit_creative is True
 
+    @pytest.mark.parametrize("mode", ["physical", "code", "link", "instructions"])
+    async def test_create_sets_fulfillment_mode(
+        self, app_client: AsyncClient, db_session, mode: str
+    ):
+        brand = await make_brand(db_session)
+        ticket = await make_drop_request(db_session, brand)
+        res = await app_client.post(
+            f"/api/admin/brands/{brand.id}/drops",
+            json=_draft_body(dropRequestId=str(ticket.id), fulfillmentMode=mode),
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["data"]["fulfillmentMode"] == mode
+        drop = await db_session.get(Drop, res.json()["data"]["id"])
+        assert drop is not None
+        assert drop.fulfillment_mode == mode
+
+    async def test_create_rejects_unsure_fulfillment_mode(
+        self, app_client: AsyncClient, db_session
+    ):
+        """``unsure`` is a request intent. The client maps it to physical first."""
+
+        brand = await make_brand(db_session)
+        res = await app_client.post(
+            f"/api/admin/brands/{brand.id}/drops",
+            json=_draft_body(fulfillmentMode="unsure"),
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 422, res.text
+        payload = res.json()
+        assert payload["error"]["code"] == "VALIDATION_ERROR"
+        assert isinstance(payload["error"]["details"]["errors"], list)
+
 
 class TestAdminDropRequestFields:
     async def test_list_and_get_echo_structured_fields(self, app_client: AsyncClient, db_session):
@@ -936,6 +971,7 @@ class TestAdminDropRequestFields:
         ticket.org_count = 8
         ticket.units_per_org = 24
         ticket.campaign_hashtag = "Fall_Brew"
+        ticket.fulfillment_intent = "link"
         await db_session.flush()
         headers = await admin_headers(db_session)
 
@@ -952,6 +988,7 @@ class TestAdminDropRequestFields:
         assert data["campaignHashtag"] == "Fall_Brew"
         assert data["notes"] == "n"
         assert data["brandName"] == brand.brand_name
+        assert data["fulfillmentIntent"] == "link"
 
         listed = await app_client.get("/api/admin/drop-requests", headers=headers)
         assert listed.status_code == 200, listed.text
@@ -959,3 +996,15 @@ class TestAdminDropRequestFields:
         assert row["product"] == "Cans"
         assert row["orgCount"] == 8
         assert row["unitsPerOrg"] == 24
+        assert row["fulfillmentIntent"] == "link"
+
+    async def test_legacy_null_intent_still_reads(self, app_client: AsyncClient, db_session):
+        brand = await make_brand(db_session)
+        ticket = await make_drop_request(db_session, brand, message="Legacy", notes="n")
+        headers = await admin_headers(db_session)
+        one = await app_client.get(f"/api/admin/drop-requests/{ticket.id}", headers=headers)
+        assert one.status_code == 200, one.text
+        assert one.json()["data"]["fulfillmentIntent"] is None
+        listed = await app_client.get("/api/admin/drop-requests", headers=headers)
+        row = next(item for item in listed.json()["data"] if item["id"] == str(ticket.id))
+        assert row["fulfillmentIntent"] is None

@@ -81,7 +81,12 @@ async def test_full_lifecycle(app_client: AsyncClient, db_session) -> None:
     # Brand requests a campaign; BUZZ turns the ticket into a draft drop.
     res = await app_client.post(
         "/api/brands/me/drop-requests",
-        json={"message": "Sample our new snack", "product": "Snack box", "orgCount": 1},
+        json={
+            "message": "Sample our new snack",
+            "product": "Snack box",
+            "orgCount": 1,
+            "fulfillmentIntent": "unsure",
+        },
         headers=brand_h,
     )
     assert res.status_code == 200, res.text
@@ -102,6 +107,9 @@ async def test_full_lifecycle(app_client: AsyncClient, db_session) -> None:
     )
     assert res.status_code == 200, res.text
     assert res.json()["data"]["stage"] == "draft"
+    # Ticket intent was unsure; create omitted fulfillmentMode, so the drop
+    # stays on the physical default rather than storing unsure.
+    assert res.json()["data"]["fulfillmentMode"] == "physical"
     drop = await db_session.get(Drop, res.json()["data"]["id"])
     assert drop is not None
     assert await drop_stage(db_session, drop) == DropStage.DRAFT

@@ -1476,6 +1476,16 @@
             ],
             "title": "Droprequestid"
           },
+          "fulfillmentMode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FulfillmentMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "image": {
             "pattern": "^https://",
             "title": "Image",
@@ -1997,6 +2007,16 @@
             "title": "Createdat",
             "type": "integer"
           },
+          "fulfillmentIntent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FulfillmentIntent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -2099,6 +2119,7 @@
           "brandName",
           "message",
           "product",
+          "fulfillmentIntent",
           "title",
           "location",
           "targetDate",
@@ -4867,7 +4888,7 @@
       },
       "BrandDropRequestCreate": {
         "additionalProperties": false,
-        "description": "Body for ``POST /api/brands/me/drop-requests`` (PRODUCT \u00a75.2).\n\n``message`` and ``product`` are required. Every other field may be omitted.\nUnknown keys are rejected. Length and range checks run after strip.",
+        "description": "Body for ``POST /api/brands/me/drop-requests`` (PRODUCT \u00a75.2).\n\n``message``, ``product``, and ``fulfillment_intent`` are required.\n``unsure`` is a valid intent, so a brand is never blocked on the choice.\nEvery other field may be omitted. Unknown keys are rejected. Length and\nrange checks run after strip.",
         "properties": {
           "campaignHashtag": {
             "anyOf": [
@@ -4879,6 +4900,9 @@
               }
             ],
             "title": "Campaignhashtag"
+          },
+          "fulfillmentIntent": {
+            "$ref": "#/components/schemas/FulfillmentIntent"
           },
           "location": {
             "anyOf": [
@@ -4970,13 +4994,14 @@
         },
         "required": [
           "message",
-          "product"
+          "product",
+          "fulfillmentIntent"
         ],
         "title": "BrandDropRequestCreate",
         "type": "object"
       },
       "BrandDropRequestResponse": {
-        "description": "A brand intake ticket (not a live drop).\n\nStructured fields are nullable: tickets filed before they existed only\nhave ``message`` and ``notes``.",
+        "description": "A brand intake ticket (not a live drop).\n\nStructured fields are nullable: tickets filed before they existed only\nhave ``message`` and ``notes``. ``fulfillment_intent`` is null on those\nlegacy tickets.",
         "properties": {
           "brandId": {
             "format": "uuid",
@@ -5009,6 +5034,16 @@
           "createdAt": {
             "title": "Createdat",
             "type": "integer"
+          },
+          "fulfillmentIntent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FulfillmentIntent"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "format": "uuid",
@@ -5111,6 +5146,7 @@
           "brandId",
           "message",
           "product",
+          "fulfillmentIntent",
           "title",
           "location",
           "targetDate",
@@ -9513,6 +9549,18 @@
         },
         "title": "FulfillmentInstructionsPatch",
         "type": "object"
+      },
+      "FulfillmentIntent": {
+        "description": "How a brand expects a requested campaign to reach orgs.\n\nStored on ``drop_requests`` before a drop exists. ``unsure`` is a real\nanswer, so the request form never blocks on it. It is not a\n:class:`FulfillmentMode`: a drop has no \"unsure\" state, and converting a\nticket starts that drop at ``physical`` when the brand was unsure.",
+        "enum": [
+          "physical",
+          "code",
+          "link",
+          "instructions",
+          "unsure"
+        ],
+        "title": "FulfillmentIntent",
+        "type": "string"
       },
       "FulfillmentMode": {
         "description": "How a drop reaches an accepted org (``drops.fulfillment_mode``).\n\n``physical`` (default) ships product and keeps the existing\nshipped/delivered lifecycle. ``code``, ``link`` and ``instructions`` skip\nshipping entirely; an accepted seat activates via a per-seat activation\nkit plus the drop-wide ``drops.fulfillment_instructions`` instead (see\n:class:`app.models.activation_kit.DropApplicationActivationKit`).",

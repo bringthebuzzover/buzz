@@ -15,6 +15,7 @@ import {
   rowActionClass,
 } from "../../components/admin/AdminPrimitives";
 import { formatDate } from "../../components/admin/labels";
+import { fulfillmentIntentLabel } from "../../utils/dropStage";
 
 const FILTERS = [
   { value: null, label: "All" },
@@ -23,7 +24,7 @@ const FILTERS = [
   { value: "closed", label: "Closed" },
 ] as const;
 
-const HEADERS = ["Brand", "Request", "Status", "Created", ""] as const;
+const HEADERS = ["Brand", "Request", "Fulfillment", "Status", "Created", ""] as const;
 
 function statusTone(status: string): "good" | "warn" | "neutral" {
   if (status === "converted") return "good";
@@ -81,6 +82,9 @@ export default function AdminDropRequestsPage() {
                       {ticket.message}
                     </span>
                   ) : null}
+                </Cell>
+                <Cell>
+                  <Pill>{fulfillmentIntentLabel(ticket.fulfillmentIntent)}</Pill>
                 </Cell>
                 <Cell>
                   <Pill tone={statusTone(ticket.status)}>{ticket.status}</Pill>

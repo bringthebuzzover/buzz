@@ -20,7 +20,7 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
-from app.models.enums import DropStage, FulfillmentMode, SeatProgress
+from app.models.enums import DropStage, FulfillmentIntent, FulfillmentMode, SeatProgress
 from app.schemas.activation_kits import INSTRUCTIONS_MAX as _INSTRUCTIONS_MAX
 from app.schemas.activation_kits import ActivationKitItem
 from app.schemas.auth import UserResponse
@@ -126,6 +126,9 @@ class AdminDropCreateRequest(CamelModel):
     campaign_hashtag: str | None = None
     drop_request_id: uuid.UUID | None = None
     brand_can_edit_creative: bool = False
+    # Omitted → the drop keeps today's physical default. ``unsure`` is not a
+    # mode; the client maps that request intent to ``physical`` before create.
+    fulfillment_mode: FulfillmentMode | None = None
 
     @field_validator("apply_open_at", "apply_close_at")
     @classmethod
@@ -148,6 +151,7 @@ class AdminDropRequestItem(CamelModel):
     brand_name: str
     message: str
     product: str | None
+    fulfillment_intent: FulfillmentIntent | None
     title: str | None
     location: str | None
     target_date: date | None

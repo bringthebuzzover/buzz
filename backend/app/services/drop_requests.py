@@ -28,6 +28,7 @@ def build_drop_request_response(
         brand_id=ticket.brand_id,
         message=ticket.message,
         product=ticket.product,
+        fulfillment_intent=ticket.fulfillment_intent,
         title=ticket.title,
         location=ticket.location,
         target_date=ticket.target_date,
@@ -66,7 +67,7 @@ async def create_brand_drop_request(
 ) -> DropRequest:
     """Insert a received ticket for *brand*.
 
-    ``payload`` is already validated (required message/product, bounds, hashtag).
+    ``payload`` is already validated (required message/product/intent, bounds, hashtag).
     """
 
     ticket = DropRequest(
@@ -74,6 +75,7 @@ async def create_brand_drop_request(
         brand_id=brand.id,
         message=payload.message,
         product=payload.product,
+        fulfillment_intent=payload.fulfillment_intent,
         title=payload.title,
         location=payload.location,
         target_date=payload.target_date,

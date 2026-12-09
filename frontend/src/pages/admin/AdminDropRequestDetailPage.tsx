@@ -3,7 +3,9 @@
  *
  * Left: draft editor (Campaign, Logistics, Settings, Drop). Save and Publish
  * sit in the page header. Right: the brand request, read-only.
- * Prefill copies title, location, capacity, total units, and hashtag only.
+ * Fulfillment starts from the request. Prefill copies title, location,
+ * capacity, total units, and hashtag, and does not overwrite a fulfillment
+ * mode the admin already changed.
  */
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -42,12 +44,20 @@ import {
   type DropFormState,
 } from "../../components/admin/DropForm";
 import { cn } from "../../theme/cn";
+import {
+  fulfillmentIntentLabel,
+  fulfillmentModeFromIntent,
+} from "../../utils/dropStage";
+
+const UNSURE_FULFILLMENT_NOTE =
+  "The brand was not sure yet, so this starts as physical product.";
 
 /**
  * Copy logistics the brand already named. The org-facing description is left
  * untouched — the admin writes it. Missing optionals are left alone so a blank
  * ticket does not wipe capacity or a hashtag the admin already typed. Total
  * units are set only when both organization count and units per org exist.
+ * Fulfillment follows the request unless the admin already changed that mode.
  */
 function applyRequestPrefill(
   form: DropFormState,
@@ -57,7 +67,9 @@ function applyRequestPrefill(
     campaignHashtag?: string | null;
     orgCount?: number | null;
     unitsPerOrg?: number | null;
+    fulfillmentIntent?: AdminDropRequest["fulfillmentIntent"];
   },
+  options?: { keepFulfillmentMode?: boolean },
 ): DropFormState {
   const next = { ...form };
   const title = ticket.title?.trim();
@@ -70,7 +82,22 @@ function applyRequestPrefill(
   if (ticket.orgCount != null && ticket.unitsPerOrg != null) {
     next.units = String(ticket.orgCount * ticket.unitsPerOrg);
   }
+  if (!options?.keepFulfillmentMode) {
+    next.fulfillmentMode = fulfillmentModeFromIntent(ticket.fulfillmentIntent);
+  }
   return next;
+}
+
+/**
+ * A new draft starts blank except for the one answer the brand already gave.
+ * Copying the rest on mount would turn "Prefill" into a no-op and risk saving
+ * a ticket title the admin never looked at.
+ */
+function draftFromTicket(ticket: AdminDropRequest): DropFormState {
+  return {
+    ...emptyForm(),
+    fulfillmentMode: fulfillmentModeFromIntent(ticket.fulfillmentIntent),
+  };
 }
 
 function display(value: string | number | null | undefined): string {
@@ -153,6 +180,12 @@ function TicketPanel({ ticket }: { ticket: AdminDropRequest }) {
           <p className="whitespace-pre-wrap text-sm font-medium text-primary">
             {display(ticket.product)}
           </p>
+        </div>
+        <div>
+          <p className={cn(TEXT.micro, "text-muted")}>How it will reach orgs</p>
+          <div className="mt-1">
+            <Pill>{fulfillmentIntentLabel(ticket.fulfillmentIntent)}</Pill>
+          </div>
         </div>
         <div>
           <p className={cn(TEXT.micro, "text-muted")}>Campuses or area</p>
@@ -245,13 +278,18 @@ function DraftEditor({
   const dropId = drop?.id ?? "";
   const patch = usePatchAdminDropConfig(dropId);
   const publish = usePublishDrop(dropId);
-  const [form, setForm] = useState<DropFormState>(emptyForm);
+  const [form, setForm] = useState<DropFormState>(() =>
+    linkedDrop ? dropToForm(linkedDrop) : draftFromTicket(ticket),
+  );
+  const [fulfillmentTouched, setFulfillmentTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (linkedDrop) {
       setForm(dropToForm(linkedDrop));
+      // The saved drop replaces the editor, including any mode typed before it loaded.
+      setFulfillmentTouched(false);
     }
   }, [linkedDrop]);
 
@@ -264,6 +302,7 @@ function DraftEditor({
     key: K,
     value: DropFormState[K],
   ) => {
+    if (key === "fulfillmentMode") setFulfillmentTouched(true);
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -276,14 +315,9 @@ function DraftEditor({
         await patch.mutateAsync(body);
         setNotice("Draft updated.");
       } else {
-        // Create doesn't accept fulfillmentMode or fulfillmentInstructions
-        // (always physical until an admin changes it from Config after the
-        // draft exists).
-        const {
-          fulfillmentMode: _fulfillmentMode,
-          fulfillmentInstructions: _fulfillmentInstructions,
-          ...createBody
-        } = body;
+        // Instructions stay a config-page edit. Mode is sent now so conversion
+        // does not leave every new drop on physical.
+        const { fulfillmentInstructions: _fulfillmentInstructions, ...createBody } = body;
         const created = (await create.mutateAsync({
           brandId: ticket.brandId,
           dropRequestId: ticket.id,
@@ -323,10 +357,13 @@ function DraftEditor({
   };
 
   const prefill = () => {
-    setForm((prev) => applyRequestPrefill(prev, ticket));
+    const keepFulfillmentMode = fulfillmentTouched;
+    setForm((prev) => applyRequestPrefill(prev, ticket, { keepFulfillmentMode }));
     setError(null);
     setNotice(
-      "Filled from the request. Nothing is saved until you save the draft.",
+      keepFulfillmentMode
+        ? "Filled from the request. Your fulfillment choice was kept. Nothing is saved until you save the draft."
+        : "Filled from the request. Nothing is saved until you save the draft.",
     );
   };
 
@@ -364,7 +401,15 @@ function DraftEditor({
     ) : (
       <Panel title="Draft drop">
         <div className="pt-6">
-          <DropFormFields form={form} setField={setField} prefix="draft" disabled={busy} />
+          <DropFormFields
+            form={form}
+            setField={setField}
+            prefix="draft"
+            disabled={busy}
+            fulfillmentNote={
+              ticket.fulfillmentIntent === "unsure" ? UNSURE_FULFILLMENT_NOTE : undefined
+            }
+          />
         </div>
 
         <DropFormSection
@@ -398,8 +443,10 @@ function DraftEditor({
       {!published && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Notice>
-            Start with Prefill from request: it copies title, location, capacity,
-            total units, and the hashtag. Nothing is saved until you save the draft.
+            How this drop is fulfilled starts from the request. Prefill also copies
+            title, location, capacity, total units, and the hashtag, and leaves a
+            fulfillment mode you already changed. Nothing is saved until you save
+            the draft.
           </Notice>
           <ActionButton
             testId="prefill-from-request"

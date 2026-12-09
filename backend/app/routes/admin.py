@@ -702,6 +702,7 @@ def _admin_drop_request_item(ticket: DropRequest, brand: Brand) -> AdminDropRequ
         brand_name=brand.brand_name,
         message=ticket.message,
         product=ticket.product,
+        fulfillment_intent=ticket.fulfillment_intent,
         title=ticket.title,
         location=ticket.location,
         target_date=ticket.target_date,
