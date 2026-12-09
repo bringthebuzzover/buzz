@@ -959,6 +959,18 @@ class TestAdminCreateAndPublish:
         assert payload["error"]["code"] == "VALIDATION_ERROR"
         assert isinstance(payload["error"]["details"]["errors"], list)
 
+    async def test_create_rejects_unknown_field(self, app_client: AsyncClient, db_session):
+        """A typo'd key fails loudly instead of creating a drop that ignored it."""
+
+        brand = await make_brand(db_session)
+        res = await app_client.post(
+            f"/api/admin/brands/{brand.id}/drops",
+            json={**_draft_body(), "fulfillmentIntent": "unsure"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 422, res.text
+        assert res.json()["error"]["code"] == "VALIDATION_ERROR"
+
 
 class TestAdminDropRequestFields:
     async def test_list_and_get_echo_structured_fields(self, app_client: AsyncClient, db_session):

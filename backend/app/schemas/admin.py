@@ -113,7 +113,13 @@ class AdminDropConfigPatch(CamelModel):
 
 
 class AdminDropCreateRequest(CamelModel):
-    """Admin-minted unpublished draft drop."""
+    """Admin-minted unpublished draft drop.
+
+    ``extra="forbid"`` so a typo'd or stray key is a 422 instead of being
+    silently dropped, matching the other admin request bodies.
+    """
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
     title: str
     description: str

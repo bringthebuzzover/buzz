@@ -38,6 +38,7 @@ import { Table, TBody, THead, Td, Th, Tr } from "../../components/ui/Table";
 import { quietLinkClass } from "../../components/ui/navItem";
 import { useMdUp } from "../../hooks/useMdUp";
 import { GAP, SURFACE, STACK, TEXT } from "../../theme/tokens";
+import { fulfillmentIntentLabel } from "../../utils/dropStage";
 import { cn } from "../../theme/cn";
 
 function DashboardHeader() {
@@ -90,7 +91,7 @@ function ViewDropLink({ ticket }: { ticket: BrandDropRequest }) {
   ) : null;
 }
 
-function RequestsPanel({ tickets }: { tickets: BrandDropRequest[] }) {
+export function RequestsPanel({ tickets }: { tickets: BrandDropRequest[] }) {
   const mdUp = useMdUp();
   return (
     <Card kind="panel" pad="card" className="scroll-mt-24" id="tickets">
@@ -107,6 +108,7 @@ function RequestsPanel({ tickets }: { tickets: BrandDropRequest[] }) {
             <tr>
               <Th>Request</Th>
               <Th className="w-40">Status</Th>
+              <Th className="w-44">Fulfillment</Th>
               <Th className="w-40">Sent</Th>
               <Th className="w-28">
                 <span className="sr-only">Drop</span>
@@ -121,6 +123,9 @@ function RequestsPanel({ tickets }: { tickets: BrandDropRequest[] }) {
                 </Td>
                 <Td>
                   <RequestStatus status={ticket.status} />
+                </Td>
+                <Td>
+                  <Chip>{fulfillmentIntentLabel(ticket.fulfillmentIntent)}</Chip>
                 </Td>
                 <Td>{sentDate(ticket.createdAt)}</Td>
                 <Td>
@@ -143,6 +148,7 @@ function RequestsPanel({ tickets }: { tickets: BrandDropRequest[] }) {
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <RequestStatus status={ticket.status} />
+                <Chip>{fulfillmentIntentLabel(ticket.fulfillmentIntent)}</Chip>
                 <span className={cn(TEXT.body, "text-quiet")}>
                   {sentDate(ticket.createdAt)}
                 </span>

@@ -3231,6 +3231,9 @@ export interface components {
         /**
          * AdminDropCreateRequest
          * @description Admin-minted unpublished draft drop.
+         *
+         *     ``extra="forbid"`` so a typo'd or stray key is a 422 instead of being
+         *     silently dropped, matching the other admin request bodies.
          */
         AdminDropCreateRequest: {
             /**

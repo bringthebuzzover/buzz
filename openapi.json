@@ -1427,7 +1427,8 @@
         "type": "object"
       },
       "AdminDropCreateRequest": {
-        "description": "Admin-minted unpublished draft drop.",
+        "additionalProperties": false,
+        "description": "Admin-minted unpublished draft drop.\n\n``extra=\"forbid\"`` so a typo'd or stray key is a 422 instead of being\nsilently dropped, matching the other admin request bodies.",
         "properties": {
           "applyCloseAt": {
             "format": "date-time",

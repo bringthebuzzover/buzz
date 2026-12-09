@@ -288,7 +288,8 @@ function DraftEditor({
   useEffect(() => {
     if (linkedDrop) {
       setForm(dropToForm(linkedDrop));
-      // The saved drop replaces the editor, including any mode typed before it loaded.
+      // The saved drop is the truth. The editor stays disabled while it loads,
+      // so nothing typed here can be lost when it arrives.
       setFulfillmentTouched(false);
     }
   }, [linkedDrop]);
@@ -296,7 +297,8 @@ function DraftEditor({
   const published =
     linkedDrop?.publishedAt != null || minted?.publishedAt != null;
   const ready = requiredReady(form);
-  const busy = create.isPending || patch.isPending || publish.isPending;
+  const busy =
+    create.isPending || patch.isPending || publish.isPending || linkedPending;
 
   const setField = <K extends keyof DropFormState>(
     key: K,
@@ -448,9 +450,9 @@ function DraftEditor({
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Notice>
             How this drop is fulfilled starts from the request. Prefill also copies
-            title, location, capacity, total units, and the hashtag, and leaves a
-            fulfillment mode you already changed. Nothing is saved until you save
-            the draft.
+            title, location, capacity, total units, and the hashtag, and never
+            overwrites a fulfillment mode that is already set or changed. Nothing
+            is saved until you save the draft.
           </Notice>
           <ActionButton
             testId="prefill-from-request"

@@ -211,6 +211,41 @@ describe("AdminDropRequestDetailPage", () => {
     expect(publish!.disabled).toBe(false);
   });
 
+  it("disables the editor until a linked draft finishes loading", () => {
+    mockUseAdminDropRequest.mockReturnValue({
+      data: {
+        ...openTicket,
+        status: "converted",
+        convertedDropId: "drop-1",
+      },
+      isPending: false,
+      isError: false,
+    });
+    mockUseAdminDrop.mockReturnValue({
+      data: undefined,
+      isPending: true,
+      isError: false,
+    });
+
+    container = renderWithProviders(<AdminDropRequestDetailPage />, {
+      route: "/admin/requests/req-1",
+      path: "/admin/requests/:requestId",
+    }).container;
+
+    const title = container.querySelector(
+      '[data-testid="draft-title"]',
+    ) as HTMLInputElement;
+    const save = container.querySelector(
+      '[data-testid="save-draft"]',
+    ) as HTMLButtonElement;
+    const prefill = container.querySelector(
+      '[data-testid="prefill-from-request"]',
+    ) as HTMLButtonElement;
+    expect(title.disabled).toBe(true);
+    expect(save.disabled).toBe(true);
+    expect(prefill.disabled).toBe(true);
+  });
+
   it("keeps draft-title / save-draft / publish-drop for an unpublished converted drop", () => {
     mockUseAdminDropRequest.mockReturnValue({
       data: {
