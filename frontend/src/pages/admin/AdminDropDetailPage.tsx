@@ -150,7 +150,8 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   const patch = usePatchAdminDropConfig(data.id);
   const publish = usePublishDrop(data.id);
   // After wrap-up only the copy (title, story, image, location) can change.
-  // Fulfillment instructions stay editable, so they are handled separately.
+  // Fulfillment instructions stay editable in this same form; the save omits
+  // them while untouched so a value someone else set is never echoed back.
   const copyOnly = data.stage === "wrapped";
   const unpublished = data.publishedAt == null;
   const [form, setForm] = useState(() => dropToForm(data));
@@ -539,11 +540,13 @@ function Applicants({
   applicants,
   unitsMode,
   fulfillmentMode,
+  fulfillmentInstructions,
 }: {
   dropId: string;
   applicants: AdminApplicant[];
   unitsMode: boolean;
   fulfillmentMode: AdminDropDetail["fulfillmentMode"];
+  fulfillmentInstructions: AdminDropDetail["fulfillmentInstructions"];
 }) {
   const decide = useSetAdminSeatDecision(dropId);
   const send = useSendAdminDecisions(dropId);
@@ -685,6 +688,7 @@ function Applicants({
                   applicant={applicant}
                   live={live}
                   mode={fulfillmentMode}
+                  wideSet={Boolean(fulfillmentInstructions?.trim())}
                 />
               )}
             </Cell>
@@ -965,6 +969,7 @@ export default function AdminDropDetailPage() {
                   applicants={data.applicants}
                   unitsMode={data.totalProductUnits != null}
                   fulfillmentMode={data.fulfillmentMode ?? "physical"}
+                  fulfillmentInstructions={data.fulfillmentInstructions}
                 />
                 {addOrgOpen && (
                   <AddOrgToDropModal

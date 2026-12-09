@@ -23,7 +23,6 @@ import {
 import { focusRingClass } from "../../theme/controls";
 import { cn } from "../../theme/cn";
 import {
-  fulfillmentArtifact,
   fulfillmentArtifactLabel,
   type FulfillmentMode,
 } from "../../utils/dropStage";
@@ -33,26 +32,35 @@ type Props = {
   applicant: AdminApplicant;
   live: boolean;
   mode: FulfillmentMode;
+  /** In instructions mode the drop-wide text alone completes every seat. */
+  wideSet?: boolean;
 };
 
 /** The chip and its modal only on a live (accepted, sent) seat. */
-export function ApplicantActivationKit({ dropId, applicant, live, mode }: Props) {
+export function ApplicantActivationKit({
+  dropId,
+  applicant,
+  live,
+  mode,
+  wideSet = false,
+}: Props) {
   const [open, setOpen] = useState(false);
   if (!live) return <span className="text-xs font-medium text-quiet">—</span>;
-  const set = kitIsSet(mode, applicant.activationKit);
-  const artifact = fulfillmentArtifact(mode);
+  const set =
+    kitIsSet(mode, applicant.activationKit) || (mode === "instructions" && wideSet);
+  const label = mode === "instructions" ? "Instructions" : fulfillmentArtifactLabel(mode);
   return (
     <div className="flex flex-col items-start gap-1">
       <button
         type="button"
         data-testid={`activation-kit-${applicant.id}`}
         aria-haspopup="dialog"
-        aria-label={`${set ? "Set" : "No"} ${artifact} – activation kit for ${applicant.orgName}`}
+        aria-label={`${set ? "Set" : "No"} ${label.toLowerCase()} – activation kit for ${applicant.orgName}`}
         className={cn("max-w-full rounded-full text-left", focusRingClass)}
         onClick={() => setOpen(true)}
       >
         <Chip tone={set ? "success" : "warn"} dot className="max-md:whitespace-normal">
-          {set ? `${fulfillmentArtifactLabel(mode)} set` : "No kit yet"}
+          {set ? `${label} set` : "No kit yet"}
           <ChevronRight size={12} aria-hidden />
         </Chip>
       </button>

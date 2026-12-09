@@ -945,7 +945,10 @@ class TestFulfillmentModeAndVisibility:
         sender.assert_awaited_once()
         body = sender.call_args.kwargs["paragraphs"]
         joined = " ".join(body)
-        assert "your link" in joined
+        lowered = joined.lower()
+        assert "your link" in lowered
+        # The link may not exist yet, so acceptance points at the later email.
+        assert "separate email" in joined
         assert "shipping address" not in joined
 
     async def test_non_physical_cancel_email_copy(

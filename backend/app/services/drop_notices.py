@@ -124,18 +124,22 @@ async def notify_decisions(
     for application, to, org_name in await _orgs(db, sent):
         if application.decision == ApplicationDecision.ACCEPTED.value:
             units = application.allocated_units
+            # The code/link email is separate and only sent once the brand adds
+            # the artifact, so this one must not promise it is already there.
             next_step = {
                 FulfillmentMode.PHYSICAL.value: (
                     "Open the campaign to check your shipping address and see what to post."
                 ),
                 FulfillmentMode.CODE.value: (
-                    "Open the campaign to get your code and see what to post."
+                    "Open the campaign to see what to post. "
+                    "Your code arrives in a separate email as soon as it is ready."
                 ),
                 FulfillmentMode.LINK.value: (
-                    "Open the campaign to get your link and see what to post."
+                    "Open the campaign to see what to post. "
+                    "Your link arrives in a separate email as soon as it is ready."
                 ),
                 FulfillmentMode.INSTRUCTIONS.value: (
-                    "Open the campaign to read the posting instructions."
+                    "Open the campaign to see what to post and any instructions the brand added."
                 ),
             }[drop.fulfillment_mode]
             await schedule_email(

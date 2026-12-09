@@ -529,6 +529,29 @@ describe("AdminDropDetailPage", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it("marks an instructions-mode seat ready when only the drop-wide text exists", () => {
+    // The per-seat note is optional in instructions mode, and the backend
+    // already counts a sent acceptance as ready. The chip must agree.
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({
+        publishedAt: now,
+        stage: "live",
+        fulfillmentMode: "instructions",
+        fulfillmentInstructions: "Post one story and one reel, tag the brand.",
+        applicants: [seat({})],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1");
+
+    const chip = container.querySelector(
+      '[data-testid="activation-kit-app-3"]',
+    ) as HTMLButtonElement;
+    expect(chip.textContent).toContain("Instructions set");
+    expect(chip.textContent).not.toContain("No kit yet");
+  });
+
   it("surfaces 422 validation errors in the activation-kit modal and keeps it open", async () => {
     mockSetKit.mockRejectedValueOnce(
       new ApiError("VALIDATION_ERROR", "Request validation failed.", 422, {
@@ -782,7 +805,7 @@ describe("AdminDropDetailPage", () => {
             shippingCity: null,
             shippingState: null,
             accountErased: false,
-            decision: "withdrawn",
+            decision: "withdrew",
             allocatedUnits: null,
             pitch: null,
             shipments: [],
