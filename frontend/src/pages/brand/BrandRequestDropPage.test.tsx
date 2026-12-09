@@ -190,12 +190,12 @@ describe("BrandRequestDropPage", () => {
     expect(radios).toHaveLength(5);
     expect(container.textContent).toContain("How will it reach orgs?");
     expect(container.textContent).toContain("Physical product");
-    expect(container.textContent).toContain("Referral code");
+    expect(container.textContent).toContain("Discount code");
     expect(container.textContent).toContain("Referral link");
     expect(container.textContent).toContain("Instructions");
     expect(container.textContent).toContain("Not sure yet");
     expect(container.textContent).toContain(
-      "BUZZ ships product to each accepted organization.",
+      "Ship products to each accepted organization.",
     );
     expect(container.textContent).toContain("We'll work it out on the call.");
     expect(container.textContent).toContain("Not sure yet counts as an answer.");

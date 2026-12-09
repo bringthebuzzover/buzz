@@ -469,7 +469,7 @@ describe("AdminDropRequestDetailPage", () => {
 
   it.each([
     ["physical", "physical", "Physical product"],
-    ["code", "code", "Referral code"],
+    ["code", "code", "Discount code"],
     ["link", "link", "Referral link"],
     ["instructions", "instructions", "Instructions"],
     ["unsure", "physical", "The brand was not sure yet, so this starts as physical product."],
@@ -494,7 +494,7 @@ describe("AdminDropRequestDetailPage", () => {
     });
     renderOpenTicket();
     expect(container.textContent).toContain("How it will reach orgs");
-    expect(container.textContent).toContain("Referral code");
+    expect(container.textContent).toContain("Discount code");
   });
 
   it("keeps a fulfillment mode the admin already changed", () => {

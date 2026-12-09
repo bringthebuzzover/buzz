@@ -62,14 +62,14 @@ export type FulfillmentMode = components["schemas"]["FulfillmentMode"];
 
 export const FULFILLMENT_MODE_LABEL: Record<FulfillmentMode, string> = {
   physical: "Physical product",
-  code: "Referral code",
+  code: "Discount code",
   link: "Referral link",
   instructions: "Instructions",
 };
 
 export const FULFILLMENT_MODE_HINT: Record<FulfillmentMode, string> = {
-  physical: "BUZZ ships product to each accepted organization.",
-  code: "Each organization gets its own code to share.",
+  physical: "Ship products to each accepted organization.",
+  code: "Each organization gets its own code to use at checkout.",
   link: "Each organization gets its own link to share.",
   instructions: "Each organization reads what to post and how.",
 };

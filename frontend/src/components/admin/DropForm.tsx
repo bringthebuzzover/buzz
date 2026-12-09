@@ -333,7 +333,7 @@ export function DropFormFields({
           onChange={(e) => setField("fulfillmentMode", e.target.value as FulfillmentMode)}
         >
           <option value="physical">Physical — ships product</option>
-          <option value="code">Code — referral code, no shipping</option>
+          <option value="code">Code — discount code, no shipping</option>
           <option value="link">Link — referral link, no shipping</option>
           <option value="instructions">Instructions — no shipping</option>
         </Select>
