@@ -642,6 +642,12 @@ class TestFulfillmentModeAndVisibility:
         await db_session.flush()
         # A seat that withdrew without any shipment/kit does not lock fulfillment,
         # whereas one with an existing kit stays locked.
+        unlocked = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentMode": "physical"},
+            headers=headers,
+        )
+        assert unlocked.status_code == 200, unlocked.text
         kit_drop, _, kit_seat = await _accepted_seat(db_session, fulfillment_mode="link")
         kit_seat.decision_sent_at = utcnow()
         await db_session.flush()
@@ -947,8 +953,11 @@ class TestFulfillmentModeAndVisibility:
         joined = " ".join(body)
         lowered = joined.lower()
         assert "your link" in lowered
-        # The link may not exist yet, so acceptance points at the later email.
-        assert "separate email" in joined
+        # The kit-ready email only points back to the campaign, so acceptance
+        # must not say the artifact itself is coming in that email.
+        assert "appears there as soon as it is ready" in lowered
+        assert "we will email you" in lowered
+        assert "separate email" not in lowered
         assert "shipping address" not in joined
 
     async def test_non_physical_cancel_email_copy(

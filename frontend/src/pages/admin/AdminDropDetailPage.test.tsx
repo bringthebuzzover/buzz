@@ -530,8 +530,8 @@ describe("AdminDropDetailPage", () => {
   });
 
   it("marks an instructions-mode seat ready when only the drop-wide text exists", () => {
-    // The per-seat note is optional in instructions mode, and the backend
-    // already counts a sent acceptance as ready. The chip must agree.
+    // The per-seat note is optional in instructions mode: the drop-wide text
+    // alone makes the seat ready. The chip must follow that rule.
     mockUseAdminDrop.mockReturnValue({
       data: adminDrop({
         publishedAt: now,

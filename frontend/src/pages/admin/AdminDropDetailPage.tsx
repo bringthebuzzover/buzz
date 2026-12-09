@@ -149,9 +149,9 @@ function DecisionPill({ decision }: { decision: string }) {
 function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   const patch = usePatchAdminDropConfig(data.id);
   const publish = usePublishDrop(data.id);
-  // After wrap-up only the copy (title, story, image, location) can change.
-  // Fulfillment instructions stay editable in this same form; the save omits
-  // them while untouched so a value someone else set is never echoed back.
+  // After wrap-up the copy (title, story, image, location) stays editable, and
+  // the API also lets fulfillment instructions change; the save omits them
+  // while untouched so a value someone else set is never echoed back.
   const copyOnly = data.stage === "wrapped";
   const unpublished = data.publishedAt == null;
   const [form, setForm] = useState(() => dropToForm(data));

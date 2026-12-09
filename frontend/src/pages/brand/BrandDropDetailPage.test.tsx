@@ -1301,5 +1301,9 @@ describe("BrandDropDetailPage", () => {
     renderPage();
     expect(container.textContent).toContain("All accepted orgs have their details");
     expect(container.textContent).not.toContain("still need a note");
+    // The per-seat row must agree with the summary: the note is optional once
+    // the drop-wide text exists, so it cannot still ask for one.
+    expect(container.textContent).not.toContain("Add note");
+    expect(container.textContent).toContain("Note optional");
   });
 });

@@ -158,6 +158,10 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
             <ul className="flex flex-col gap-2">
               {accepted.map((app) => {
                 const set = kitIsSet(mode, app.activationKit);
+                // In instructions mode the drop-wide text alone makes the seat
+                // ready, matching the summary chip and seat_progress; the
+                // per-seat note is optional, so a ready seat must not warn.
+                const done = set || (mode === "instructions" && wideSet);
                 return (
                   <li
                     key={app.id}
@@ -171,8 +175,12 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
                       className="rounded-full"
                       onClick={() => setSeated(app)}
                     >
-                      <Chip tone={set ? "success" : "warn"} dot>
-                        {set ? `${fulfillmentArtifactLabel(mode)} set` : `Add ${fulfillmentArtifact(mode)}`}
+                      <Chip tone={done ? "success" : "warn"} dot>
+                        {set
+                          ? `${fulfillmentArtifactLabel(mode)} set`
+                          : done
+                            ? "Note optional"
+                            : `Add ${fulfillmentArtifact(mode)}`}
                         <ChevronRight size={12} aria-hidden />
                       </Chip>
                     </button>
