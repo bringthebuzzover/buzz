@@ -45,6 +45,8 @@ export function FulfillmentIntentField({
             className={cn(
               "flex min-w-0 cursor-pointer items-start gap-3 rounded-buzzField border border-line bg-surface-tile p-3 text-left transition hover:border-quiet",
               "has-[:checked]:border-buzz-yellowLine has-[:checked]:bg-accent-wash",
+              // The escape hatch closes the grid instead of leaving a hole.
+              intent === "unsure" && "sm:col-span-2",
               disabled && "cursor-not-allowed opacity-60 hover:border-line",
             )}
           >
