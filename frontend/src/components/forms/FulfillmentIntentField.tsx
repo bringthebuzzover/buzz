@@ -24,12 +24,16 @@ export function FulfillmentIntentField({
 }) {
   const id = useId();
   const errorId = `${id}-error`;
+  const legendId = `${id}-legend`;
 
   return (
     <fieldset className="min-w-0 border-0 p-0" disabled={disabled}>
-      <legend className={fieldLabelClass}>How will it reach orgs?</legend>
+      <legend id={legendId} className={fieldLabelClass}>
+        How will it reach orgs?
+      </legend>
       <div
         role="radiogroup"
+        aria-labelledby={legendId}
         aria-required="true"
         aria-describedby={error ? errorId : undefined}
         aria-invalid={error ? true : undefined}
