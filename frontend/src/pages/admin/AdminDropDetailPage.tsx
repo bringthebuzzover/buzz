@@ -129,7 +129,11 @@ function applicantHeaders(fulfillmentMode: FulfillmentMode): readonly string[] {
     "Units",
     "Posts",
     "Applied",
-    fulfillmentMode === "physical" ? "Shipping" : "Activation kit",
+    fulfillmentMode === "physical"
+      ? "Shipping"
+      : fulfillmentMode === "instructions"
+        ? "Instructions"
+        : "Activation kit",
     "",
   ];
 }

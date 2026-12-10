@@ -574,6 +574,10 @@ describe("AdminDropDetailPage", () => {
     ) as HTMLButtonElement;
     expect(chip.textContent).toContain("Instructions set");
     expect(chip.textContent).not.toContain("No kit yet");
+    // The column is not a kit in this mode: the text lives on drop config.
+    const headers = Array.from(container.querySelectorAll("th")).map((th) => th.textContent);
+    expect(headers).toContain("Instructions");
+    expect(headers).not.toContain("Activation kit");
     // The accessible name has to contain the visible label (WCAG 2.5.3).
     expect(chip.getAttribute("aria-label")).toContain("Instructions set");
   });
