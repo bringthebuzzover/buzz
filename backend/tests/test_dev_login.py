@@ -45,6 +45,32 @@ async def test_dev_login_prefers_org_with_instagram_token(
     assert resp.json()["data"]["user"]["id"] != str(tokenless.id)
 
 
+async def test_dev_login_default_is_stable_when_created_at_ties(
+    app_client: AsyncClient, db_session
+) -> None:
+    """Seed writes every user in one transaction, so created_at ties are normal.
+
+    Without an id tiebreaker the winner depends on row order (heap updates and
+    sort order), which made the Playwright default session flip between seeded
+    orgs. The lowest id must win regardless of insert order.
+    """
+    import uuid
+
+    later_id = make_user()
+    later_id.id = uuid.UUID(int=2)
+    earlier_id = make_user()
+    earlier_id.id = uuid.UUID(int=1)
+    # Insert the higher id first so a tie sorted by insert order picks the wrong
+    # org; only the explicit tiebreaker returns the lower id.
+    await persist(db_session, later_id)
+    await persist(db_session, earlier_id)
+    assert later_id.created_at == earlier_id.created_at
+
+    resp = await app_client.post("/api/auth/dev-login", json={})
+    assert resp.status_code == 200
+    assert resp.json()["data"]["user"]["id"] == str(earlier_id.id)
+
+
 async def test_dev_login_by_user_id(app_client: AsyncClient, db_session) -> None:
     user = await persist(db_session, make_user())
     resp = await app_client.post("/api/auth/dev-login", json={"user_id": str(user.id)})

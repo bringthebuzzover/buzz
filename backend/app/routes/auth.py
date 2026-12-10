@@ -694,7 +694,9 @@ async def dev_login(
         # Prefer an active org that has an IG token — that's the seed_dev default
         # used by local DX and Playwright. ``upsert_test_accounts`` also inserts
         # an active but tokenless org (View-as only); it must not win the default
-        # session via created_at ordering.
+        # session via created_at ordering. The seed writes every user in one
+        # transaction, so created_at ties are normal; the id tiebreaker keeps
+        # the default session stable (E2E tests assume the seeded active org).
         user = await db.scalar(
             select(User)
             .where(
@@ -702,7 +704,7 @@ async def dev_login(
                 User.status == OrgUserStatus.ACTIVE.value,
                 User.instagram_access_token.isnot(None),
             )
-            .order_by(User.created_at.asc())
+            .order_by(User.created_at.asc(), User.id.asc())
         )
         if user is None:
             user = await db.scalar(
@@ -711,7 +713,7 @@ async def dev_login(
                     User.portal_role == PortalRole.ORG.value,
                     User.status == OrgUserStatus.ACTIVE.value,
                 )
-                .order_by(User.created_at.asc())
+                .order_by(User.created_at.asc(), User.id.asc())
             )
 
     if user is None:
