@@ -134,7 +134,7 @@ function requestCreateBody(
 
 function requestPatchBody(
   form: DropFormState,
-  baseline: DropFormState,
+  datesTouched: { openAt: boolean; closeAt: boolean },
   keepSavedMode: boolean,
 ): AdminDropConfigPatch {
   const {
@@ -145,8 +145,11 @@ function requestPatchBody(
   } = parseRequestDropForm(form);
   return {
     ...rest,
-    ...(form.openAt === baseline.openAt ? {} : { applyOpenAt }),
-    ...(form.closeAt === baseline.closeAt ? {} : { applyCloseAt }),
+    // The stored window has seconds the inputs cannot show, so only a control
+    // the admin actually used is sent. Comparing values instead would drop a
+    // real edit that happens to return to the minute the form loaded.
+    ...(datesTouched.openAt ? { applyOpenAt } : {}),
+    ...(datesTouched.closeAt ? { applyCloseAt } : {}),
     ...(keepSavedMode ? {} : { fulfillmentMode }),
   };
 }
@@ -338,21 +341,16 @@ function DraftEditor({
   // Load the saved draft into the form once. Later refetches of the same drop
   // must not replace edits the admin has typed since.
   const loadedDropId = useRef(linkedDrop?.id);
-  // The values the form started from. Apply-window edges are compared to this,
-  // not to a later refetch: a drop that moved while the page was open must not
-  // make the untouched input look like an edit and write its stale time back.
-  const formBaseline = useRef<DropFormState>(
-    linkedDrop ? dropToForm(linkedDrop) : draftFromTicket(ticket),
-  );
+  const [datesTouched, setDatesTouched] = useState({ openAt: false, closeAt: false });
 
   useEffect(() => {
     if (linkedDrop && loadedDropId.current !== linkedDrop.id) {
       loadedDropId.current = linkedDrop.id;
-      formBaseline.current = dropToForm(linkedDrop);
-      setForm(formBaseline.current);
+      setForm(dropToForm(linkedDrop));
       // The editor stays disabled while the draft loads, so nothing typed here
       // can be lost when it arrives.
       setFulfillmentTouched(false);
+      setDatesTouched({ openAt: false, closeAt: false });
     }
   }, [linkedDrop]);
 
@@ -379,6 +377,14 @@ function DraftEditor({
     value: DropFormState[K],
   ) => {
     if (key === "fulfillmentMode") setFulfillmentTouched(true);
+    // The shared window control reports both edges on every change, so an
+    // untouched edge arrives equal to what is stored and must not count.
+    if (key === "openAt" && value !== form.openAt) {
+      setDatesTouched((prev) => ({ ...prev, openAt: true }));
+    }
+    if (key === "closeAt" && value !== form.closeAt) {
+      setDatesTouched((prev) => ({ ...prev, closeAt: true }));
+    }
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -388,7 +394,7 @@ function DraftEditor({
     try {
       if (drop) {
         await patch.mutateAsync(
-          requestPatchBody(form, formBaseline.current, !fulfillmentTouched),
+          requestPatchBody(form, datesTouched, !fulfillmentTouched),
         );
         setNotice("Draft updated.");
       } else {
@@ -421,7 +427,7 @@ function DraftEditor({
     }
     try {
       await patch.mutateAsync(
-        requestPatchBody(form, formBaseline.current, !fulfillmentTouched),
+        requestPatchBody(form, datesTouched, !fulfillmentTouched),
       );
       await publish.mutateAsync(undefined);
       setMinted({ ...drop, publishedAt: Date.now() });

@@ -444,6 +444,31 @@ describe("AdminDropRequestDetailPage", () => {
     expect(body).not.toHaveProperty("applyOpenAt");
   });
 
+  it("sends an edited apply window even when it returns to the loaded minute", async () => {
+    // The control was used, so the value is the admin's even if it matches what
+    // the form showed at load. Omitting it would leave the earlier edit stored.
+    const loaded = linkedDrop(null);
+    mockUseAdminDrop.mockReturnValue({ data: loaded, isPending: false, isError: false });
+    renderOpenTicket();
+    const original = field("close-at").value;
+    const next = new Date(loaded.applyCloseAt + 86400000);
+    const local = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}T10:00`;
+    act(() => {
+      fillRequired(container, "https://cdn.example.test/hero.png");
+      setInput(field("close-at"), local);
+    });
+    await act(async () => {
+      saveButton().click();
+    });
+    expect(mockPatchDrop.mock.calls[0][0].applyCloseAt).toBe(new Date(local).getTime());
+    act(() => setInput(field("close-at"), original));
+    await act(async () => {
+      saveButton().click();
+    });
+    expect(mockPatchDrop).toHaveBeenCalledTimes(2);
+    expect(mockPatchDrop.mock.calls[1][0].applyCloseAt).toBe(new Date(original).getTime());
+  });
+
   it("sends only the apply-window edge the admin changed", async () => {
     mockUseAdminDrop.mockReturnValue({
       data: linkedDrop(null),
