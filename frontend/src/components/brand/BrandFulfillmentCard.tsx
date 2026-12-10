@@ -104,11 +104,10 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
                   ? "All accepted orgs have their details"
                   : `${missing} of ${accepted.length} still need ${
                       mode === "instructions"
-                        ? // Wide text finishes a seat too, so with none saved the
-                          // brand has two ways to complete the rest.
-                          wideSet
-                          ? "a note"
-                          : "instructions or a note"
+                        ? // Wide text finishes every seat, so this copy only shows
+                          // when no wide text is saved; the brand has two ways to
+                          // complete the rest.
+                          "instructions or a note"
                         : missing === 1
                           ? `a ${fulfillmentArtifact(mode)}`
                           : `${fulfillmentArtifact(mode)}s`
