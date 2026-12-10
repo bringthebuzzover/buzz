@@ -80,6 +80,42 @@ export function dropToForm(drop: AdminDropDetail): DropFormState {
   };
 }
 
+/** Controls the admin has used since the form last followed the server. */
+export type DropFormTouched = Partial<Record<keyof DropFormState, true>>;
+
+/**
+ * A control counts as used only while its value differs from the value the form
+ * last followed from the server. Changing it and putting the value back stops
+ * it from holding off a newer server value.
+ */
+export function touchedAfterEdit<K extends keyof DropFormState>(
+  touched: DropFormTouched,
+  baseline: DropFormState,
+  key: K,
+  value: DropFormState[K],
+): DropFormTouched {
+  if (value === baseline[key]) {
+    if (!touched[key]) return touched;
+    const next = { ...touched };
+    delete next[key];
+    return next;
+  }
+  return touched[key] ? touched : { ...touched, [key]: true };
+}
+
+/** Adopt the server's value for every field that has no pending edit. */
+export function followServer(
+  current: DropFormState,
+  server: DropFormState,
+  touched: DropFormTouched,
+): DropFormState {
+  const merged = { ...current } as Record<string, unknown>;
+  for (const key of Object.keys(server) as (keyof DropFormState)[]) {
+    if (!touched[key]) merged[key] = server[key];
+  }
+  return merged as DropFormState;
+}
+
 export function DropFormSection({
   title,
   description,

@@ -44,8 +44,10 @@ import { Tabs } from "../../components/ui/Tabs";
 import {
   DropFormFields,
   dropToForm,
+  followServer,
   parseDropForm,
   dropFormError,
+  touchedAfterEdit,
   type DropFormState,
 } from "../../components/admin/DropForm";
 import { STACK, TEXT } from "../../theme/tokens";
@@ -165,20 +167,19 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   const [touched, setTouched] = useState<Partial<Record<keyof DropFormState, true>>>({});
   const touchedRef = useRef(touched);
   touchedRef.current = touched;
+  // The values the form last followed from the server. A control counts as used
+  // only while its value differs from this, so changing a value and putting it
+  // back releases it instead of holding off a newer value someone else saved.
+  const baselineRef = useRef(dropToForm(data));
   useEffect(() => {
     const server = dropToForm(data);
-    setForm((current) => {
-      const merged = { ...current } as Record<string, unknown>;
-      for (const key of Object.keys(server) as (keyof DropFormState)[]) {
-        if (!touchedRef.current[key]) merged[key] = server[key];
-      }
-      return merged as DropFormState;
-    });
+    setForm((current) => followServer(current, server, touchedRef.current));
+    baselineRef.current = server;
   }, [data]);
   const setField = <K extends keyof DropFormState>(key: K, value: DropFormState[K]) => {
     // The shared window control reports both edges on every change, so an
     // untouched edge arrives equal to what is shown and must not count.
-    if (value !== form[key]) setTouched((prev) => ({ ...prev, [key]: true }));
+    setTouched((prev) => touchedAfterEdit(prev, baselineRef.current, key, value));
     setForm((prev) => ({ ...prev, [key]: value }));
   };
   const [clearUnits, setClearUnits] = useState(false);
@@ -186,18 +187,18 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const onSave = async () => {
-    setError(null);
-    setNotice(null);
+  type SaveOutcome = "saved" | "unchanged" | "failed";
+
+  // Send only the controls the admin used here. Wrapped drops accept copy and
+  // fulfillment guidance only, so logistics and the brand-edit flag stay out.
+  const saveConfig = async (): Promise<SaveOutcome> => {
     let parsed;
     try {
       parsed = parseDropForm(form, { config: true, copyOnly, clearUnits, clearHashtag });
     } catch (err) {
       setError(dropFormError(err, "Could not save configuration."));
-      return;
+      return "failed";
     }
-    // Send only the controls the admin used here. Wrapped drops accept copy and
-    // fulfillment guidance only, so logistics and the brand-edit flag stay out.
     const {
       applyOpenAt,
       applyCloseAt,
@@ -235,27 +236,44 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
       ),
     );
     if (Object.keys(body).length === 0) {
-      setNotice("No changes to save.");
-      return;
+      // Everything used here already matches the server, so no control is
+      // still pending and the form goes back to following the server.
+      setTouched({});
+      baselineRef.current = form;
+      setClearUnits(false);
+      setClearHashtag(false);
+      return "unchanged";
     }
     try {
       await patch.mutateAsync(body);
-      setNotice("Configuration saved.");
       // The refetch now carries everything that was just saved, so the form
       // goes back to following the server field by field.
       setTouched({});
+      baselineRef.current = form;
       setClearUnits(false);
       setClearHashtag(false);
+      return "saved";
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : "Could not save configuration.",
       );
+      return "failed";
     }
+  };
+
+  const onSave = async () => {
+    setError(null);
+    setNotice(null);
+    const outcome = await saveConfig();
+    if (outcome === "saved") setNotice("Configuration saved.");
+    if (outcome === "unchanged") setNotice("No changes to save.");
   };
 
   const onPublish = async () => {
     setError(null);
     setNotice(null);
+    // Publish the configuration the admin is looking at, not the last saved one.
+    if ((await saveConfig()) === "failed") return;
     try {
       await publish.mutateAsync(undefined);
       setNotice("Drop published.");

@@ -530,6 +530,47 @@ describe("AdminDropRequestDetailPage", () => {
     expect(mockPatchDrop.mock.calls[0][0]).not.toHaveProperty("title");
   });
 
+  it("releases a mode that was changed and put back", async () => {
+    // Trying the other mode and returning to the saved one leaves no pending
+    // edit, so a newer mode saved from drop config must win on the next refetch.
+    const loaded = { ...linkedDrop(null), fulfillmentMode: "link" };
+    mockUseAdminDrop.mockReturnValue({ data: loaded, isPending: false, isError: false });
+    function Harness() {
+      const [tick, setTick] = useState(0);
+      return (
+        <>
+          <button data-testid="refetch" data-tick={tick} onClick={() => setTick((n) => n + 1)}>
+            refetch
+          </button>
+          <AdminDropRequestDetailPage />
+        </>
+      );
+    }
+    container = renderWithProviders(<Harness />, {
+      route: "/admin/requests/req-1",
+      path: "/admin/requests/:requestId",
+    }).container;
+    const select = container.querySelector(
+      '[data-testid="draft-fulfillment-mode"]',
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("link");
+    act(() => setSelect(select, "code"));
+    act(() => setSelect(select, "link"));
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...loaded, fulfillmentMode: "physical" },
+      isPending: false,
+      isError: false,
+    });
+    act(() => {
+      (document.querySelector('[data-testid="refetch"]') as HTMLButtonElement).click();
+    });
+    expect(select.value).toBe("physical");
+    await act(async () => {
+      (document.querySelector('[data-testid="save-draft"]') as HTMLButtonElement).click();
+    });
+    expect(mockPatchDrop.mock.calls[0][0]).not.toHaveProperty("fulfillmentMode");
+  });
+
   it("sends an edited apply window even when it returns to the loaded minute", async () => {
     // The control was used, so the value is the admin's even if it matches what
     // the form showed at load. Omitting it would leave the earlier edit stored.

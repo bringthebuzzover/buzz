@@ -50,16 +50,22 @@ async def test_dev_login_default_is_stable_when_created_at_ties(
 ) -> None:
     """Seed writes every user in one transaction, so created_at ties are normal.
 
-    Without an id tiebreaker the winner depends on row order (heap updates and
-    sort order), which made the Playwright default session flip between seeded
-    orgs. The lowest id must win regardless of insert order.
+    The seeded orgs all carry an Instagram token, so the tie is decided inside
+    the tokenized branch of the order by. Without an id tiebreaker the winner
+    depends on row order (heap updates and sort order), which made the Playwright
+    default session flip between seeded orgs. The lowest id must win regardless
+    of insert order.
     """
     import uuid
 
-    later_id = make_user()
+    from app.security.token_crypto import encrypt_token
+
+    later_id = make_user(status=OrgUserStatus.ACTIVE, instagram_user_id="ig_later")
     later_id.id = uuid.UUID(int=2)
-    earlier_id = make_user()
+    earlier_id = make_user(status=OrgUserStatus.ACTIVE, instagram_user_id="ig_earlier")
     earlier_id.id = uuid.UUID(int=1)
+    later_id.instagram_access_token = encrypt_token("dev-long-lived")
+    earlier_id.instagram_access_token = encrypt_token("dev-long-lived")
     # Insert the higher id first so a tie sorted by insert order picks the wrong
     # org; only the explicit tiebreaker returns the lower id.
     await persist(db_session, later_id)

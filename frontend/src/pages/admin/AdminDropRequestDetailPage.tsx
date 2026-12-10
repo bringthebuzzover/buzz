@@ -40,9 +40,11 @@ import {
   DropFormSection,
   dropToForm,
   emptyForm,
+  followServer,
   isValidHeroImage,
   parseDropForm,
   dropFormError,
+  touchedAfterEdit,
   type DropFormState,
 } from "../../components/admin/DropForm";
 import { cn } from "../../theme/cn";
@@ -348,6 +350,12 @@ function DraftEditor({
   const [touched, setTouched] = useState<Partial<Record<keyof DropFormState, true>>>({});
   const touchedRef = useRef(touched);
   touchedRef.current = touched;
+  // The values the form last followed from the server. A control counts as used
+  // only while its value differs from this, so changing a value and putting it
+  // back releases it instead of holding off a newer value someone else saved.
+  const baselineRef = useRef<DropFormState>(
+    linkedDrop ? dropToForm(linkedDrop) : draftFromTicket(ticket),
+  );
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Load the saved draft into the form once. Later refetches of the same drop
@@ -363,15 +371,11 @@ function DraftEditor({
       // The editor stays disabled while the draft loads, so nothing typed here
       // can be lost when it arrives.
       setTouched({});
+      baselineRef.current = server;
       return;
     }
-    setForm((current) => {
-      const merged = { ...current } as Record<string, unknown>;
-      for (const key of Object.keys(server) as (keyof DropFormState)[]) {
-        if (!touchedRef.current[key]) merged[key] = server[key];
-      }
-      return merged as DropFormState;
-    });
+    setForm((current) => followServer(current, server, touchedRef.current));
+    baselineRef.current = server;
   }, [linkedDrop]);
 
   const published =
@@ -398,7 +402,7 @@ function DraftEditor({
   ) => {
     // The shared window control reports both edges on every change, so an
     // untouched edge arrives equal to what is shown and must not count.
-    if (value !== form[key]) setTouched((prev) => ({ ...prev, [key]: true }));
+    setTouched((prev) => touchedAfterEdit(prev, baselineRef.current, key, value));
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -409,6 +413,7 @@ function DraftEditor({
       if (drop) {
         await patch.mutateAsync(requestPatchBody(form, touched));
         setTouched({});
+        baselineRef.current = form;
         setNotice("Draft updated.");
       } else {
         // Mode is sent now so conversion does not leave every new drop on physical.
@@ -419,6 +424,7 @@ function DraftEditor({
         })) as AdminDropDetail | undefined;
         if (created?.id) setMinted(created);
         setTouched({});
+        baselineRef.current = form;
         setNotice("Draft saved. You can publish when ready.");
       }
     } catch (err) {
@@ -444,6 +450,7 @@ function DraftEditor({
       await publish.mutateAsync(undefined);
       setMinted({ ...drop, publishedAt: Date.now() });
       setTouched({});
+      baselineRef.current = form;
       setNotice("Drop published. Brand was emailed the monitor link.");
     } catch (err) {
       setError(
@@ -463,9 +470,11 @@ function DraftEditor({
     setForm(next);
     if (changed.length > 0) {
       setTouched((prev) => {
-        const merged = { ...prev };
-        for (const key of changed) merged[key] = true;
-        return merged;
+        let marked = prev;
+        for (const key of changed) {
+          marked = touchedAfterEdit(marked, baselineRef.current, key, next[key]);
+        }
+        return marked;
       });
     }
     setError(null);
