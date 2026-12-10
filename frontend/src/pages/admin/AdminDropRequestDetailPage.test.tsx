@@ -10,6 +10,7 @@ const mockUseAdminDropRequest = jest.fn();
 const mockUseAdminDrop = jest.fn();
 const mockCreateDrop = jest.fn();
 const mockPatchDrop = jest.fn();
+const mockPublish = jest.fn();
 let mockPending = false;
 
 jest.mock("../../api/hooks/useAdminHooks", () => ({
@@ -24,7 +25,7 @@ jest.mock("../../api/hooks/useAdminHooks", () => ({
     isPending: mockPending,
   }),
   usePublishDrop: () => ({
-    mutateAsync: jest.fn(),
+    mutateAsync: (...args: unknown[]) => mockPublish(...args),
     isPending: false,
   }),
 }));
@@ -82,6 +83,7 @@ describe("AdminDropRequestDetailPage", () => {
     mockPending = false;
     mockPatchDrop.mockReset();
     mockCreateDrop.mockReset();
+    mockPublish.mockReset();
     mockCreateDrop.mockResolvedValue({
       id: "drop-1",
       publishedAt: null,
@@ -419,6 +421,31 @@ describe("AdminDropRequestDetailPage", () => {
     const body = mockPatchDrop.mock.calls[0][0];
     expect(body.applyOpenAt).toBe(new Date(local).getTime());
     expect(body).not.toHaveProperty("applyCloseAt");
+  });
+
+  it("sends the same payload on publish as on save", async () => {
+    // Publish patches the shared form before it publishes; an untouched draft
+    // must not gain instructions, a stale mode, or rounded apply-window times.
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...linkedDrop(null), fulfillmentMode: "code" },
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+    const publish = container.querySelector(
+      '[data-testid="publish-drop"]',
+    ) as HTMLButtonElement;
+    expect(publish.disabled).toBe(false);
+    await act(async () => {
+      publish.click();
+    });
+    expect(mockPatchDrop).toHaveBeenCalledTimes(1);
+    const body = mockPatchDrop.mock.calls[0][0];
+    expect(body).not.toHaveProperty("fulfillmentInstructions");
+    expect(body).not.toHaveProperty("fulfillmentMode");
+    expect(body).not.toHaveProperty("applyOpenAt");
+    expect(body).not.toHaveProperty("applyCloseAt");
+    expect(mockPublish).toHaveBeenCalledTimes(1);
   });
 
   it("leaves an untouched draft's mode out of the patch", async () => {

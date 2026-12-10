@@ -529,6 +529,30 @@ describe("AdminDropDetailPage", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it("names the missing piece on an empty instructions-mode seat", () => {
+    // The wide text lives on drop config, so "No kit yet" would send the admin
+    // looking for a per-seat kit that instructions mode does not need.
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({
+        publishedAt: now,
+        stage: "live",
+        fulfillmentMode: "instructions",
+        fulfillmentInstructions: "",
+        applicants: [seat({})],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1");
+
+    const chip = container.querySelector(
+      '[data-testid="activation-kit-app-3"]',
+    ) as HTMLButtonElement;
+    expect(chip.textContent).toContain("No instructions yet");
+    expect(chip.textContent).not.toContain("No kit yet");
+    expect(chip.getAttribute("aria-label")).toContain("No instructions yet");
+  });
+
   it("marks an instructions-mode seat ready when only the drop-wide text exists", () => {
     // The per-seat note is optional in instructions mode: the drop-wide text
     // alone makes the seat ready. The chip must follow that rule.

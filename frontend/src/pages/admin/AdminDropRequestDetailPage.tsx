@@ -15,6 +15,8 @@ import {
   useCreateAdminDrop,
   usePatchAdminDropConfig,
   usePublishDrop,
+  type AdminDropConfigPatch,
+  type AdminDropCreateInput,
   type AdminDropDetail,
   type AdminDropRequest,
 } from "../../api/hooks/useAdminHooks";
@@ -116,23 +118,37 @@ function draftFromTicket(ticket: AdminDropRequest): DropFormState {
  * Dates are shown at minute precision, so an untouched apply window is omitted
  * on update too; sending it would round the stored times down.
  */
-function parseRequestDropForm(
-  form: DropFormState,
-  opts: { keepSavedMode?: boolean; baseline?: DropFormState } = {},
-) {
+function parseRequestDropForm(form: DropFormState) {
   const {
     fulfillmentInstructions: _fulfillmentInstructions,
+    ...rest
+  } = parseDropForm(form);
+  return rest;
+}
+
+function requestCreateBody(
+  form: DropFormState,
+): Omit<AdminDropCreateInput, "brandId" | "dropRequestId"> {
+  return parseRequestDropForm(form);
+}
+
+function requestPatchBody(
+  form: DropFormState,
+  baseline: DropFormState,
+  keepSavedMode: boolean,
+): AdminDropConfigPatch {
+  const {
     fulfillmentMode,
     applyOpenAt,
     applyCloseAt,
     ...rest
-  } = parseDropForm(form);
-  const body = {
+  } = parseRequestDropForm(form);
+  return {
     ...rest,
-    ...(opts.baseline && form.openAt === opts.baseline.openAt ? {} : { applyOpenAt }),
-    ...(opts.baseline && form.closeAt === opts.baseline.closeAt ? {} : { applyCloseAt }),
+    ...(form.openAt === baseline.openAt ? {} : { applyOpenAt }),
+    ...(form.closeAt === baseline.closeAt ? {} : { applyCloseAt }),
+    ...(keepSavedMode ? {} : { fulfillmentMode }),
   };
-  return opts.keepSavedMode ? body : { ...body, fulfillmentMode };
 }
 
 function display(value: string | number | null | undefined): string {
@@ -363,21 +379,17 @@ function DraftEditor({
     setError(null);
     setNotice(null);
     try {
-      const body = parseRequestDropForm(form);
       if (drop) {
         await patch.mutateAsync(
-          parseRequestDropForm(form, {
-            keepSavedMode: !fulfillmentTouched,
-            baseline: dropToForm(drop),
-          }),
+          requestPatchBody(form, dropToForm(drop), !fulfillmentTouched),
         );
         setNotice("Draft updated.");
       } else {
         // Mode is sent now so conversion does not leave every new drop on physical.
         const created = (await create.mutateAsync({
+          ...requestCreateBody(form),
           brandId: ticket.brandId,
           dropRequestId: ticket.id,
-          ...body,
         })) as AdminDropDetail | undefined;
         if (created?.id) setMinted(created);
         setNotice("Draft saved. You can publish when ready.");
@@ -402,10 +414,7 @@ function DraftEditor({
     }
     try {
       await patch.mutateAsync(
-        parseRequestDropForm(form, {
-          keepSavedMode: !fulfillmentTouched,
-          baseline: dropToForm(drop),
-        }),
+        requestPatchBody(form, dropToForm(drop), !fulfillmentTouched),
       );
       await publish.mutateAsync(undefined);
       setMinted({ ...drop, publishedAt: Date.now() });

@@ -50,7 +50,11 @@ export function ApplicantActivationKit({
   const label = mode === "instructions" ? "Instructions" : fulfillmentArtifactLabel(mode);
   // The accessible name must contain the visible chip text (WCAG 2.5.3), so it
   // is built from the same words the chip shows.
-  const chipText = set ? `${label} set` : "No kit yet";
+  const chipText = set
+    ? `${label} set`
+    : mode === "instructions"
+      ? "No instructions yet"
+      : "No kit yet";
   return (
     <div className="flex flex-col items-start gap-1">
       <button
