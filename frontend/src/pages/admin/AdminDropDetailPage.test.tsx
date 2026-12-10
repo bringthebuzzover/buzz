@@ -890,6 +890,33 @@ describe("AdminDropDetailPage", () => {
     expect(container.textContent).toContain("No changes to save.");
   });
 
+  it("does not save a mode or window that changed elsewhere while Config is open", async () => {
+    // The request page patches the same drop. An untouched Config form must
+    // not write its stale mode or minute back over that newer value.
+    mockPatch.mockClear();
+    const drop = adminDrop({ publishedAt: now, fulfillmentMode: "link" });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    mockUseAdminDrop.mockReturnValue({
+      data: {
+        ...drop,
+        fulfillmentMode: "code",
+        applyCloseAt: drop.applyCloseAt + 2 * 60000,
+      },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("No changes to save.");
+  });
+
   it("follows a server-side instruction change instead of saving stale text", async () => {
     mockPatch.mockClear();
     const drop = adminDrop({

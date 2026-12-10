@@ -173,7 +173,20 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
         : current,
     );
   }, [savedInstructions]);
+  // The mode and the window can also change on the request page. Only a control
+  // the admin used here is sent, so a refetch cannot make a stale value win.
+  const [modeTouched, setModeTouched] = useState(false);
+  const [datesTouched, setDatesTouched] = useState({ openAt: false, closeAt: false });
   const setField = <K extends keyof DropFormState>(key: K, value: DropFormState[K]) => {
+    if (key === "fulfillmentMode") setModeTouched(true);
+    // The shared window control reports both edges on every change, so an
+    // untouched edge arrives equal to what is stored and must not count.
+    if (key === "openAt" && value !== form.openAt) {
+      setDatesTouched((prev) => ({ ...prev, openAt: true }));
+    }
+    if (key === "closeAt" && value !== form.closeAt) {
+      setDatesTouched((prev) => ({ ...prev, closeAt: true }));
+    }
     setForm((prev) => ({ ...prev, [key]: value }));
   };
   const [clearUnits, setClearUnits] = useState(false);
@@ -192,14 +205,22 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
       return;
     }
     // Send only what changed. Blank units are left alone; wrapped drops never
-    // send dates, and dates are compared as shown (whole minutes), so an
-    // untouched date with seconds is not rewritten.
-    const { applyOpenAt, applyCloseAt, totalProductUnits, campaignHashtag, ...rest } = parsed;
-    const shown = dropToForm(data);
+    // send dates, and an apply-window edge or the mode is sent only when its
+    // control was used, so a refetch cannot make a stale value overwrite one
+    // saved elsewhere.
+    const {
+      applyOpenAt,
+      applyCloseAt,
+      totalProductUnits,
+      campaignHashtag,
+      fulfillmentMode,
+      ...rest
+    } = parsed;
     const candidates: AdminDropConfigPatch = {
       ...rest,
-      ...(!copyOnly && form.openAt !== shown.openAt && { applyOpenAt }),
-      ...(!copyOnly && form.closeAt !== shown.closeAt && { applyCloseAt }),
+      ...(!copyOnly && datesTouched.openAt && { applyOpenAt }),
+      ...(!copyOnly && datesTouched.closeAt && { applyCloseAt }),
+      ...(modeTouched && { fulfillmentMode }),
       ...((clearUnits || form.units.trim() !== "") && { totalProductUnits }),
       ...((clearHashtag || form.hashtag.trim() !== (data.campaignHashtag ?? "")) && {
         campaignHashtag,
