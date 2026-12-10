@@ -390,14 +390,48 @@ describe("AdminDropRequestDetailPage", () => {
       applyOpenAt: fieldTime("open-at"), applyCloseAt: fieldTime("close-at"),
       totalProductUnits: edit ? 96 : null, campaignHashtag: edit ? "testdrop" : null,
       brandCanEditCreative: edit,
-      fulfillmentMode: "physical",
     };
     await act(async () => { saveButton().click(); });
     expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledTimes(1);
     expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledWith(edit ? expected : {
-      brandId: "brand-1", dropRequestId: "req-1", ...expected,
+      brandId: "brand-1", dropRequestId: "req-1", fulfillmentMode: "physical", ...expected,
     });
     expect(edit ? mockCreateDrop : mockPatchDrop).not.toHaveBeenCalled();
+  });
+
+  it("leaves an untouched draft's mode out of the patch", async () => {
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...linkedDrop(null), fulfillmentMode: "code" },
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+    act(() => {
+      fillRequired(container, "https://cdn.example.test/hero.png");
+    });
+    await act(async () => {
+      saveButton().click();
+    });
+    expect(mockPatchDrop.mock.calls[0][0]).not.toHaveProperty("fulfillmentMode");
+  });
+
+  it("sends the mode the admin picks on an existing draft", async () => {
+    mockUseAdminDrop.mockReturnValue({
+      data: linkedDrop(null),
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+    act(() => {
+      fillRequired(container, "https://cdn.example.test/hero.png");
+      setSelect(modeSelect(), "link");
+    });
+    await act(async () => {
+      saveButton().click();
+    });
+    expect(mockPatchDrop).toHaveBeenCalledWith(
+      expect.objectContaining({ fulfillmentMode: "link" }),
+    );
   });
 
   it.each([

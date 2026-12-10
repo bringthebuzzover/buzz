@@ -105,11 +105,19 @@ function draftFromTicket(ticket: AdminDropRequest): DropFormState {
  * config, and the brand can edit them from their own portal. Sending this
  * page's empty field would clear text someone saved elsewhere, so it is always
  * omitted here, on create and on update.
+ *
+ * The mode is only sent when it is this page's truth: a new drop needs one, and
+ * an admin who changed the select means it. An untouched existing draft omits
+ * it so a mode changed on drop config after this page loaded is not written
+ * back stale.
  */
-function parseRequestDropForm(form: DropFormState) {
-  const { fulfillmentInstructions: _fulfillmentInstructions, ...body } =
-    parseDropForm(form);
-  return body;
+function parseRequestDropForm(form: DropFormState, opts: { keepSavedMode?: boolean } = {}) {
+  const {
+    fulfillmentInstructions: _fulfillmentInstructions,
+    fulfillmentMode,
+    ...body
+  } = parseDropForm(form);
+  return opts.keepSavedMode ? body : { ...body, fulfillmentMode };
 }
 
 function display(value: string | number | null | undefined): string {
@@ -342,7 +350,9 @@ function DraftEditor({
     try {
       const body = parseRequestDropForm(form);
       if (drop) {
-        await patch.mutateAsync(body);
+        await patch.mutateAsync(
+          parseRequestDropForm(form, { keepSavedMode: !fulfillmentTouched }),
+        );
         setNotice("Draft updated.");
       } else {
         // Mode is sent now so conversion does not leave every new drop on physical.
@@ -373,7 +383,9 @@ function DraftEditor({
       return;
     }
     try {
-      await patch.mutateAsync(parseRequestDropForm(form));
+      await patch.mutateAsync(
+        parseRequestDropForm(form, { keepSavedMode: !fulfillmentTouched }),
+      );
       await publish.mutateAsync(undefined);
       setMinted({ ...drop, publishedAt: Date.now() });
       setNotice("Drop published. Brand was emailed the monitor link.");
