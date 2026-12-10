@@ -531,6 +531,7 @@ async def tiktok_refresh_profile(
 ) -> OrgTiktokProfileResponse:
     """Pull a fresh profile from TikTok and store it on the connection row."""
 
+    request_started_at = datetime.now(timezone.utc)
     _reject_view_as(user)
     _user, org = await _lock_active_org_row(db, user.id)
 
@@ -563,12 +564,12 @@ async def tiktok_refresh_profile(
             status_code=401,
         )
 
-    access, refreshed = await _obtain_access_token(row, tt, db)
     # Captured before the profile fetch. A disconnect-and-reconnect in that
     # gap replaces this row; comparing afterwards must use the account we
     # actually refreshed, not whatever is now stored.
     refreshed_open_id = row.open_id
     org_id = org.id
+    access, refreshed = await _obtain_access_token(row, tt, db)
     if refreshed is not None:
         # Commit the rotation before anything that can fail: TikTok already
         # invalidated the previous refresh token.
@@ -597,7 +598,7 @@ async def tiktok_refresh_profile(
         raise
 
     # A refresh commits and drops the locks before this fetch. Re-acquire them
-    # and apply the snapshot only if this is still the account we refreshed.
+    # and apply only to the same account, unless a newer request already synced.
     await _lock_active_org_row(db, user.id, org_id=org_id)
     current = await db.scalar(
         select(OrgTiktokConnection)
@@ -605,7 +606,14 @@ async def tiktok_refresh_profile(
         .execution_options(populate_existing=True)
         .with_for_update()
     )
-    if current is None or current.open_id != refreshed_open_id:
+    if (
+        current is None
+        or current.open_id != refreshed_open_id
+        or (
+            current.profile_synced_at is not None
+            and current.profile_synced_at >= request_started_at
+        )
+    ):
         if current is None:
             raise BuzzAPIException(
                 errors.VALIDATION_ERROR,
@@ -616,6 +624,8 @@ async def tiktok_refresh_profile(
         assert wire is not None
         return wire
     _apply_profile_snapshot(current, profile)
+    # Match metric sync: order snapshots by request start, not response arrival.
+    current.profile_synced_at = request_started_at
     await db.flush()
     wire = project_tiktok_profile(current)
     assert wire is not None
