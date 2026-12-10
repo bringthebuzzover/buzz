@@ -395,7 +395,11 @@ describe("AdminDropRequestDetailPage", () => {
     };
     await act(async () => { saveButton().click(); });
     expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledTimes(1);
-    expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledWith(edit ? expected : {
+    // An existing draft sends only the controls the admin used; a new drop has
+    // nothing stored yet, so its create carries the whole form.
+    expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledWith(edit ? {
+      title: "Test Drop", capacityTotal: 12,
+    } : {
       brandId: "brand-1", dropRequestId: "req-1", fulfillmentMode: "physical",
       applyOpenAt: fieldTime("open-at"), applyCloseAt: fieldTime("close-at"), ...expected,
     });
@@ -419,10 +423,10 @@ describe("AdminDropRequestDetailPage", () => {
         </>
       );
     }
-    renderWithProviders(<Harness />, {
+    container = renderWithProviders(<Harness />, {
       route: "/admin/requests/req-1",
       path: "/admin/requests/:requestId",
-    });
+    }).container;
     mockUseAdminDrop.mockReturnValue({
       data: { ...loaded, applyCloseAt: loaded.applyCloseAt + 2 * 60000 },
       isPending: false,
@@ -442,6 +446,88 @@ describe("AdminDropRequestDetailPage", () => {
     const body = mockPatchDrop.mock.calls[0][0];
     expect(body).not.toHaveProperty("applyCloseAt");
     expect(body).not.toHaveProperty("applyOpenAt");
+  });
+
+  it("does not write back a draft that changed on drop config while this page is open", async () => {
+    // A Config save can change title, capacity, and units on the same draft. The
+    // untouched request form must show the new values and leave them out of its
+    // own save instead of writing the older copy back.
+    const loaded = linkedDrop(null);
+    mockUseAdminDrop.mockReturnValue({ data: loaded, isPending: false, isError: false });
+    function Harness() {
+      const [tick, setTick] = useState(0);
+      return (
+        <>
+          <button data-testid="refetch" data-tick={tick} onClick={() => setTick((n) => n + 1)}>
+            refetch
+          </button>
+          <AdminDropRequestDetailPage />
+        </>
+      );
+    }
+    container = renderWithProviders(<Harness />, {
+      route: "/admin/requests/req-1",
+      path: "/admin/requests/:requestId",
+    }).container;
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...loaded, title: "Config title", capacityTotal: 12, totalProductUnits: 24 },
+      isPending: false,
+      isError: false,
+    });
+    act(() => {
+      (document.querySelector('[data-testid="refetch"]') as HTMLButtonElement).click();
+    });
+    expect(field("title").value).toBe("Config title");
+    expect(field("capacity").value).toBe("12");
+    expect(field("units").value).toBe("24");
+    const save = document.querySelector('[data-testid="save-draft"]') as HTMLButtonElement;
+    await act(async () => {
+      save.click();
+    });
+    for (const key of ["title", "capacityTotal", "totalProductUnits", "location", "campaignHashtag"]) {
+      expect(mockPatchDrop.mock.calls[0][0]).not.toHaveProperty(key);
+    }
+  });
+
+  it("stops sending a control once it has been saved", async () => {
+    // After a save the server owns the value; a later change from Config must
+    // not be overwritten just because this form used the control earlier.
+    const loaded = linkedDrop(null);
+    mockUseAdminDrop.mockReturnValue({ data: loaded, isPending: false, isError: false });
+    function Harness() {
+      const [tick, setTick] = useState(0);
+      return (
+        <>
+          <button data-testid="refetch" data-tick={tick} onClick={() => setTick((n) => n + 1)}>
+            refetch
+          </button>
+          <AdminDropRequestDetailPage />
+        </>
+      );
+    }
+    container = renderWithProviders(<Harness />, {
+      route: "/admin/requests/req-1",
+      path: "/admin/requests/:requestId",
+    }).container;
+    act(() => setInput(field("title"), "Mine"));
+    await act(async () => {
+      (document.querySelector('[data-testid="save-draft"]') as HTMLButtonElement).click();
+    });
+    expect(mockPatchDrop).toHaveBeenCalledWith({ title: "Mine" });
+    mockPatchDrop.mockClear();
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...loaded, title: "Changed elsewhere" },
+      isPending: false,
+      isError: false,
+    });
+    act(() => {
+      (document.querySelector('[data-testid="refetch"]') as HTMLButtonElement).click();
+    });
+    expect(field("title").value).toBe("Changed elsewhere");
+    await act(async () => {
+      (document.querySelector('[data-testid="save-draft"]') as HTMLButtonElement).click();
+    });
+    expect(mockPatchDrop.mock.calls[0][0]).not.toHaveProperty("title");
   });
 
   it("sends an edited apply window even when it returns to the loaded minute", async () => {

@@ -917,6 +917,69 @@ describe("AdminDropDetailPage", () => {
     expect(container.textContent).toContain("No changes to save.");
   });
 
+  it("follows a copy change that arrived while Config was open and does not save it back", async () => {
+    // Prefill on the request page rewrites title, location, and capacity on the
+    // same drop. An untouched Config form must show the new copy, not keep the
+    // old values it loaded.
+    mockPatch.mockClear();
+    const drop = adminDrop({ publishedAt: now, title: "Original title" });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    const input = (id: string) =>
+      container.querySelector(`#${id}`) as HTMLInputElement;
+    expect(input("drop-config-title").value).toBe("Original title");
+
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, title: "Prefilled title", location: "Seattle", capacityTotal: 12 },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect(input("drop-config-title").value).toBe("Prefilled title");
+    expect(input("drop-config-location").value).toBe("Seattle");
+    expect(input("drop-config-capacity").value).toBe("12");
+
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+  });
+
+  it("stops sending a control once it has been saved", async () => {
+    // A saved edit is the server's now; a later change from another editor must
+    // not be overwritten just because this form used the control earlier.
+    mockPatch.mockClear();
+    const drop = adminDrop({ publishedAt: now, title: "Original title" });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    act(() => typeInto(container.querySelector("#drop-config-title") as HTMLInputElement, "Mine"));
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).toHaveBeenCalledWith({ title: "Mine" });
+
+    mockPatch.mockClear();
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, title: "Changed elsewhere" },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect((container.querySelector("#drop-config-title") as HTMLInputElement).value).toBe(
+      "Changed elsewhere",
+    );
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+  });
+
   it("follows a server-side instruction change instead of saving stale text", async () => {
     mockPatch.mockClear();
     const drop = adminDrop({

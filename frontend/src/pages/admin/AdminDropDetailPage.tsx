@@ -159,34 +159,26 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   const copyOnly = data.stage === "wrapped";
   const unpublished = data.publishedAt == null;
   const [form, setForm] = useState(() => dropToForm(data));
-  // The fulfillment instructions are also edited in the brand portal. Follow
-  // server-side changes so an untouched form never saves a stale value back,
-  // but leave an admin's own in-progress edit alone.
-  const savedInstructions = data.fulfillmentInstructions ?? "";
-  const lastSeenInstructions = useRef(savedInstructions);
+  // The same drop is also edited from the request page and the brand portal.
+  // Track every control the admin uses here and send only those fields, so a
+  // refetch cannot make a stale value win; untouched fields follow the server.
+  const [touched, setTouched] = useState<Partial<Record<keyof DropFormState, true>>>({});
+  const touchedRef = useRef(touched);
+  touchedRef.current = touched;
   useEffect(() => {
-    const previous = lastSeenInstructions.current;
-    lastSeenInstructions.current = savedInstructions;
-    setForm((current) =>
-      current.fulfillmentInstructions === previous
-        ? { ...current, fulfillmentInstructions: savedInstructions }
-        : current,
-    );
-  }, [savedInstructions]);
-  // The mode and the window can also change on the request page. Only a control
-  // the admin used here is sent, so a refetch cannot make a stale value win.
-  const [modeTouched, setModeTouched] = useState(false);
-  const [datesTouched, setDatesTouched] = useState({ openAt: false, closeAt: false });
+    const server = dropToForm(data);
+    setForm((current) => {
+      const merged = { ...current } as Record<string, unknown>;
+      for (const key of Object.keys(server) as (keyof DropFormState)[]) {
+        if (!touchedRef.current[key]) merged[key] = server[key];
+      }
+      return merged as DropFormState;
+    });
+  }, [data]);
   const setField = <K extends keyof DropFormState>(key: K, value: DropFormState[K]) => {
-    if (key === "fulfillmentMode") setModeTouched(true);
     // The shared window control reports both edges on every change, so an
-    // untouched edge arrives equal to what is stored and must not count.
-    if (key === "openAt" && value !== form.openAt) {
-      setDatesTouched((prev) => ({ ...prev, openAt: true }));
-    }
-    if (key === "closeAt" && value !== form.closeAt) {
-      setDatesTouched((prev) => ({ ...prev, closeAt: true }));
-    }
+    // untouched edge arrives equal to what is shown and must not count.
+    if (value !== form[key]) setTouched((prev) => ({ ...prev, [key]: true }));
     setForm((prev) => ({ ...prev, [key]: value }));
   };
   const [clearUnits, setClearUnits] = useState(false);
@@ -204,10 +196,8 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
       setError(dropFormError(err, "Could not save configuration."));
       return;
     }
-    // Send only what changed. Blank units are left alone; wrapped drops never
-    // send dates, and an apply-window edge or the mode is sent only when its
-    // control was used, so a refetch cannot make a stale value overwrite one
-    // saved elsewhere.
+    // Send only the controls the admin used here. Wrapped drops accept copy and
+    // fulfillment guidance only, so logistics and the brand-edit flag stay out.
     const {
       applyOpenAt,
       applyCloseAt,
@@ -217,14 +207,22 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
       ...rest
     } = parsed;
     const candidates: AdminDropConfigPatch = {
-      ...rest,
-      ...(!copyOnly && datesTouched.openAt && { applyOpenAt }),
-      ...(!copyOnly && datesTouched.closeAt && { applyCloseAt }),
-      ...(modeTouched && { fulfillmentMode }),
-      ...((clearUnits || form.units.trim() !== "") && { totalProductUnits }),
-      ...((clearHashtag || form.hashtag.trim() !== (data.campaignHashtag ?? "")) && {
-        campaignHashtag,
+      ...(touched.title && { title: rest.title }),
+      ...(touched.description && { description: rest.description }),
+      ...(touched.image && { image: rest.image }),
+      ...(touched.location && { location: rest.location }),
+      ...(!copyOnly && touched.capacity && { capacityTotal: rest.capacityTotal }),
+      ...(!copyOnly && touched.brandCanEditCreative && {
+        brandCanEditCreative: rest.brandCanEditCreative,
       }),
+      ...(touched.fulfillmentInstructions && {
+        fulfillmentInstructions: rest.fulfillmentInstructions,
+      }),
+      ...(!copyOnly && touched.openAt && { applyOpenAt }),
+      ...(!copyOnly && touched.closeAt && { applyCloseAt }),
+      ...(!copyOnly && touched.fulfillmentMode && { fulfillmentMode }),
+      ...(!copyOnly && (touched.units || clearUnits) && { totalProductUnits }),
+      ...(!copyOnly && (touched.hashtag || clearHashtag) && { campaignHashtag }),
     };
     const current: AdminDropConfigPatch = {
       ...data,
@@ -243,6 +241,9 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
     try {
       await patch.mutateAsync(body);
       setNotice("Configuration saved.");
+      // The refetch now carries everything that was just saved, so the form
+      // goes back to following the server field by field.
+      setTouched({});
       setClearUnits(false);
       setClearHashtag(false);
     } catch (err) {

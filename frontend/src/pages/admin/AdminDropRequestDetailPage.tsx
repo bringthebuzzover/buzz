@@ -109,14 +109,6 @@ function draftFromTicket(ticket: AdminDropRequest): DropFormState {
  * config, and the brand can edit them from their own portal. Sending this
  * page's empty field would clear text someone saved elsewhere, so it is always
  * omitted here, on create and on update.
- *
- * The mode is only sent when it is this page's truth: a new drop needs one, and
- * an admin who changed the select means it. An untouched existing draft omits
- * it so a mode changed on drop config after this page loaded is not written
- * back stale.
- *
- * Dates are shown at minute precision, so an untouched apply window is omitted
- * on update too; sending it would round the stored times down.
  */
 function parseRequestDropForm(form: DropFormState) {
   const {
@@ -132,25 +124,40 @@ function requestCreateBody(
   return parseRequestDropForm(form);
 }
 
+/**
+ * The same draft is also edited from drop config and the brand portal. Send
+ * only the controls the admin used here, so a refetch that changed the drop
+ * elsewhere cannot make a stale copy of a field win on save or publish.
+ */
 function requestPatchBody(
   form: DropFormState,
-  datesTouched: { openAt: boolean; closeAt: boolean },
-  keepSavedMode: boolean,
+  touched: Partial<Record<keyof DropFormState, true>>,
 ): AdminDropConfigPatch {
   const {
-    fulfillmentMode,
+    title,
+    description,
+    image,
+    location,
+    capacityTotal,
+    totalProductUnits,
+    campaignHashtag,
     applyOpenAt,
     applyCloseAt,
-    ...rest
+    fulfillmentMode,
+    brandCanEditCreative,
   } = parseRequestDropForm(form);
   return {
-    ...rest,
-    // The stored window has seconds the inputs cannot show, so only a control
-    // the admin actually used is sent. Comparing values instead would drop a
-    // real edit that happens to return to the minute the form loaded.
-    ...(datesTouched.openAt ? { applyOpenAt } : {}),
-    ...(datesTouched.closeAt ? { applyCloseAt } : {}),
-    ...(keepSavedMode ? {} : { fulfillmentMode }),
+    ...(touched.title && { title }),
+    ...(touched.description && { description }),
+    ...(touched.image && { image }),
+    ...(touched.location && { location }),
+    ...(touched.capacity && { capacityTotal }),
+    ...(touched.units && { totalProductUnits }),
+    ...(touched.hashtag && { campaignHashtag }),
+    ...(touched.brandCanEditCreative && { brandCanEditCreative }),
+    ...(touched.openAt && { applyOpenAt }),
+    ...(touched.closeAt && { applyCloseAt }),
+    ...(touched.fulfillmentMode && { fulfillmentMode }),
   };
 }
 
@@ -335,23 +342,36 @@ function DraftEditor({
   const [form, setForm] = useState<DropFormState>(() =>
     linkedDrop ? dropToForm(linkedDrop) : draftFromTicket(ticket),
   );
-  const [fulfillmentTouched, setFulfillmentTouched] = useState(false);
+  // The same draft can change on drop config while this page is open. Only the
+  // controls the admin used here are sent, and untouched fields follow the
+  // server, so a save never writes an older copy over a newer one.
+  const [touched, setTouched] = useState<Partial<Record<keyof DropFormState, true>>>({});
+  const touchedRef = useRef(touched);
+  touchedRef.current = touched;
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Load the saved draft into the form once. Later refetches of the same drop
-  // must not replace edits the admin has typed since.
+  // merge into untouched fields only, so edits typed here are not replaced.
   const loadedDropId = useRef(linkedDrop?.id);
-  const [datesTouched, setDatesTouched] = useState({ openAt: false, closeAt: false });
 
   useEffect(() => {
-    if (linkedDrop && loadedDropId.current !== linkedDrop.id) {
+    if (!linkedDrop) return;
+    const server = dropToForm(linkedDrop);
+    if (loadedDropId.current !== linkedDrop.id) {
       loadedDropId.current = linkedDrop.id;
-      setForm(dropToForm(linkedDrop));
+      setForm(server);
       // The editor stays disabled while the draft loads, so nothing typed here
       // can be lost when it arrives.
-      setFulfillmentTouched(false);
-      setDatesTouched({ openAt: false, closeAt: false });
+      setTouched({});
+      return;
     }
+    setForm((current) => {
+      const merged = { ...current } as Record<string, unknown>;
+      for (const key of Object.keys(server) as (keyof DropFormState)[]) {
+        if (!touchedRef.current[key]) merged[key] = server[key];
+      }
+      return merged as DropFormState;
+    });
   }, [linkedDrop]);
 
   const published =
@@ -376,15 +396,9 @@ function DraftEditor({
     key: K,
     value: DropFormState[K],
   ) => {
-    if (key === "fulfillmentMode") setFulfillmentTouched(true);
     // The shared window control reports both edges on every change, so an
-    // untouched edge arrives equal to what is stored and must not count.
-    if (key === "openAt" && value !== form.openAt) {
-      setDatesTouched((prev) => ({ ...prev, openAt: true }));
-    }
-    if (key === "closeAt" && value !== form.closeAt) {
-      setDatesTouched((prev) => ({ ...prev, closeAt: true }));
-    }
+    // untouched edge arrives equal to what is shown and must not count.
+    if (value !== form[key]) setTouched((prev) => ({ ...prev, [key]: true }));
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -393,9 +407,8 @@ function DraftEditor({
     setNotice(null);
     try {
       if (drop) {
-        await patch.mutateAsync(
-          requestPatchBody(form, datesTouched, !fulfillmentTouched),
-        );
+        await patch.mutateAsync(requestPatchBody(form, touched));
+        setTouched({});
         setNotice("Draft updated.");
       } else {
         // Mode is sent now so conversion does not leave every new drop on physical.
@@ -405,6 +418,7 @@ function DraftEditor({
           dropRequestId: ticket.id,
         })) as AdminDropDetail | undefined;
         if (created?.id) setMinted(created);
+        setTouched({});
         setNotice("Draft saved. You can publish when ready.");
       }
     } catch (err) {
@@ -426,11 +440,10 @@ function DraftEditor({
       return;
     }
     try {
-      await patch.mutateAsync(
-        requestPatchBody(form, datesTouched, !fulfillmentTouched),
-      );
+      await patch.mutateAsync(requestPatchBody(form, touched));
       await publish.mutateAsync(undefined);
       setMinted({ ...drop, publishedAt: Date.now() });
+      setTouched({});
       setNotice("Drop published. Brand was emailed the monitor link.");
     } catch (err) {
       setError(
@@ -442,11 +455,22 @@ function DraftEditor({
   const prefill = () => {
     // A saved drop's mode is the truth, and so is a mode the admin just typed.
     // Only a draft that is still untouched takes the brand's answer again.
-    const keepFulfillmentMode = fulfillmentTouched || linkedDrop != null;
-    setForm((prev) => applyRequestPrefill(prev, ticket, { keepFulfillmentMode }));
+    const keepFulfillmentMode = Boolean(touched.fulfillmentMode) || linkedDrop != null;
+    const next = applyRequestPrefill(form, ticket, { keepFulfillmentMode });
+    const changed = (Object.keys(next) as (keyof DropFormState)[]).filter(
+      (key) => next[key] !== form[key],
+    );
+    setForm(next);
+    if (changed.length > 0) {
+      setTouched((prev) => {
+        const merged = { ...prev };
+        for (const key of changed) merged[key] = true;
+        return merged;
+      });
+    }
     setError(null);
     setNotice(
-      fulfillmentTouched
+      Boolean(touched.fulfillmentMode)
         ? "Filled from the request. Your fulfillment choice was kept. Nothing is saved until you save the draft."
         : linkedDrop != null
           ? "Filled from the request. The mode saved on the draft was kept. Nothing is saved until you save the draft."
