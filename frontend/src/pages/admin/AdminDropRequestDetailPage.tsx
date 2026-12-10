@@ -338,11 +338,18 @@ function DraftEditor({
   // Load the saved draft into the form once. Later refetches of the same drop
   // must not replace edits the admin has typed since.
   const loadedDropId = useRef(linkedDrop?.id);
+  // The values the form started from. Apply-window edges are compared to this,
+  // not to a later refetch: a drop that moved while the page was open must not
+  // make the untouched input look like an edit and write its stale time back.
+  const formBaseline = useRef<DropFormState>(
+    linkedDrop ? dropToForm(linkedDrop) : draftFromTicket(ticket),
+  );
 
   useEffect(() => {
     if (linkedDrop && loadedDropId.current !== linkedDrop.id) {
       loadedDropId.current = linkedDrop.id;
-      setForm(dropToForm(linkedDrop));
+      formBaseline.current = dropToForm(linkedDrop);
+      setForm(formBaseline.current);
       // The editor stays disabled while the draft loads, so nothing typed here
       // can be lost when it arrives.
       setFulfillmentTouched(false);
@@ -381,7 +388,7 @@ function DraftEditor({
     try {
       if (drop) {
         await patch.mutateAsync(
-          requestPatchBody(form, dropToForm(drop), !fulfillmentTouched),
+          requestPatchBody(form, formBaseline.current, !fulfillmentTouched),
         );
         setNotice("Draft updated.");
       } else {
@@ -414,7 +421,7 @@ function DraftEditor({
     }
     try {
       await patch.mutateAsync(
-        requestPatchBody(form, dropToForm(drop), !fulfillmentTouched),
+        requestPatchBody(form, formBaseline.current, !fulfillmentTouched),
       );
       await publish.mutateAsync(undefined);
       setMinted({ ...drop, publishedAt: Date.now() });

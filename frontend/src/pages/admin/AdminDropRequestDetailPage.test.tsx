@@ -1,7 +1,7 @@
 /**
  * AdminDropRequestDetailPage — Publish stays disabled until required fields.
  */
-import { act } from "react";
+import { act, useState } from "react";
 import { Link } from "react-router-dom";
 import { renderWithProviders } from "../../testUtils";
 import AdminDropRequestDetailPage from "./AdminDropRequestDetailPage";
@@ -400,6 +400,48 @@ describe("AdminDropRequestDetailPage", () => {
       applyOpenAt: fieldTime("open-at"), applyCloseAt: fieldTime("close-at"), ...expected,
     });
     expect(edit ? mockCreateDrop : mockPatchDrop).not.toHaveBeenCalled();
+  });
+
+  it("does not write back an apply window that changed after the form loaded", async () => {
+    // Another editor moves the window on drop config while this page is open.
+    // The untouched inputs still show the loaded minute, so saving must not
+    // treat them as an edit and overwrite the newer stored value.
+    const loaded = linkedDrop(null);
+    mockUseAdminDrop.mockReturnValue({ data: loaded, isPending: false, isError: false });
+    function Harness() {
+      const [tick, setTick] = useState(0);
+      return (
+        <>
+          <button data-testid="refetch" data-tick={tick} onClick={() => setTick((n) => n + 1)}>
+            refetch
+          </button>
+          <AdminDropRequestDetailPage />
+        </>
+      );
+    }
+    renderWithProviders(<Harness />, {
+      route: "/admin/requests/req-1",
+      path: "/admin/requests/:requestId",
+    });
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...loaded, applyCloseAt: loaded.applyCloseAt + 2 * 60000 },
+      isPending: false,
+      isError: false,
+    });
+    act(() => {
+      (document.querySelector('[data-testid="refetch"]') as HTMLButtonElement).click();
+    });
+    const save = document.querySelector(
+      '[data-testid="save-draft"]',
+    ) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    await act(async () => {
+      save.click();
+    });
+    expect(mockPatchDrop).toHaveBeenCalledTimes(1);
+    const body = mockPatchDrop.mock.calls[0][0];
+    expect(body).not.toHaveProperty("applyCloseAt");
+    expect(body).not.toHaveProperty("applyOpenAt");
   });
 
   it("sends only the apply-window edge the admin changed", async () => {
