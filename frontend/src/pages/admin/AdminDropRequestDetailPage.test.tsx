@@ -2,6 +2,7 @@
  * AdminDropRequestDetailPage — Publish stays disabled until required fields.
  */
 import { act } from "react";
+import { Link } from "react-router-dom";
 import { renderWithProviders } from "../../testUtils";
 import AdminDropRequestDetailPage from "./AdminDropRequestDetailPage";
 
@@ -496,6 +497,35 @@ describe("AdminDropRequestDetailPage", () => {
     }).container;
   }
 
+  it("starts a fresh form when the route moves to another ticket", () => {
+    mockUseAdminDropRequest.mockImplementation((id: unknown) => ({
+      data: { ...openTicket, id: id === "req-2" ? "req-2" : "req-1" },
+      isPending: false,
+      isError: false,
+    }));
+    const Harness = () => (
+      <>
+        <Link to="/admin/requests/req-2" data-testid="switch-ticket">
+          next
+        </Link>
+        <AdminDropRequestDetailPage />
+      </>
+    );
+    container = renderWithProviders(<Harness />, {
+      route: "/admin/requests/req-1",
+      path: "/admin/requests/:requestId",
+    }).container;
+    const title = container.querySelector('[data-testid="draft-title"]') as HTMLInputElement;
+    act(() => setInput(title, "Typed for ticket one"));
+    expect(title.value).toBe("Typed for ticket one");
+    act(() => {
+      (container.querySelector('[data-testid="switch-ticket"]') as HTMLAnchorElement).click();
+    });
+    expect(
+      (container.querySelector('[data-testid="draft-title"]') as HTMLInputElement).value,
+    ).toBe("");
+  });
+
   it("prefills the draft from the request and does not save", () => {
     mockUseAdminDropRequest.mockReturnValue({
       data: {
@@ -682,6 +712,11 @@ describe("AdminDropRequestDetailPage", () => {
     expect(mockPatchDrop.mock.calls[0][0]).not.toHaveProperty(
       "fulfillmentInstructions",
     );
+  });
+
+  it("tells the admin when a legacy ticket has no fulfillment answer", () => {
+    renderOpenTicket();
+    expect(container.textContent).toContain("did not say how this reaches orgs");
   });
 
   it("drops the not-sure note once the admin picks a real mode", () => {

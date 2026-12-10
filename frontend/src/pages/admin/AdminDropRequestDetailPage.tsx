@@ -51,6 +51,8 @@ import {
 
 const UNSURE_FULFILLMENT_NOTE =
   "The brand was not sure yet, so this starts as physical product.";
+const UNSET_FULFILLMENT_NOTE =
+  "The brand did not say how this reaches orgs, so this starts as physical product.";
 
 /**
  * Copy logistics the brand already named. The org-facing description is left
@@ -451,8 +453,12 @@ function DraftEditor({
             prefix="draft"
             disabled={busy}
             fulfillmentNote={
-              ticket.fulfillmentIntent === "unsure" && form.fulfillmentMode === "physical"
-                ? UNSURE_FULFILLMENT_NOTE
+              form.fulfillmentMode === "physical"
+                ? ticket.fulfillmentIntent === "unsure"
+                  ? UNSURE_FULFILLMENT_NOTE
+                  : ticket.fulfillmentIntent == null
+                    ? UNSET_FULFILLMENT_NOTE
+                    : undefined
                 : undefined
             }
           />
@@ -521,6 +527,12 @@ function DraftEditor({
 
 export default function AdminDropRequestDetailPage() {
   const { requestId } = useParams<{ requestId: string }>();
+  // Moving between two tickets reuses this route element, so the form state
+  // would survive. Key the screen on the id to start each ticket clean.
+  return <AdminDropRequestScreen key={requestId ?? ""} requestId={requestId} />;
+}
+
+function AdminDropRequestScreen({ requestId }: { requestId: string | undefined }) {
   const ticket = useAdminDropRequest(requestId);
   const linkedId = ticket.data?.convertedDropId ?? undefined;
   const linked = useAdminDrop(linkedId);

@@ -15,6 +15,7 @@ import {
   type BrandDropDetail,
 } from "../../api/hooks/useBrandHooks";
 import { Button, TextArea } from "../forms/controls";
+import { focusRingClass } from "../../theme/controls";
 import { Card, CardHeader } from "../ui/Card";
 import { Chip } from "../ui/Chip";
 import { Modal, ModalActions } from "../ui/Modal";
@@ -180,7 +181,7 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
                       data-testid={`brand-kit-${app.id}`}
                       aria-haspopup="dialog"
                       aria-label={`${chipText} – ${app.orgName}`}
-                      className="rounded-full"
+                      className={cn("rounded-full", focusRingClass)}
                       onClick={() => setSeated(app)}
                     >
                       <Chip tone={ready ? "success" : "warn"} dot>

@@ -849,6 +849,12 @@ function AttributionPanel({ drop }: { drop: AdminDropDetail }) {
 
 export default function AdminDropDetailPage() {
   const { dropId } = useParams<{ dropId: string }>();
+  // Moving between two drops reuses this route element, so the config form
+  // would survive. Key the screen on the id to start each drop clean.
+  return <AdminDropDetailScreen key={dropId ?? ""} dropId={dropId} />;
+}
+
+function AdminDropDetailScreen({ dropId }: { dropId: string | undefined }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const drop = useAdminDrop(dropId);
   const data = drop.data;
