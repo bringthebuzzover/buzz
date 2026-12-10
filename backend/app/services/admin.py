@@ -1385,7 +1385,8 @@ async def update_drop_config(
     if drop.wrapped_at is not None and updates.keys() - _AFTER_WRAP_FIELDS:
         raise BuzzAPIException(
             errors.DROP_WRAPPED,
-            "Only the copy of a wrapped-up drop can change. Unwrap it first.",
+            "Only the copy and fulfillment guidance of a wrapped-up drop can "
+            "change. Unwrap it first.",
             status_code=409,
         )
 

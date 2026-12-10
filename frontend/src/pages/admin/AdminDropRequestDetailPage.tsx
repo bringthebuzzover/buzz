@@ -112,13 +112,26 @@ function draftFromTicket(ticket: AdminDropRequest): DropFormState {
  * an admin who changed the select means it. An untouched existing draft omits
  * it so a mode changed on drop config after this page loaded is not written
  * back stale.
+ *
+ * Dates are shown at minute precision, so an untouched apply window is omitted
+ * on update too; sending it would round the stored times down.
  */
-function parseRequestDropForm(form: DropFormState, opts: { keepSavedMode?: boolean } = {}) {
+function parseRequestDropForm(
+  form: DropFormState,
+  opts: { keepSavedMode?: boolean; baseline?: DropFormState } = {},
+) {
   const {
     fulfillmentInstructions: _fulfillmentInstructions,
     fulfillmentMode,
-    ...body
+    applyOpenAt,
+    applyCloseAt,
+    ...rest
   } = parseDropForm(form);
+  const body = {
+    ...rest,
+    ...(opts.baseline && form.openAt === opts.baseline.openAt ? {} : { applyOpenAt }),
+    ...(opts.baseline && form.closeAt === opts.baseline.closeAt ? {} : { applyCloseAt }),
+  };
   return opts.keepSavedMode ? body : { ...body, fulfillmentMode };
 }
 
@@ -353,7 +366,10 @@ function DraftEditor({
       const body = parseRequestDropForm(form);
       if (drop) {
         await patch.mutateAsync(
-          parseRequestDropForm(form, { keepSavedMode: !fulfillmentTouched }),
+          parseRequestDropForm(form, {
+            keepSavedMode: !fulfillmentTouched,
+            baseline: dropToForm(drop),
+          }),
         );
         setNotice("Draft updated.");
       } else {
@@ -386,7 +402,10 @@ function DraftEditor({
     }
     try {
       await patch.mutateAsync(
-        parseRequestDropForm(form, { keepSavedMode: !fulfillmentTouched }),
+        parseRequestDropForm(form, {
+          keepSavedMode: !fulfillmentTouched,
+          baseline: dropToForm(drop),
+        }),
       );
       await publish.mutateAsync(undefined);
       setMinted({ ...drop, publishedAt: Date.now() });

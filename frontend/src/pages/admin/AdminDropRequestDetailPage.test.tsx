@@ -388,16 +388,37 @@ describe("AdminDropRequestDetailPage", () => {
     const expected = {
       title: "Test Drop", description: "Real campaign",
       image: "https://cdn.example.test/hero.png", location: "Bay Area", capacityTotal: 12,
-      applyOpenAt: fieldTime("open-at"), applyCloseAt: fieldTime("close-at"),
       totalProductUnits: edit ? 96 : null, campaignHashtag: edit ? "testdrop" : null,
       brandCanEditCreative: edit,
     };
     await act(async () => { saveButton().click(); });
     expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledTimes(1);
     expect(edit ? mockPatchDrop : mockCreateDrop).toHaveBeenCalledWith(edit ? expected : {
-      brandId: "brand-1", dropRequestId: "req-1", fulfillmentMode: "physical", ...expected,
+      brandId: "brand-1", dropRequestId: "req-1", fulfillmentMode: "physical",
+      applyOpenAt: fieldTime("open-at"), applyCloseAt: fieldTime("close-at"), ...expected,
     });
     expect(edit ? mockCreateDrop : mockPatchDrop).not.toHaveBeenCalled();
+  });
+
+  it("sends only the apply-window edge the admin changed", async () => {
+    mockUseAdminDrop.mockReturnValue({
+      data: linkedDrop(null),
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+    const next = new Date(now + 3 * 86400000);
+    const local = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}T10:00`;
+    act(() => {
+      fillRequired(container, "https://cdn.example.test/hero.png");
+      setInput(field("open-at"), local);
+    });
+    await act(async () => {
+      saveButton().click();
+    });
+    const body = mockPatchDrop.mock.calls[0][0];
+    expect(body.applyOpenAt).toBe(new Date(local).getTime());
+    expect(body).not.toHaveProperty("applyCloseAt");
   });
 
   it("leaves an untouched draft's mode out of the patch", async () => {
