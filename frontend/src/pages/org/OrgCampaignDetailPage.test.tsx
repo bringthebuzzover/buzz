@@ -90,9 +90,10 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
     }).container;
   }
 
-  it("shows mode copy and a preparing panel when there is no kit yet", () => {
+  it("shows a plain acceptance and a preparing panel when there is no kit yet", () => {
     const view = renderLinkDrop();
-    expect(view.textContent).toContain("Your link");
+    expect(view.textContent).toContain("Accepted");
+    expect(view.textContent).not.toContain("Your link");
     expect(view.textContent).not.toContain("Accepted — your link is below.");
     expect(view.textContent).not.toContain("awaiting shipping");
     expect(view.textContent).toContain("This brand is still preparing your details.");
@@ -105,6 +106,7 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
       activationKit: null,
     });
     expect(code.textContent).toContain("Tag @brand in the caption.");
+    expect(code.textContent).not.toContain("Your code");
     expect(code.textContent).not.toContain("your code is below");
 
     const link = renderLinkDrop({
@@ -113,6 +115,7 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
       activationKit: null,
     });
     expect(link.textContent).toContain("Share the link in your bio.");
+    expect(link.textContent).not.toContain("Your link");
     expect(link.textContent).not.toContain("your link is below");
   });
 

@@ -300,6 +300,10 @@ function ApiCampaignDetail() {
           ? detail.activationKit?.url != null
           : false;
   const seatCopy = seated ? seatHeading(status as SeatProgress, detail.fulfillmentMode) : null;
+  // "Your code/link" only once that artifact exists. Before then the card is a
+  // plain acceptance with whatever the brand has shared so far.
+  const seatTitle =
+    status === "accepted" && showKitCard && !artifactReady ? "Accepted" : seatCopy?.title;
   // Physical drops can carry drop-wide notes too; an accepted seat keeps seeing
   // them after wrap, when the status leaves the seated set.
   const physicalInstructions =
@@ -359,7 +363,7 @@ function ApiCampaignDetail() {
               <CardHeader
                 className={onTheWay || showKitCard ? "mb-5" : "mb-0"}
                 title={
-                  seatCopy?.title ??
+                  seatTitle ??
                   (showKitCard
                     ? acceptedCopy(detail.fulfillmentMode).title
                     : physicalInstructions

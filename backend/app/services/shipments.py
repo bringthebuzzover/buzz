@@ -160,7 +160,7 @@ async def _live_seat(db: AsyncSession, application_id: UUID, action: str) -> Dro
     if drop.fulfillment_mode != FulfillmentMode.PHYSICAL.value:
         raise BuzzAPIException(
             errors.VALIDATION_ERROR,
-            "This campaign has no shipment; it activates with an activation kit.",
+            "This campaign has no shipment; the brand shares its details in the campaign.",
             status_code=409,
         )
     return cast(DropApplication, application)
