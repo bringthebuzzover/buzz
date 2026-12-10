@@ -124,20 +124,20 @@ async def notify_decisions(
     for application, to, org_name in await _orgs(db, sent):
         if application.decision == ApplicationDecision.ACCEPTED.value:
             units = application.allocated_units
-            # The kit-ready email is separate and only goes out once the brand
-            # adds the artifact; it points back to the campaign rather than
-            # carrying the code or link, so neither email can promise one.
+            # The kit-ready email is separate, goes out only once the brand
+            # adds the artifact, and is suppressed after wrap, so this copy
+            # must not promise a follow-up email.
             next_step = {
                 FulfillmentMode.PHYSICAL.value: (
                     "Open the campaign to check your shipping address and see what to post."
                 ),
                 FulfillmentMode.CODE.value: (
                     "Open the campaign to see what to post. "
-                    "Your code appears there as soon as it is ready, and we will email you."
+                    "Your code appears there as soon as the brand adds it."
                 ),
                 FulfillmentMode.LINK.value: (
                     "Open the campaign to see what to post. "
-                    "Your link appears there as soon as it is ready, and we will email you."
+                    "Your link appears there as soon as the brand adds it."
                 ),
                 FulfillmentMode.INSTRUCTIONS.value: (
                     "Open the campaign to see what to post and any instructions the brand added."
@@ -152,7 +152,13 @@ async def notify_decisions(
                 subject=f"Good news: you're in for {drop.title}",
                 paragraphs=[
                     f"{org_name} was selected for {drop.title} from {brand_name or 'the brand'}.",
-                    (f"{units} units are set aside for you. " if units else "") + next_step,
+                    # A unit budget only means something when product ships.
+                    (
+                        f"{units} units are set aside for you. "
+                        if units and drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value
+                        else ""
+                    )
+                    + next_step,
                 ],
                 url=_campaign_url(application),
                 button="Open campaign",

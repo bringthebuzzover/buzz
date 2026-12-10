@@ -22,6 +22,7 @@ import {
   ActivationKitFields,
   kitIsSet,
   kitPayload,
+  seatReady,
   type ActivationKitDraft,
 } from "../fulfillment/ActivationKitFields";
 import { cn } from "../../theme/cn";
@@ -64,12 +65,8 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
     (app) => !app.accountErased && app.decision === "accepted" && app.decisionSentAt != null,
   );
   const wideSet = saved.trim().length > 0;
-  const missing = accepted.filter((app) =>
-    // In instructions mode the drop-wide text alone already completes a seat;
-    // the per-seat note is optional personalization.
-    mode === "instructions"
-      ? !wideSet && !kitIsSet(mode, app.activationKit)
-      : !kitIsSet(mode, app.activationKit),
+  const missing = accepted.filter(
+    (app) => !seatReady(mode, app.activationKit, wideSet),
   ).length;
   const missingTracking = accepted.filter(
     (app) => !(app.shipments ?? []).some((row) => Boolean(row.trackingNumber?.trim())),
@@ -106,9 +103,15 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
                 : missing === 0
                   ? "All accepted orgs have their details"
                   : `${missing} of ${accepted.length} still need ${
-                      missing === 1
-                        ? `a ${fulfillmentArtifact(mode)}`
-                        : `${fulfillmentArtifact(mode)}s`
+                      mode === "instructions"
+                        ? // Wide text finishes a seat too, so with none saved the
+                          // brand has two ways to complete the rest.
+                          wideSet
+                          ? "a note"
+                          : "instructions or a note"
+                        : missing === 1
+                          ? `a ${fulfillmentArtifact(mode)}`
+                          : `${fulfillmentArtifact(mode)}s`
                     }`}
             </Chip>
           ) : undefined
@@ -157,11 +160,16 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
           ) : (
             <ul className="flex flex-col gap-2">
               {accepted.map((app) => {
-                const set = kitIsSet(mode, app.activationKit);
+                const kitSet = kitIsSet(mode, app.activationKit);
                 // In instructions mode the drop-wide text alone makes the seat
                 // ready, matching the summary chip and seat_progress; the
                 // per-seat note is optional, so a ready seat must not warn.
-                const done = set || (mode === "instructions" && wideSet);
+                const ready = seatReady(mode, app.activationKit, wideSet);
+                const chipText = kitSet
+                  ? `${fulfillmentArtifactLabel(mode)} set`
+                  : ready
+                    ? "Note optional"
+                    : `Add ${fulfillmentArtifact(mode)}`;
                 return (
                   <li
                     key={app.id}
@@ -172,15 +180,12 @@ export function BrandFulfillmentCard({ detail }: { detail: BrandDropDetail }) {
                       type="button"
                       data-testid={`brand-kit-${app.id}`}
                       aria-haspopup="dialog"
+                      aria-label={`${chipText} – ${app.orgName}`}
                       className="rounded-full"
                       onClick={() => setSeated(app)}
                     >
-                      <Chip tone={done ? "success" : "warn"} dot>
-                        {set
-                          ? `${fulfillmentArtifactLabel(mode)} set`
-                          : done
-                            ? "Note optional"
-                            : `Add ${fulfillmentArtifact(mode)}`}
+                      <Chip tone={ready ? "success" : "warn"} dot>
+                        {chipText}
                         <ChevronRight size={12} aria-hidden />
                       </Chip>
                     </button>

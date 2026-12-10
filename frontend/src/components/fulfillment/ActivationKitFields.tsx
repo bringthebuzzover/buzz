@@ -91,6 +91,21 @@ export function kitIsSet(
   return false;
 }
 
+/**
+ * Readiness for one seat, matching `seat_progress` on the backend: the mode's
+ * own artifact, or, in instructions mode, the drop-wide text alone.
+ */
+export function seatReady(
+  mode: FulfillmentMode,
+  kit:
+    | { code: string | null; url: string | null; instructions: string | null }
+    | null
+    | undefined,
+  wideSet = false,
+): boolean {
+  return kitIsSet(mode, kit) || (mode === "instructions" && wideSet);
+}
+
 /** The one field to send for this mode (all others stay null). */
 export function kitPayload(mode: FulfillmentMode, draft: ActivationKitDraft) {
   if (mode === "code") return { code: draft.code.trim() || null };

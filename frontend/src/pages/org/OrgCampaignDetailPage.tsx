@@ -292,7 +292,8 @@ function ApiCampaignDetail() {
   // enough; for instructions mode the wide text is the artifact.
   const artifactReady =
     detail.fulfillmentMode === "instructions"
-      ? hasKitContent
+      ? Boolean(detail.fulfillmentInstructions?.trim()) ||
+        detail.activationKit?.instructions != null
       : detail.fulfillmentMode === "code"
         ? detail.activationKit?.code != null
         : detail.fulfillmentMode === "link"

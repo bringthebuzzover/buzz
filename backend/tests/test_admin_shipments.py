@@ -479,14 +479,16 @@ class TestAdminActivationKit:
         assert cleared.json()["data"] is None
 
     async def test_non_accepted_seat_rejected(self, app_client: AsyncClient, db_session):
+        # Non-physical drop, so the physical-mode guard cannot be the reason:
+        # the seat was never accepted, so it has no kit to set.
         brand = await make_brand(db_session)
-        drop = await make_drop(db_session, brand)
+        drop = await make_drop(db_session, brand, fulfillment_mode="link")
         org = await make_org(db_session, await persist(db_session, make_user(role=PortalRole.ORG)))
         app = await make_application(db_session, drop, org, decision=ApplicationDecision.APPLIED)
 
         res = await app_client.put(
             f"/api/admin/applications/{app.id}/activation-kit",
-            json={"code": "TESTCODE"},
+            json={"url": "https://example.com/not-accepted"},
             headers=await admin_headers(db_session),
         )
         assert res.status_code == 409, res.text
@@ -942,6 +944,7 @@ class TestFulfillmentModeAndVisibility:
     ):
         drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="link")
         org_user.edu_email = "org-kit@example.edu"
+        seat.allocated_units = 4
         await db_session.flush()
 
         sender = AsyncMock(return_value=True)
@@ -953,11 +956,12 @@ class TestFulfillmentModeAndVisibility:
         joined = " ".join(body)
         lowered = joined.lower()
         assert "your link" in lowered
-        # The kit-ready email only points back to the campaign, so acceptance
-        # must not say the artifact itself is coming in that email.
-        assert "appears there as soon as it is ready" in lowered
-        assert "we will email you" in lowered
-        assert "separate email" not in lowered
+        # The artifact lives on the campaign; this mail cannot promise the
+        # kit-ready email because a wrapped drop never sends it.
+        assert "appears there as soon as the brand adds it" in lowered
+        assert "we will email you" not in lowered
+        # A unit budget only means something on a drop that ships.
+        assert "units are set aside" not in lowered
         assert "shipping address" not in joined
 
     async def test_non_physical_cancel_email_copy(

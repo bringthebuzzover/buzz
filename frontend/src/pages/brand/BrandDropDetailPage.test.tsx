@@ -1305,5 +1305,8 @@ describe("BrandDropDetailPage", () => {
     // the drop-wide text exists, so it cannot still ask for one.
     expect(container.textContent).not.toContain("Add note");
     expect(container.textContent).toContain("Note optional");
+    const row = container.querySelector('[data-testid="brand-kit-app-1"]');
+    expect(row?.getAttribute("aria-label")).toContain("Note optional");
+    expect(row?.getAttribute("aria-label")).toContain("Berkeley Rowing Club");
   });
 });

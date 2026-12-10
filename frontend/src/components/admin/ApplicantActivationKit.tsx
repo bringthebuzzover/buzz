@@ -16,7 +16,7 @@ import { Modal, ModalActions } from "../ui/Modal";
 import { ErrorNote } from "./AdminPrimitives";
 import {
   ActivationKitFields,
-  kitIsSet,
+  seatReady,
   kitPayload,
   type ActivationKitDraft,
 } from "../fulfillment/ActivationKitFields";
@@ -46,8 +46,7 @@ export function ApplicantActivationKit({
 }: Props) {
   const [open, setOpen] = useState(false);
   if (!live) return <span className="text-xs font-medium text-quiet">—</span>;
-  const set =
-    kitIsSet(mode, applicant.activationKit) || (mode === "instructions" && wideSet);
+  const set = seatReady(mode, applicant.activationKit, wideSet);
   const label = mode === "instructions" ? "Instructions" : fulfillmentArtifactLabel(mode);
   // The accessible name must contain the visible chip text (WCAG 2.5.3), so it
   // is built from the same words the chip shows.
