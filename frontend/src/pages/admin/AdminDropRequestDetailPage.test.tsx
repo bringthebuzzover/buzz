@@ -571,6 +571,52 @@ describe("AdminDropRequestDetailPage", () => {
     expect(mockPatchDrop.mock.calls[0][0]).not.toHaveProperty("fulfillmentMode");
   });
 
+  it("releases a control when a refetch lands on the value it already shows", async () => {
+    // If another editor saves the same title, the refetch ends this draft's
+    // edit; a later different title must then win on the next refetch.
+    const loaded = linkedDrop(null);
+    mockUseAdminDrop.mockReturnValue({ data: loaded, isPending: false, isError: false });
+    function Harness() {
+      const [tick, setTick] = useState(0);
+      return (
+        <>
+          <button data-testid="refetch" data-tick={tick} onClick={() => setTick((n) => n + 1)}>
+            refetch
+          </button>
+          <AdminDropRequestDetailPage />
+        </>
+      );
+    }
+    container = renderWithProviders(<Harness />, {
+      route: "/admin/requests/req-1",
+      path: "/admin/requests/:requestId",
+    }).container;
+    act(() => setInput(field("title"), "Summer"));
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...loaded, title: "Summer" },
+      isPending: false,
+      isError: false,
+    });
+    act(() => {
+      (document.querySelector('[data-testid="refetch"]') as HTMLButtonElement).click();
+    });
+    expect(field("title").value).toBe("Summer");
+
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...loaded, title: "Fall" },
+      isPending: false,
+      isError: false,
+    });
+    act(() => {
+      (document.querySelector('[data-testid="refetch"]') as HTMLButtonElement).click();
+    });
+    expect(field("title").value).toBe("Fall");
+    await act(async () => {
+      (document.querySelector('[data-testid="save-draft"]') as HTMLButtonElement).click();
+    });
+    expect(mockPatchDrop.mock.calls[0][0]).not.toHaveProperty("title");
+  });
+
   it("sends an edited apply window even when it returns to the loaded minute", async () => {
     // The control was used, so the value is the admin's even if it matches what
     // the form showed at load. Omitting it would leave the earlier edit stored.

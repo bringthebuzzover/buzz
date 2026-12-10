@@ -1018,6 +1018,64 @@ describe("AdminDropDetailPage", () => {
     expect(container.textContent).toContain("No changes to save.");
   });
 
+  it("releases a control when a refetch lands on the value it already shows", async () => {
+    // If another editor saves the same title, the refetch ends this form's edit;
+    // a later different title must then win instead of being overwritten on save.
+    mockPatch.mockClear();
+    const drop = adminDrop({ publishedAt: now, title: "Spring" });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    const title = () => container.querySelector("#drop-config-title") as HTMLInputElement;
+    act(() => typeInto(title(), "Summer"));
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, title: "Summer" },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect(title().value).toBe("Summer");
+
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, title: "Fall" },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect(title().value).toBe("Fall");
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("No changes to save.");
+  });
+
+  it("restores the server values when there is nothing to save", async () => {
+    // Typing a budget and clearing it leaves the same null the server has. The
+    // empty save must put the screen back on the server, not freeze the typed
+    // text as the new baseline.
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({ publishedAt: now, totalProductUnits: null }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1?tab=config");
+    act(() => {
+      typeInto(container.querySelector("#drop-config-units") as HTMLInputElement, "100");
+      const clear = [...container.querySelectorAll("label")].find((l) =>
+        l.textContent?.includes("Clear to spot-only"),
+      );
+      clear?.querySelector("input")?.click();
+    });
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(container.textContent).toContain("No changes to save.");
+    expect((container.querySelector("#drop-config-units") as HTMLInputElement).value).toBe("");
+  });
+
   it("saves the dirty form before publishing", async () => {
     // Publish sends the configuration on screen, not the last saved one.
     mockPatch.mockClear();

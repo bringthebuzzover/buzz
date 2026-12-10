@@ -116,6 +116,25 @@ export function followServer(
   return merged as DropFormState;
 }
 
+/**
+ * Drop the used mark from any control whose value already equals the server's.
+ * A refetch that moves the server onto what the admin typed ends that edit;
+ * without this the next save would write it over a later change.
+ */
+export function releaseMatching(
+  touched: DropFormTouched,
+  form: DropFormState,
+  server: DropFormState,
+): DropFormTouched {
+  let next = touched;
+  for (const key of Object.keys(server) as (keyof DropFormState)[]) {
+    if (!next[key] || form[key] !== server[key]) continue;
+    if (next === touched) next = { ...touched };
+    delete next[key];
+  }
+  return next;
+}
+
 export function DropFormSection({
   title,
   description,
@@ -362,7 +381,7 @@ export function DropFormFields({
           disabled={logisticsLocked || fulfillmentLocked}
           hint={
             fulfillmentLocked
-              ? "How this drop is fulfilled is locked once an organization is accepted. The instructions below stay editable."
+              ? "How this drop is fulfilled is locked once an organization has an accepted seat, a kit, or a shipment. The instructions below stay editable."
               : fulfillmentNote ??
                 "Code/link/instructions drops skip shipping; each accepted org gets its own activation detail."
           }

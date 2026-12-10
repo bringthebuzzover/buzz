@@ -47,6 +47,7 @@ import {
   followServer,
   parseDropForm,
   dropFormError,
+  releaseMatching,
   touchedAfterEdit,
   type DropFormState,
 } from "../../components/admin/DropForm";
@@ -161,6 +162,8 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   const copyOnly = data.stage === "wrapped";
   const unpublished = data.publishedAt == null;
   const [form, setForm] = useState(() => dropToForm(data));
+  const formRef = useRef(form);
+  formRef.current = form;
   // The same drop is also edited from the request page and the brand portal.
   // Track every control the admin uses here and send only those fields, so a
   // refetch cannot make a stale value win; untouched fields follow the server.
@@ -174,6 +177,8 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   useEffect(() => {
     const server = dropToForm(data);
     setForm((current) => followServer(current, server, touchedRef.current));
+    // A refetch that lands on the value the admin already typed ends that edit.
+    setTouched((prev) => releaseMatching(prev, formRef.current, server));
     baselineRef.current = server;
   }, [data]);
   const setField = <K extends keyof DropFormState>(key: K, value: DropFormState[K]) => {
@@ -236,10 +241,12 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
       ),
     );
     if (Object.keys(body).length === 0) {
-      // Everything used here already matches the server, so no control is
-      // still pending and the form goes back to following the server.
+      // Nothing differs from the server, so the form shows the server again and
+      // no control is still pending.
+      const server = dropToForm(data);
       setTouched({});
-      baselineRef.current = form;
+      setForm((current) => followServer(current, server, {}));
+      baselineRef.current = server;
       setClearUnits(false);
       setClearHashtag(false);
       return "unchanged";
@@ -298,7 +305,7 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
     <div>
       <DropFormFields
         form={form} setField={setField} prefix="drop-config"
-        disabled={patch.isPending} copyOnly={copyOnly}
+        disabled={patch.isPending || publish.isPending} copyOnly={copyOnly}
         fulfillmentLocked={fulfillmentLocked}
         clearUnits={clearUnits} setClearUnits={setClearUnits}
         clearHashtag={clearHashtag} setClearHashtag={setClearHashtag}

@@ -92,8 +92,9 @@ export function kitIsSet(
 }
 
 /**
- * Readiness for one seat, matching `seat_progress` on the backend: the mode's
- * own artifact, or, in instructions mode, the drop-wide text alone.
+ * Activation readiness for one seat, matching `activation_ready` on the backend:
+ * the mode's own artifact, or, in instructions mode, the drop-wide text alone.
+ * A posted seat keeps this ready state because it still has its artifact.
  */
 export function seatReady(
   mode: FulfillmentMode,

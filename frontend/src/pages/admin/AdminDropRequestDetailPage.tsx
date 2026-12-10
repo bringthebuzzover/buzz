@@ -44,6 +44,7 @@ import {
   isValidHeroImage,
   parseDropForm,
   dropFormError,
+  releaseMatching,
   touchedAfterEdit,
   type DropFormState,
 } from "../../components/admin/DropForm";
@@ -344,6 +345,8 @@ function DraftEditor({
   const [form, setForm] = useState<DropFormState>(() =>
     linkedDrop ? dropToForm(linkedDrop) : draftFromTicket(ticket),
   );
+  const formRef = useRef(form);
+  formRef.current = form;
   // The same draft can change on drop config while this page is open. Only the
   // controls the admin used here are sent, and untouched fields follow the
   // server, so a save never writes an older copy over a newer one.
@@ -375,6 +378,8 @@ function DraftEditor({
       return;
     }
     setForm((current) => followServer(current, server, touchedRef.current));
+    // A refetch that lands on the value the admin already typed ends that edit.
+    setTouched((prev) => releaseMatching(prev, formRef.current, server));
     baselineRef.current = server;
   }, [linkedDrop]);
 
