@@ -391,9 +391,11 @@ function DraftEditor({
     setForm((prev) => applyRequestPrefill(prev, ticket, { keepFulfillmentMode }));
     setError(null);
     setNotice(
-      keepFulfillmentMode
+      fulfillmentTouched
         ? "Filled from the request. Your fulfillment choice was kept. Nothing is saved until you save the draft."
-        : "Filled from the request. Nothing is saved until you save the draft.",
+        : linkedDrop != null
+          ? "Filled from the request. The mode saved on the draft was kept. Nothing is saved until you save the draft."
+          : "Filled from the request. Nothing is saved until you save the draft.",
     );
   };
 

@@ -49,18 +49,21 @@ export function ApplicantActivationKit({
   const set =
     kitIsSet(mode, applicant.activationKit) || (mode === "instructions" && wideSet);
   const label = mode === "instructions" ? "Instructions" : fulfillmentArtifactLabel(mode);
+  // The accessible name must contain the visible chip text (WCAG 2.5.3), so it
+  // is built from the same words the chip shows.
+  const chipText = set ? `${label} set` : "No kit yet";
   return (
     <div className="flex flex-col items-start gap-1">
       <button
         type="button"
         data-testid={`activation-kit-${applicant.id}`}
         aria-haspopup="dialog"
-        aria-label={`${set ? "Set" : "No"} ${label.toLowerCase()} – activation kit for ${applicant.orgName}`}
+        aria-label={`${chipText} – activation kit for ${applicant.orgName}`}
         className={cn("max-w-full rounded-full text-left", focusRingClass)}
         onClick={() => setOpen(true)}
       >
         <Chip tone={set ? "success" : "warn"} dot className="max-md:whitespace-normal">
-          {set ? `${label} set` : "No kit yet"}
+          {chipText}
           <ChevronRight size={12} aria-hidden />
         </Chip>
       </button>

@@ -365,7 +365,14 @@ function ApiCampaignDetail() {
                       ? "Campaign instructions"
                       : "Shipments")
                 }
-                description={showKitCard && !artifactReady ? undefined : seatCopy?.description}
+                // Only the accepted line promises the artifact is below, so it
+                // is the only one hidden until the artifact exists. A posted
+                // seat keeps its own line even when the card is showing.
+                description={
+                  status === "accepted" && showKitCard && !artifactReady
+                    ? undefined
+                    : seatCopy?.description
+                }
               />
               {physicalInstructions ? (
                 <p className={cn(TEXT.body, "mb-5 whitespace-pre-wrap text-muted")}>

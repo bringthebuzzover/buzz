@@ -617,7 +617,7 @@ describe("AdminDropRequestDetailPage", () => {
     expect(
       (container.querySelector('[data-testid="draft-title"]') as HTMLInputElement).value,
     ).toBe("Fall Cold Brew");
-    expect(container.textContent).toContain("Your fulfillment choice was kept.");
+    expect(container.textContent).toContain("The mode saved on the draft was kept.");
   });
 
   it("does not clear instructions this page never edits", async () => {

@@ -550,6 +550,8 @@ describe("AdminDropDetailPage", () => {
     ) as HTMLButtonElement;
     expect(chip.textContent).toContain("Instructions set");
     expect(chip.textContent).not.toContain("No kit yet");
+    // The accessible name has to contain the visible label (WCAG 2.5.3).
+    expect(chip.getAttribute("aria-label")).toContain("Instructions set");
   });
 
   it("surfaces 422 validation errors in the activation-kit modal and keeps it open", async () => {

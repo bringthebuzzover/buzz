@@ -116,6 +116,18 @@ describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () =>
     expect(link.textContent).not.toContain("your link is below");
   });
 
+  it("keeps the posted line when the card shows before the link exists", () => {
+    // Drop-wide text puts the card on screen, but the seat is posted, so its
+    // own copy is not the "your link is below" line and must not be hidden.
+    const view = renderLinkDrop({
+      progress: "posted",
+      fulfillmentInstructions: "Tag @brand in the caption.",
+      activationKit: null,
+    });
+    expect(view.textContent).toContain("Your posts are linked.");
+    expect(view.textContent).not.toContain("your link is below");
+  });
+
   it("renders the link with a working copy button", async () => {
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
