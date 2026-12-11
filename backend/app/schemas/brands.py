@@ -14,7 +14,8 @@ from pydantic import ConfigDict, Field, ValidationInfo, field_serializer, field_
 from pydantic.alias_generators import to_camel
 
 from app.marketing_budget import MarketingBudget
-from app.models.enums import DropStage, SeatProgress
+from app.models.enums import DropStage, FulfillmentMode, SeatProgress
+from app.schemas.activation_kits import ActivationKitItem
 from app.schemas.common import CamelModel, to_epoch_ms, to_epoch_ms_required
 from app.schemas.how_found import HowFoundRequest
 from app.schemas.posts import ReelsSkipRate
@@ -151,6 +152,7 @@ class BrandDropListItem(CamelModel):
     stage: DropStage
     total_product_units: int | None
     campaign_hashtag: str | None
+    fulfillment_mode: FulfillmentMode
     created_at: datetime
     # Per-drop aggregate (from computeDropAggregate / metrics.ts)
     total_posts: int
@@ -226,6 +228,7 @@ class BrandDropDetailApplicant(CamelModel):
     decision_sent_at: datetime | None
     delivered_at: datetime | None = None
     progress: SeatProgress | None = None
+    activation_kit: ActivationKitItem | None = None
     # Joined org profile
     org_name: str
     university: str
@@ -269,6 +272,8 @@ class BrandDropDetailResponse(CamelModel):
     stage: DropStage
     total_product_units: int | None
     campaign_hashtag: str | None
+    fulfillment_mode: FulfillmentMode
+    fulfillment_instructions: str | None = None
     brand_can_edit_creative: bool
     created_at: datetime
     published_at: datetime | None = None

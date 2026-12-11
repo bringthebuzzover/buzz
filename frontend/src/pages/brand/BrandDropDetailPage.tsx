@@ -5,6 +5,7 @@
  */
 import { Navigate, useParams } from "react-router-dom";
 import BrandDropTrackerStepper from "../../components/brand/BrandDropTrackerStepper";
+import { BrandFulfillmentCard } from "../../components/brand/BrandFulfillmentCard";
 import ApiDropOrgTable, {
   AddressPending,
 } from "../../components/brand/ApiDropOrgTable";
@@ -47,7 +48,7 @@ import { cn } from "../../theme/cn";
 import { useMdUp } from "../../hooks/useMdUp";
 import CopyPublicDropUrl from "../../components/drop/CopyPublicDropUrl";
 import { shortDate } from "../../utils/dropStatus";
-import { ENDED_DECISIONS } from "../../utils/dropStage";
+import { ENDED_DECISIONS, FULFILLMENT_MODE_LABEL } from "../../utils/dropStage";
 import { displayableImageSrc, RemoteImage } from "../../components/ui/RemoteImage";
 import { formatDateTime } from "../../components/admin/labels";
 
@@ -101,6 +102,7 @@ function ApiApplicantTable({
   mode,
   choosableFrom,
   ended = false,
+  shipsProduct = true,
 }: {
   applicants: BrandDropApplicant[];
   dropId: string;
@@ -109,6 +111,8 @@ function ApiApplicantTable({
   mode: ApplicantTableMode;
   choosableFrom?: number;
   ended?: boolean;
+  /** False on link/instructions drops: no address to show or collect. */
+  shipsProduct?: boolean;
 }) {
   const mdUp = useMdUp();
   const decide = useSetSeatDecision(dropId);
@@ -195,8 +199,10 @@ function ApiApplicantTable({
   const subtle = (app: BrandDropApplicant) =>
     effectiveDecision(app) === "accepted" ? "text-muted" : "text-quiet";
 
-  // Addresses come only with an accepted seat (D-3).
+  // Addresses come only with an accepted seat (D-3), and only when the drop
+  // actually ships — a link/instructions drop has no address to collect.
   const shipToLine = (app: BrandDropApplicant) => {
+    if (!shipsProduct) return null;
     if (app.accountErased || effectiveDecision(app) !== "accepted") return null;
     if (!app.deliveryAddress && ended) return null;
     return (
@@ -493,6 +499,15 @@ function BrandCampaignModal({
   );
 }
 
+/** A sent acceptance opens results early; a sent denial/withdrawal must not. */
+function showsResultsNow(
+  stage: BrandDropDetail["stage"],
+  applications: BrandDropApplicant[],
+): boolean {
+  if (stage === "live" || stage === "wrapped" || stage === "canceled") return true;
+  return applications.some((a) => a.decision === "accepted" && a.decisionSentAt != null);
+}
+
 /** GET /api/brands/me/drops/:id. */
 function ApiDropDetail({ dropId }: { dropId: string }) {
   const { data: detail, isLoading, error } = useBrandDropDetail(dropId);
@@ -501,10 +516,10 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
 
   useEffect(() => {
     if (!detail || selectedTab !== null) return;
-    const showsTabs =
-      detail.stage === "live" || detail.stage === "wrapped" || detail.stage === "canceled";
+    const apps = detail.applications ?? [];
+    const showsTabs = showsResultsNow(detail.stage, apps);
     if (!showsTabs) return;
-    const waiting = (detail.applications ?? []).some(
+    const waiting = apps.some(
       (a: BrandDropApplicant) =>
         !a.accountErased && a.decisionSentAt == null && !ENDED_DECISIONS.has(a.decision),
     );
@@ -538,8 +553,10 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
 
   const stage = detail.stage;
   const applications: BrandDropApplicant[] = detail.applications ?? [];
-  // A canceled drop keeps a frozen report of what happened.
-  const showResults = stage === "live" || stage === "wrapped" || stage === "canceled";
+  // Results (tabs, posts) normally wait for live/wrapped/canceled. A sent
+  // acceptance opens them early so a first activation is visible before the
+  // apply window closes — sent denials, withdrawals and removals must not.
+  const showResults = showsResultsNow(stage, applications);
   // Brands decide after applications close and until BUZZ wraps the drop;
   // before that they watch who applies.
   const canDecide = stage === "selecting" || stage === "live";
@@ -567,6 +584,8 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
   );
   const campaignImageSrc = campaignImage(detail.image);
   const canEditCreative = detail.brandCanEditCreative && !ended;
+  // Absent (older payloads/tests) means physical: never hide a shipment on a guess.
+  const shipsProduct = detail.fulfillmentMode == null || detail.fulfillmentMode === "physical";
 
   // Editing can be revoked, or the drop can end, while the dialog is open.
   // Dropping the flag here (React's adjust-state-during-render pattern) keeps
@@ -637,9 +656,19 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
               value={`${formatDateTime(detail.applyCloseAt)} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`}
             />
             <ConfigurationValue label="Campaign hashtag" value={detail.campaignHashtag || "Not set"} />
+            <ConfigurationValue
+              label="Fulfillment"
+              value={
+                FULFILLMENT_MODE_LABEL[
+                  (detail.fulfillmentMode ?? "physical") as keyof typeof FULFILLMENT_MODE_LABEL
+                ]
+              }
+            />
           </dl>
         </div>
       </Card>
+
+      {stage !== "canceled" ? <BrandFulfillmentCard detail={detail} /> : null}
 
       {canEditCreative && editOpen ? (
         <BrandCampaignModal detail={detail} onClose={() => setEditOpen(false)} />
@@ -660,7 +689,8 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
             <ApiDropOrgTable
               applicants={applications}
               description={capacityLine}
-              canEditShipments={stage !== "canceled"}
+              canEditShipments={stage !== "canceled" && shipsProduct}
+              shipsProduct={shipsProduct}
             />
           ) : (
             <ApiApplicantTable
@@ -670,6 +700,7 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
               totalProductUnits={detail.totalProductUnits}
               mode={applicantMode}
               ended={ended}
+              shipsProduct={shipsProduct}
             />
           )}
         </div>
@@ -683,6 +714,7 @@ function ApiDropDetail({ dropId }: { dropId: string }) {
               totalProductUnits={detail.totalProductUnits}
               mode={applicantMode}
               choosableFrom={watching ? detail.applyCloseAt : undefined}
+              shipsProduct={shipsProduct}
             />
           ) : null}
           {!canDecide ? (

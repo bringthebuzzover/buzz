@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/admin/applications/{application_id}/activation-kit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Application Activation Kit
+         * @description Set or replace the non-physical activation kit for an accepted seat.
+         */
+        put: operations["set_application_activation_kit_api_admin_applications__application_id__activation_kit_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/applications/{application_id}/delivered": {
         parameters: {
             query?: never;
@@ -1786,6 +1806,26 @@ export interface paths {
         patch: operations["patch_brand_drop_creative_api_brands_me_drops__drop_id__patch"];
         trace?: never;
     };
+    "/api/brands/me/drops/{drop_id}/applications/{application_id}/activation-kit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Brand Activation Kit
+         * @description Set one accepted seat's code/link/note; mode rules live in the service.
+         */
+        put: operations["put_brand_activation_kit_api_brands_me_drops__drop_id__applications__application_id__activation_kit_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/brands/me/drops/{drop_id}/applications/{application_id}/decision": {
         parameters: {
             query?: never;
@@ -1840,6 +1880,26 @@ export interface paths {
         head?: never;
         /** Update Brand Shipment */
         patch: operations["update_brand_shipment_api_brands_me_drops__drop_id__applications__application_id__shipments__shipment_id__patch"];
+        trace?: never;
+    };
+    "/api/brands/me/drops/{drop_id}/fulfillment-instructions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Brand Fulfillment Instructions
+         * @description Write the drop-wide activation guidance (editable until canceled).
+         */
+        put: operations["put_brand_fulfillment_instructions_api_brands_me_drops__drop_id__fulfillment_instructions_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/brands/me/drops/{drop_id}/send-decisions": {
@@ -2653,6 +2713,36 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ActivationKitItem */
+        ActivationKitItem: {
+            /** Code */
+            code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Instructions */
+            instructions: string | null;
+            /** Url */
+            url: string | null;
+        };
+        /**
+         * ActivationKitUpsertRequest
+         * @description Bounds match the columns so an oversized value is a 422, not a DB error.
+         *
+         *     Blank/whitespace-only values normalize to ``None``. Which field is legal
+         *     depends on ``drops.fulfillment_mode`` and is checked in the service
+         *     (``app.services.activation_kits.upsert_activation_kit``).
+         */
+        ActivationKitUpsertRequest: {
+            /** Code */
+            code?: string | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Url */
+            url?: string | null;
+        };
         /** AddressPreviewResponse */
         AddressPreviewResponse: {
             /** Deliveryaddress */
@@ -2738,6 +2828,7 @@ export interface components {
              * @default false
              */
             accountErased: boolean;
+            activationKit?: components["schemas"]["ActivationKitItem"] | null;
             /**
              * Addedby
              * @default apply
@@ -3125,6 +3216,9 @@ export interface components {
             capacityTotal?: number | null;
             /** Description */
             description?: string | null;
+            /** Fulfillmentinstructions */
+            fulfillmentInstructions?: string | null;
+            fulfillmentMode?: components["schemas"]["FulfillmentMode"] | null;
             /** Image */
             image?: string | null;
             /** Location */
@@ -3137,6 +3231,9 @@ export interface components {
         /**
          * AdminDropCreateRequest
          * @description Admin-minted unpublished draft drop.
+         *
+         *     ``extra="forbid"`` so a typo'd or stray key is a 422 instead of being
+         *     silently dropped, matching the other admin request bodies.
          */
         AdminDropCreateRequest: {
             /**
@@ -3162,6 +3259,7 @@ export interface components {
             description: string;
             /** Droprequestid */
             dropRequestId?: string | null;
+            fulfillmentMode?: components["schemas"]["FulfillmentMode"] | null;
             /** Image */
             image: string;
             /** Location */
@@ -3206,6 +3304,9 @@ export interface components {
             description: string;
             /** Droprequestid */
             dropRequestId?: string | null;
+            /** Fulfillmentinstructions */
+            fulfillmentInstructions?: string | null;
+            fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /** Hiddenat */
             hiddenAt?: number | null;
             /**
@@ -3340,6 +3441,7 @@ export interface components {
             convertedDropId: string | null;
             /** Createdat */
             createdAt: number;
+            fulfillmentIntent: components["schemas"]["FulfillmentIntent"] | null;
             /**
              * Id
              * Format: uuid
@@ -4063,6 +4165,7 @@ export interface components {
              * @default false
              */
             accountErased: boolean;
+            activationKit?: components["schemas"]["ActivationKitItem"] | null;
             /** Allocatedunits */
             allocatedUnits: number | null;
             /** Appliedat */
@@ -4150,6 +4253,9 @@ export interface components {
             createdAt: number;
             /** Description */
             description: string;
+            /** Fulfillmentinstructions */
+            fulfillmentInstructions?: string | null;
+            fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
              * Format: uuid
@@ -4201,6 +4307,7 @@ export interface components {
             createdAt: number;
             /** Description */
             description: string;
+            fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
              * Format: uuid
@@ -4296,12 +4403,15 @@ export interface components {
          * BrandDropRequestCreate
          * @description Body for ``POST /api/brands/me/drop-requests`` (PRODUCT §5.2).
          *
-         *     ``message`` and ``product`` are required. Every other field may be omitted.
-         *     Unknown keys are rejected. Length and range checks run after strip.
+         *     ``message``, ``product``, and ``fulfillment_intent`` are required.
+         *     ``unsure`` is a valid intent, so a brand is never blocked on the choice.
+         *     Every other field may be omitted. Unknown keys are rejected. Length and
+         *     range checks run after strip.
          */
         BrandDropRequestCreate: {
             /** Campaignhashtag */
             campaignHashtag?: string | null;
+            fulfillmentIntent: components["schemas"]["FulfillmentIntent"];
             /** Location */
             location?: string | null;
             /** Message */
@@ -4324,7 +4434,8 @@ export interface components {
          * @description A brand intake ticket (not a live drop).
          *
          *     Structured fields are nullable: tickets filed before they existed only
-         *     have ``message`` and ``notes``.
+         *     have ``message`` and ``notes``. ``fulfillment_intent`` is null on those
+         *     legacy tickets.
          */
         BrandDropRequestResponse: {
             /**
@@ -4338,6 +4449,7 @@ export interface components {
             convertedDropId: string | null;
             /** Createdat */
             createdAt: number;
+            fulfillmentIntent: components["schemas"]["FulfillmentIntent"] | null;
             /**
              * Id
              * Format: uuid
@@ -4498,6 +4610,7 @@ export interface components {
          * @description ``GET /api/campaigns/{id}`` — full application joined with the drop.
          */
         CampaignDetailResponse: {
+            activationKit?: components["schemas"]["ActivationKitItem"] | null;
             /** Allocatedunits */
             allocatedUnits: number | null;
             /** Appliedat */
@@ -4523,6 +4636,9 @@ export interface components {
              * Format: uuid
              */
             dropId: string;
+            /** Fulfillmentinstructions */
+            fulfillmentInstructions?: string | null;
+            fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
              * Format: uuid
@@ -4553,6 +4669,7 @@ export interface components {
          * @description One row of ``GET /api/campaigns`` (application + joined drop fields).
          */
         CampaignListItem: {
+            activationKit?: components["schemas"]["ActivationKitItem"] | null;
             /** Allocatedunits */
             allocatedUnits: number | null;
             /** Appliedat */
@@ -4570,6 +4687,9 @@ export interface components {
              * Format: uuid
              */
             dropId: string;
+            /** Fulfillmentinstructions */
+            fulfillmentInstructions?: string | null;
+            fulfillmentMode: components["schemas"]["FulfillmentMode"];
             /**
              * Id
              * Format: uuid
@@ -4659,6 +4779,15 @@ export interface components {
              * @default
              */
             website: string;
+        };
+        /** DataResponse[ActivationKitItem] */
+        DataResponse_ActivationKitItem_: {
+            data?: components["schemas"]["ActivationKitItem"] | null;
+            error?: components["schemas"]["ErrorDetail"] | null;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** DataResponse[AddressPreviewResponse] */
         DataResponse_AddressPreviewResponse_: {
@@ -5608,6 +5737,37 @@ export interface components {
             /** Email */
             email: string;
         };
+        /**
+         * FulfillmentInstructionsPatch
+         * @description Brand/admin write of the drop-wide activation guidance (all modes).
+         */
+        FulfillmentInstructionsPatch: {
+            /** Instructions */
+            instructions?: string | null;
+        };
+        /**
+         * FulfillmentIntent
+         * @description How a brand expects a requested campaign to reach orgs.
+         *
+         *     Stored on ``drop_requests`` before a drop exists. ``unsure`` is a real
+         *     answer, so the request form never blocks on it. It is not a
+         *     :class:`FulfillmentMode`: a drop has no "unsure" state, and converting a
+         *     ticket starts that drop at ``physical`` when the brand was unsure.
+         * @enum {string}
+         */
+        FulfillmentIntent: "physical" | "code" | "link" | "instructions" | "unsure";
+        /**
+         * FulfillmentMode
+         * @description How a drop reaches an accepted org (``drops.fulfillment_mode``).
+         *
+         *     ``physical`` (default) ships product and keeps the existing
+         *     shipped/delivered lifecycle. ``code``, ``link`` and ``instructions`` skip
+         *     shipping entirely; an accepted seat activates via a per-seat activation
+         *     kit plus the drop-wide ``drops.fulfillment_instructions`` instead (see
+         *     :class:`app.models.activation_kit.DropApplicationActivationKit`).
+         * @enum {string}
+         */
+        FulfillmentMode: "physical" | "code" | "link" | "instructions";
         /** HealthStatusResponse */
         HealthStatusResponse: {
             /** Status */
@@ -6315,9 +6475,14 @@ export interface components {
          *
          *     Computed (``app.services.lifecycle.seat_progress``), never stored. Only
          *     accepted seats whose decision went out have progress.
+         *
+         *     ``READY`` is the non-physical counterpart of the shipped/delivered chain:
+         *     a seat is ready when its mode's activation content exists — a code for
+         *     ``code``, a link for ``link``, and any activation text for ``instructions``.
+         *     Physical seats never report it.
          * @enum {string}
          */
-        SeatProgress: "accepted" | "shipped" | "delivered" | "posted";
+        SeatProgress: "accepted" | "ready" | "shipped" | "delivered" | "posted";
         /**
          * SendDecisionsResponse
          * @description How many drafted decisions just went out.
@@ -6558,6 +6723,43 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    set_application_activation_kit_api_admin_applications__application_id__activation_kit_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivationKitUpsertRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_ActivationKitItem_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
     set_application_delivered_api_admin_applications__application_id__delivered_put: {
         parameters: {
             query?: never;
@@ -9774,6 +9976,44 @@ export interface operations {
             };
         };
     };
+    put_brand_activation_kit_api_brands_me_drops__drop_id__applications__application_id__activation_kit_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                drop_id: string;
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivationKitUpsertRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_ActivationKitItem_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
     put_seat_decision_api_brands_me_drops__drop_id__applications__application_id__decision_put: {
         parameters: {
             query?: never;
@@ -9945,6 +10185,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataResponse_ShipmentItem_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse"];
+                };
+            };
+        };
+    };
+    put_brand_fulfillment_instructions_api_brands_me_drops__drop_id__fulfillment_instructions_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                drop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FulfillmentInstructionsPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse_BrandDropDetailResponse_"];
                 };
             };
             /** @description Unprocessable Entity */

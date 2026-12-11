@@ -3,9 +3,11 @@
  *
  * Left: draft editor (Campaign, Logistics, Settings, Drop). Save and Publish
  * sit in the page header. Right: the brand request, read-only.
- * Prefill copies title, location, capacity, total units, and hashtag only.
+ * Fulfillment starts from the request. Prefill copies title, location,
+ * capacity, total units, and hashtag, and does not overwrite a fulfillment
+ * mode the admin already changed.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   useAdminDrop,
@@ -13,6 +15,8 @@ import {
   useCreateAdminDrop,
   usePatchAdminDropConfig,
   usePublishDrop,
+  type AdminDropConfigPatch,
+  type AdminDropCreateInput,
   type AdminDropDetail,
   type AdminDropRequest,
 } from "../../api/hooks/useAdminHooks";
@@ -36,18 +40,31 @@ import {
   DropFormSection,
   dropToForm,
   emptyForm,
+  followServer,
   isValidHeroImage,
   parseDropForm,
   dropFormError,
+  releaseMatching,
+  touchedAfterEdit,
   type DropFormState,
 } from "../../components/admin/DropForm";
 import { cn } from "../../theme/cn";
+import {
+  fulfillmentIntentLabel,
+  fulfillmentModeFromIntent,
+} from "../../utils/dropStage";
+
+const UNSURE_FULFILLMENT_NOTE =
+  "The brand was not sure yet, so this starts as physical product.";
+const UNSET_FULFILLMENT_NOTE =
+  "The brand did not say how this reaches orgs, so this starts as physical product.";
 
 /**
  * Copy logistics the brand already named. The org-facing description is left
  * untouched — the admin writes it. Missing optionals are left alone so a blank
  * ticket does not wipe capacity or a hashtag the admin already typed. Total
  * units are set only when both organization count and units per org exist.
+ * Fulfillment follows the request unless the admin already changed that mode.
  */
 function applyRequestPrefill(
   form: DropFormState,
@@ -57,7 +74,9 @@ function applyRequestPrefill(
     campaignHashtag?: string | null;
     orgCount?: number | null;
     unitsPerOrg?: number | null;
+    fulfillmentIntent?: AdminDropRequest["fulfillmentIntent"];
   },
+  options?: { keepFulfillmentMode?: boolean },
 ): DropFormState {
   const next = { ...form };
   const title = ticket.title?.trim();
@@ -70,7 +89,79 @@ function applyRequestPrefill(
   if (ticket.orgCount != null && ticket.unitsPerOrg != null) {
     next.units = String(ticket.orgCount * ticket.unitsPerOrg);
   }
+  if (!options?.keepFulfillmentMode) {
+    next.fulfillmentMode = fulfillmentModeFromIntent(ticket.fulfillmentIntent);
+  }
   return next;
+}
+
+/**
+ * A new draft starts blank except for the one answer the brand already gave.
+ * Copying the rest on mount would turn "Prefill" into a no-op and risk saving
+ * a ticket title the admin never looked at.
+ */
+function draftFromTicket(ticket: AdminDropRequest): DropFormState {
+  return {
+    ...emptyForm(),
+    fulfillmentMode: fulfillmentModeFromIntent(ticket.fulfillmentIntent),
+  };
+}
+
+/**
+ * The request page never shows fulfillment instructions: they live on drop
+ * config, and the brand can edit them from their own portal. Sending this
+ * page's empty field would clear text someone saved elsewhere, so it is always
+ * omitted here, on create and on update.
+ */
+function parseRequestDropForm(form: DropFormState) {
+  const {
+    fulfillmentInstructions: _fulfillmentInstructions,
+    ...rest
+  } = parseDropForm(form);
+  return rest;
+}
+
+function requestCreateBody(
+  form: DropFormState,
+): Omit<AdminDropCreateInput, "brandId" | "dropRequestId"> {
+  return parseRequestDropForm(form);
+}
+
+/**
+ * The same draft is also edited from drop config and the brand portal. Send
+ * only the controls the admin used here, so a refetch that changed the drop
+ * elsewhere cannot make a stale copy of a field win on save or publish.
+ */
+function requestPatchBody(
+  form: DropFormState,
+  touched: Partial<Record<keyof DropFormState, true>>,
+): AdminDropConfigPatch {
+  const {
+    title,
+    description,
+    image,
+    location,
+    capacityTotal,
+    totalProductUnits,
+    campaignHashtag,
+    applyOpenAt,
+    applyCloseAt,
+    fulfillmentMode,
+    brandCanEditCreative,
+  } = parseRequestDropForm(form);
+  return {
+    ...(touched.title && { title }),
+    ...(touched.description && { description }),
+    ...(touched.image && { image }),
+    ...(touched.location && { location }),
+    ...(touched.capacity && { capacityTotal }),
+    ...(touched.units && { totalProductUnits }),
+    ...(touched.hashtag && { campaignHashtag }),
+    ...(touched.brandCanEditCreative && { brandCanEditCreative }),
+    ...(touched.openAt && { applyOpenAt }),
+    ...(touched.closeAt && { applyCloseAt }),
+    ...(touched.fulfillmentMode && { fulfillmentMode }),
+  };
 }
 
 function display(value: string | number | null | undefined): string {
@@ -153,6 +244,12 @@ function TicketPanel({ ticket }: { ticket: AdminDropRequest }) {
           <p className="whitespace-pre-wrap text-sm font-medium text-primary">
             {display(ticket.product)}
           </p>
+        </div>
+        <div>
+          <p className={cn(TEXT.micro, "text-muted")}>How it will reach orgs</p>
+          <div className="mt-1">
+            <Pill>{fulfillmentIntentLabel(ticket.fulfillmentIntent)}</Pill>
+          </div>
         </div>
         <div>
           <p className={cn(TEXT.micro, "text-muted")}>Campuses or area</p>
@@ -245,25 +342,72 @@ function DraftEditor({
   const dropId = drop?.id ?? "";
   const patch = usePatchAdminDropConfig(dropId);
   const publish = usePublishDrop(dropId);
-  const [form, setForm] = useState<DropFormState>(emptyForm);
+  const [form, setForm] = useState<DropFormState>(() =>
+    linkedDrop ? dropToForm(linkedDrop) : draftFromTicket(ticket),
+  );
+  const formRef = useRef(form);
+  formRef.current = form;
+  // The same draft can change on drop config while this page is open. Only the
+  // controls the admin used here are sent, and untouched fields follow the
+  // server, so a save never writes an older copy over a newer one.
+  const [touched, setTouched] = useState<Partial<Record<keyof DropFormState, true>>>({});
+  const touchedRef = useRef(touched);
+  touchedRef.current = touched;
+  // The values the form last followed from the server. A control counts as used
+  // only while its value differs from this, so changing a value and putting it
+  // back releases it instead of holding off a newer value someone else saved.
+  const baselineRef = useRef<DropFormState>(
+    linkedDrop ? dropToForm(linkedDrop) : draftFromTicket(ticket),
+  );
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Load the saved draft into the form once. Later refetches of the same drop
+  // merge into untouched fields only, so edits typed here are not replaced.
+  const loadedDropId = useRef(linkedDrop?.id);
 
   useEffect(() => {
-    if (linkedDrop) {
-      setForm(dropToForm(linkedDrop));
+    if (!linkedDrop) return;
+    const server = dropToForm(linkedDrop);
+    if (loadedDropId.current !== linkedDrop.id) {
+      loadedDropId.current = linkedDrop.id;
+      setForm(server);
+      // The editor stays disabled while the draft loads, so nothing typed here
+      // can be lost when it arrives.
+      setTouched({});
+      baselineRef.current = server;
+      return;
     }
+    setForm((current) => followServer(current, server, touchedRef.current));
+    // A refetch that lands on the value the admin already typed ends that edit.
+    setTouched((prev) => releaseMatching(prev, formRef.current, server));
+    baselineRef.current = server;
   }, [linkedDrop]);
 
   const published =
     linkedDrop?.publishedAt != null || minted?.publishedAt != null;
   const ready = requiredReady(form);
-  const busy = create.isPending || patch.isPending || publish.isPending;
+  // The linked drop can arrive one render before the effect above copies it
+  // into the form. Saving in that frame would send the ticket's mode over the
+  // draft's saved mode, so the editor stays disabled until the copy lands.
+  const linkedFormPending =
+    linkedDrop != null && loadedDropId.current !== linkedDrop.id;
+  const busy =
+    create.isPending ||
+    patch.isPending ||
+    publish.isPending ||
+    linkedPending ||
+    linkedFormPending ||
+    // A converted ticket whose draft failed to load is not a blank slate:
+    // saving would try to create a second drop for the same ticket.
+    linkedError;
 
   const setField = <K extends keyof DropFormState>(
     key: K,
     value: DropFormState[K],
   ) => {
+    // The shared window control reports both edges on every change, so an
+    // untouched edge arrives equal to what is shown and must not count.
+    setTouched((prev) => touchedAfterEdit(prev, baselineRef.current, key, value));
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -271,17 +415,21 @@ function DraftEditor({
     setError(null);
     setNotice(null);
     try {
-      const body = parseDropForm(form);
       if (drop) {
-        await patch.mutateAsync(body);
+        await patch.mutateAsync(requestPatchBody(form, touched));
+        setTouched({});
+        baselineRef.current = form;
         setNotice("Draft updated.");
       } else {
+        // Mode is sent now so conversion does not leave every new drop on physical.
         const created = (await create.mutateAsync({
+          ...requestCreateBody(form),
           brandId: ticket.brandId,
           dropRequestId: ticket.id,
-          ...body,
         })) as AdminDropDetail | undefined;
         if (created?.id) setMinted(created);
+        setTouched({});
+        baselineRef.current = form;
         setNotice("Draft saved. You can publish when ready.");
       }
     } catch (err) {
@@ -303,9 +451,11 @@ function DraftEditor({
       return;
     }
     try {
-      await patch.mutateAsync(parseDropForm(form));
+      await patch.mutateAsync(requestPatchBody(form, touched));
       await publish.mutateAsync(undefined);
       setMinted({ ...drop, publishedAt: Date.now() });
+      setTouched({});
+      baselineRef.current = form;
       setNotice("Drop published. Brand was emailed the monitor link.");
     } catch (err) {
       setError(
@@ -315,10 +465,30 @@ function DraftEditor({
   };
 
   const prefill = () => {
-    setForm((prev) => applyRequestPrefill(prev, ticket));
+    // A saved drop's mode is the truth, and so is a mode the admin just typed.
+    // Only a draft that is still untouched takes the brand's answer again.
+    const keepFulfillmentMode = Boolean(touched.fulfillmentMode) || linkedDrop != null;
+    const next = applyRequestPrefill(form, ticket, { keepFulfillmentMode });
+    const changed = (Object.keys(next) as (keyof DropFormState)[]).filter(
+      (key) => next[key] !== form[key],
+    );
+    setForm(next);
+    if (changed.length > 0) {
+      setTouched((prev) => {
+        let marked = prev;
+        for (const key of changed) {
+          marked = touchedAfterEdit(marked, baselineRef.current, key, next[key]);
+        }
+        return marked;
+      });
+    }
     setError(null);
     setNotice(
-      "Filled from the request. Nothing is saved until you save the draft.",
+      Boolean(touched.fulfillmentMode)
+        ? "Filled from the request. Your fulfillment choice was kept. Nothing is saved until you save the draft."
+        : linkedDrop != null
+          ? "Filled from the request. The mode saved on the draft was kept. Nothing is saved until you save the draft."
+          : "Filled from the request. Nothing is saved until you save the draft.",
     );
   };
 
@@ -356,7 +526,21 @@ function DraftEditor({
     ) : (
       <Panel title="Draft drop">
         <div className="pt-6">
-          <DropFormFields form={form} setField={setField} prefix="draft" disabled={busy} />
+          <DropFormFields
+            form={form}
+            setField={setField}
+            prefix="draft"
+            disabled={busy}
+            fulfillmentNote={
+              form.fulfillmentMode === "physical"
+                ? ticket.fulfillmentIntent === "unsure"
+                  ? UNSURE_FULFILLMENT_NOTE
+                  : ticket.fulfillmentIntent == null
+                    ? UNSET_FULFILLMENT_NOTE
+                    : undefined
+                : undefined
+            }
+          />
         </div>
 
         <DropFormSection
@@ -390,8 +574,10 @@ function DraftEditor({
       {!published && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Notice>
-            Start with Prefill from request: it copies title, location, capacity,
-            total units, and the hashtag. Nothing is saved until you save the draft.
+            How this drop is fulfilled starts from the request. Prefill also copies
+            title, location, capacity, total units, and the hashtag, and keeps a
+            mode the admin already changed or a saved draft already set. Nothing
+            is saved until you save the draft.
           </Notice>
           <ActionButton
             testId="prefill-from-request"
@@ -420,6 +606,12 @@ function DraftEditor({
 
 export default function AdminDropRequestDetailPage() {
   const { requestId } = useParams<{ requestId: string }>();
+  // Moving between two tickets reuses this route element, so the form state
+  // would survive. Key the screen on the id to start each ticket clean.
+  return <AdminDropRequestScreen key={requestId ?? ""} requestId={requestId} />;
+}
+
+function AdminDropRequestScreen({ requestId }: { requestId: string | undefined }) {
   const ticket = useAdminDropRequest(requestId);
   const linkedId = ticket.data?.convertedDropId ?? undefined;
   const linked = useAdminDrop(linkedId);

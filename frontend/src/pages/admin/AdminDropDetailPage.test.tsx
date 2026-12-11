@@ -2,6 +2,7 @@
  * AdminDropDetailPage — Config is default for drafts; applicants for published.
  */
 import { act } from "react";
+import { ApiError } from "../../api/client";
 import { renderWithProviders } from "../../testUtils";
 import AdminDropDetailPage from "./AdminDropDetailPage";
 
@@ -15,13 +16,21 @@ const mockUseAdminDrop = jest.fn();
 const mockDecide = jest.fn().mockResolvedValue({});
 const mockSetWrapped = jest.fn();
 const mockPatch = jest.fn().mockResolvedValue({});
+const mockPublishAsync = jest.fn().mockResolvedValue({});
+const mockSetKit = jest.fn().mockResolvedValue({
+  id: "kit-1",
+  code: "TESTCODE",
+  url: null,
+  instructions: null,
+});
 
 jest.mock("../../api/hooks/useAdminHooks", () => ({
   useAdminDrop: (...args: unknown[]) => mockUseAdminDrop(...args),
   usePatchAdminDropConfig: () => ({ ...idleMutation(), mutateAsync: mockPatch }),
-  usePublishDrop: () => idleMutation(),
+  usePublishDrop: () => ({ ...idleMutation(), mutateAsync: mockPublishAsync }),
   useAddApplicantShipment: () => idleMutation(),
   useDeleteApplicantShipment: () => idleMutation(),
+  useSetApplicantActivationKit: () => ({ ...idleMutation(), mutateAsync: mockSetKit }),
   useSetAdminSeatDecision: () => ({ ...idleMutation(), mutateAsync: mockDecide }),
   useSendAdminDecisions: () => idleMutation(),
   useSetDropWrapped: () => ({ ...idleMutation(), mutateAsync: mockSetWrapped }),
@@ -67,6 +76,8 @@ function adminDrop(overrides: Record<string, unknown> = {}) {
     intents: [],
     trackerEvents: [],
     brandCanEditCreative: false,
+    fulfillmentMode: "physical",
+    fulfillmentInstructions: null,
     ...overrides,
   };
 }
@@ -476,6 +487,131 @@ describe("AdminDropDetailPage", () => {
     expect(chip.getAttribute("aria-label")).toMatch(new RegExp(`^${label}.* – shipments for Kappa$`));
   });
 
+  it("shows an activation-kit chip instead of shipping on a non-physical drop, and saves from the modal", async () => {
+    mockSetKit.mockClear();
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({
+        publishedAt: now,
+        stage: "live",
+        fulfillmentMode: "link",
+        applicants: [seat({})],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1");
+
+    expect(container.querySelector('[data-testid="shipping-app-3"]')).toBeNull();
+    const chip = container.querySelector(
+      '[data-testid="activation-kit-app-3"]',
+    ) as HTMLButtonElement;
+    expect(chip.textContent).toContain("No kit yet");
+
+    act(() => chip.click());
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain("Activation kit · Kappa");
+    const urlInput = dialog.querySelector(
+      'input[id$="-url"]',
+    ) as HTMLInputElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(urlInput, "https://example.com/x");
+      urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      (
+        dialog.querySelector('[data-testid="activation-kit-save-app-3"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(mockSetKit).toHaveBeenCalledWith({ url: "https://example.com/x" });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("names the missing piece on an empty instructions-mode seat", () => {
+    // The wide text lives on drop config, so "No kit yet" would send the admin
+    // looking for a per-seat kit that instructions mode does not need.
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({
+        publishedAt: now,
+        stage: "live",
+        fulfillmentMode: "instructions",
+        fulfillmentInstructions: "",
+        applicants: [seat({})],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1");
+
+    const chip = container.querySelector(
+      '[data-testid="activation-kit-app-3"]',
+    ) as HTMLButtonElement;
+    expect(chip.textContent).toContain("No instructions yet");
+    expect(chip.textContent).not.toContain("No kit yet");
+    expect(chip.getAttribute("aria-label")).toContain("No instructions yet");
+  });
+
+  it("marks an instructions-mode seat ready when only the drop-wide text exists", () => {
+    // The per-seat note is optional in instructions mode: the drop-wide text
+    // alone makes the seat ready. The chip must follow that rule.
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({
+        publishedAt: now,
+        stage: "live",
+        fulfillmentMode: "instructions",
+        fulfillmentInstructions: "Post one story and one reel, tag the brand.",
+        applicants: [seat({})],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1");
+
+    const chip = container.querySelector(
+      '[data-testid="activation-kit-app-3"]',
+    ) as HTMLButtonElement;
+    expect(chip.textContent).toContain("Instructions set");
+    expect(chip.textContent).not.toContain("No kit yet");
+    // The column is not a kit in this mode: the text lives on drop config.
+    const headers = Array.from(container.querySelectorAll("th")).map((th) => th.textContent);
+    expect(headers).toContain("Instructions");
+    expect(headers).not.toContain("Activation kit");
+    // The accessible name has to contain the visible label (WCAG 2.5.3).
+    expect(chip.getAttribute("aria-label")).toContain("Instructions set");
+  });
+
+  it("surfaces 422 validation errors in the activation-kit modal and keeps it open", async () => {
+    mockSetKit.mockRejectedValueOnce(
+      new ApiError("VALIDATION_ERROR", "Request validation failed.", 422, {
+        errors: [{ loc: ["body", "url"], msg: "Value error, Link must be a valid https:// or http:// URL" }],
+      }),
+    );
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({
+        publishedAt: now,
+        stage: "live",
+        fulfillmentMode: "link",
+        applicants: [seat({})],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1");
+
+    act(() => {
+      (container.querySelector('[data-testid="activation-kit-app-3"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="activation-kit-save-app-3"]') as HTMLButtonElement).click();
+    });
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(dialog.textContent).toContain("Link must be a valid https:// or http:// URL");
+  });
+
   it("offers cancel on a running drop and shows a canceled drop as final", () => {
     mockUseAdminDrop.mockReturnValue({
       data: adminDrop({ publishedAt: now, stage: "live" }),
@@ -631,7 +767,7 @@ describe("AdminDropDetailPage", () => {
       isError: false,
     });
     renderAt("/admin/drops/drop-1?tab=config");
-    expect(container.textContent).toContain("only the copy and location can change");
+    expect(container.textContent).toContain("only the copy, location and fulfillment instructions can change");
     const disabled = (id: string) =>
       (container.querySelector(`#${id}`) as HTMLInputElement | null)?.disabled;
     expect(disabled("drop-config-title")).toBe(false);
@@ -639,6 +775,7 @@ describe("AdminDropDetailPage", () => {
     expect(disabled("drop-config-capacity")).toBe(true);
     expect(disabled("drop-config-hashtag")).toBe(true);
     expect(disabled("drop-config-close-at")).toBe(true);
+    expect(disabled("drop-config-fulfillment-mode")).toBe(true);
   });
 
   const typeInto = (input: HTMLInputElement, value: string) => {
@@ -679,12 +816,313 @@ describe("AdminDropDetailPage", () => {
     expect(mockPatch).toHaveBeenCalledWith(expected);
   });
 
+  it("locks the fulfillment mode when a seat exists only as a kit", () => {
+    // The API locks the mode on any kit, delivered seat, or shipment, not just
+    // an accepted decision — a withdrawn seat keeps its record.
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({
+        publishedAt: now,
+        stage: "selecting",
+        applicants: [
+          {
+            id: "app-1",
+            orgId: "org-1",
+            userId: "user-1",
+            orgName: "Theta",
+            university: "Cornell",
+            instagramHandle: "theta",
+            followerCount: 10,
+            deliveryAddress: null,
+            shippingCity: null,
+            shippingState: null,
+            accountErased: false,
+            decision: "withdrew",
+            allocatedUnits: null,
+            pitch: null,
+            shipments: [],
+            linkedPostCount: 0,
+            appliedAt: now,
+            decisionAt: now,
+            decisionSentAt: now,
+            activationKit: { id: "kit-1", code: "CODE1", url: null, instructions: null },
+            deliveredAt: null,
+          },
+        ],
+      }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1?tab=config");
+    expect(
+      (container.querySelector("#drop-config-fulfillment-mode") as HTMLSelectElement).disabled,
+    ).toBe(true);
+  });
+
+  it("saves a changed fulfillment mode from Config", async () => {
+    mockPatch.mockClear();
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({ publishedAt: now }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1?tab=config");
+    const select = container.querySelector(
+      "#drop-config-fulfillment-mode",
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("physical");
+    act(() => {
+      select.value = "link";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).toHaveBeenCalledWith({ fulfillmentMode: "link" });
+  });
+
   it("does not patch when nothing changed", async () => {
     mockPatch.mockClear();
     mockUseAdminDrop.mockReturnValue({ data: adminDrop(), isPending: false, isError: false });
     renderAt("/admin/drops/drop-1?tab=config");
     await act(async () =>
       (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("No changes to save.");
+  });
+
+  it("does not save a mode or window that changed elsewhere while Config is open", async () => {
+    // The request page patches the same drop. An untouched Config form must
+    // not write its stale mode or minute back over that newer value.
+    mockPatch.mockClear();
+    const drop = adminDrop({ publishedAt: now, fulfillmentMode: "link" });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    mockUseAdminDrop.mockReturnValue({
+      data: {
+        ...drop,
+        fulfillmentMode: "code",
+        applyCloseAt: drop.applyCloseAt + 2 * 60000,
+      },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("No changes to save.");
+  });
+
+  it("follows a copy change that arrived while Config was open and does not save it back", async () => {
+    // Prefill on the request page rewrites title, location, and capacity on the
+    // same drop. An untouched Config form must show the new copy, not keep the
+    // old values it loaded.
+    mockPatch.mockClear();
+    const drop = adminDrop({ publishedAt: now, title: "Original title" });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    const input = (id: string) =>
+      container.querySelector(`#${id}`) as HTMLInputElement;
+    expect(input("drop-config-title").value).toBe("Original title");
+
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, title: "Prefilled title", location: "Seattle", capacityTotal: 12 },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect(input("drop-config-title").value).toBe("Prefilled title");
+    expect(input("drop-config-location").value).toBe("Seattle");
+    expect(input("drop-config-capacity").value).toBe("12");
+
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+  });
+
+  it("stops sending a control once it has been saved", async () => {
+    // A saved edit is the server's now; a later change from another editor must
+    // not be overwritten just because this form used the control earlier.
+    mockPatch.mockClear();
+    const drop = adminDrop({ publishedAt: now, title: "Original title" });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    act(() => typeInto(container.querySelector("#drop-config-title") as HTMLInputElement, "Mine"));
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).toHaveBeenCalledWith({ title: "Mine" });
+
+    mockPatch.mockClear();
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, title: "Changed elsewhere" },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect((container.querySelector("#drop-config-title") as HTMLInputElement).value).toBe(
+      "Changed elsewhere",
+    );
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+  });
+
+  it("releases a control that was changed and put back", async () => {
+    // Trying a mode and returning to the loaded value leaves no pending edit, so
+    // a newer mode saved from the request page must win on the next refetch
+    // instead of being overwritten by this form's stale copy.
+    mockPatch.mockClear();
+    const drop = adminDrop({ publishedAt: now, fulfillmentMode: "link" });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    const select = container.querySelector(
+      "#drop-config-fulfillment-mode",
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("link");
+    act(() => {
+      select.value = "code";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    act(() => {
+      select.value = "link";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, fulfillmentMode: "physical" },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect(select.value).toBe("physical");
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("No changes to save.");
+  });
+
+  it("releases a control when a refetch lands on the value it already shows", async () => {
+    // If another editor saves the same title, the refetch ends this form's edit;
+    // a later different title must then win instead of being overwritten on save.
+    mockPatch.mockClear();
+    const drop = adminDrop({ publishedAt: now, title: "Spring" });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    const title = () => container.querySelector("#drop-config-title") as HTMLInputElement;
+    act(() => typeInto(title(), "Summer"));
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, title: "Summer" },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect(title().value).toBe("Summer");
+
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, title: "Fall" },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect(title().value).toBe("Fall");
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("No changes to save.");
+  });
+
+  it("restores the server values when there is nothing to save", async () => {
+    // Typing a budget and clearing it leaves the same null the server has. The
+    // empty save must put the screen back on the server, not freeze the typed
+    // text as the new baseline.
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({ publishedAt: now, totalProductUnits: null }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1?tab=config");
+    act(() => {
+      typeInto(container.querySelector("#drop-config-units") as HTMLInputElement, "100");
+      const clear = [...container.querySelectorAll("label")].find((l) =>
+        l.textContent?.includes("Clear to spot-only"),
+      );
+      clear?.querySelector("input")?.click();
+    });
+    await act(async () =>
+      (container.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
+    );
+    expect(container.textContent).toContain("No changes to save.");
+    expect((container.querySelector("#drop-config-units") as HTMLInputElement).value).toBe("");
+  });
+
+  it("saves the dirty form before publishing", async () => {
+    // Publish sends the configuration on screen, not the last saved one.
+    mockPatch.mockClear();
+    mockPublishAsync.mockClear();
+    mockUseAdminDrop.mockReturnValue({
+      data: adminDrop({ publishedAt: null, title: "Spring Drop" }),
+      isPending: false,
+      isError: false,
+    });
+    renderAt("/admin/drops/drop-1?tab=config");
+    act(() =>
+      typeInto(container.querySelector("#drop-config-title") as HTMLInputElement, "Renamed"),
+    );
+    await act(async () =>
+      (container.querySelector('[data-testid="publish-drop"]') as HTMLButtonElement).click(),
+    );
+    expect(mockPatch).toHaveBeenCalledWith({ title: "Renamed" });
+    expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows a server-side instruction change instead of saving stale text", async () => {
+    mockPatch.mockClear();
+    const drop = adminDrop({
+      publishedAt: now,
+      fulfillmentMode: "link",
+      fulfillmentInstructions: "Old text",
+    });
+    mockUseAdminDrop.mockReturnValue({ data: drop, isPending: false, isError: false });
+    const { container, rerender } = renderWithProviders(<AdminDropDetailPage />, {
+      route: "/admin/drops/drop-1?tab=config",
+      path: "/admin/drops/:dropId",
+    });
+    const field = () =>
+      document.querySelector<HTMLTextAreaElement>(
+        '[data-testid="drop-config-fulfillment-instructions"]',
+      ) as HTMLTextAreaElement;
+    expect(field().value).toBe("Old text");
+
+    mockUseAdminDrop.mockReturnValue({
+      data: { ...drop, fulfillmentInstructions: "New text" },
+      isPending: false,
+      isError: false,
+    });
+    rerender(<AdminDropDetailPage />);
+    expect(field().value).toBe("New text");
+    await act(async () =>
+      (document.querySelector('[data-testid="save-drop-config"]') as HTMLButtonElement).click(),
     );
     expect(mockPatch).not.toHaveBeenCalled();
     expect(container.textContent).toContain("No changes to save.");

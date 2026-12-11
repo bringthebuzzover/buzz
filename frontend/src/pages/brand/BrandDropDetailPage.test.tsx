@@ -1,6 +1,7 @@
 /**
  * BrandDropDetailPage — creative editor gating and per-seat decisions.
  */
+/* eslint-disable testing-library/no-container -- shared React DOM render harness. */
 import { act } from "react";
 import { renderWithProviders } from "../../testUtils";
 import { ApiError } from "../../api/errors";
@@ -11,6 +12,7 @@ const mockDecide = jest.fn();
 const mockSend = jest.fn();
 const mockShipment = jest.fn();
 const mockPatchCreative = jest.fn();
+const mockFulfillment = { putInstructions: jest.fn(), putKit: jest.fn() };
 let mockPatchCreativePending = false;
 
 jest.mock("../../api/hooks/useBrandHooks", () => ({
@@ -23,6 +25,14 @@ jest.mock("../../api/hooks/useBrandHooks", () => ({
   usePatchBrandDropCreative: () => ({
     mutateAsync: mockPatchCreative,
     isPending: mockPatchCreativePending,
+  }),
+  usePutBrandFulfillmentInstructions: () => ({
+    mutateAsync: mockFulfillment.putInstructions,
+    isPending: false,
+  }),
+  usePutBrandActivationKit: () => ({
+    mutateAsync: mockFulfillment.putKit,
+    isPending: false,
   }),
 }));
 
@@ -52,6 +62,8 @@ function brandDrop(brandCanEditCreative: boolean) {
     totalReach: 0,
     brandCanEditCreative,
     publishedAt: now,
+    fulfillmentMode: "physical",
+    fulfillmentInstructions: null,
   };
 }
 
@@ -584,6 +596,45 @@ describe("BrandDropDetailPage", () => {
     expect(container.textContent).toContain("Accepted");
   });
 
+  it("shows the posts table once a decision has been sent, even while still applying", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(false),
+        stage: "applying",
+        applications: [
+          {
+            id: "app-1",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Test Org",
+            university: "Test University",
+            category: "athletics",
+            instagramHandle: "@testorg",
+            followerCount: 500,
+            pitch: "Referral link activation",
+            decision: "accepted",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 1,
+            attributedLikes: 10,
+            attributedComments: 1,
+            attributedEngagement: 11,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    // Applications are still open, but a decision already went out — the
+    // brand should not have to wait for "live" to see results.
+    expect(container.textContent).toContain("Posts by organization");
+    expect(container.querySelector('[data-testid="tab-posts"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="tab-applicants"]')).toBeTruthy();
+  });
+
   it("shows the Applicants section on selecting drops even with zero applications", () => {
     mockUseBrandDropDetail.mockReturnValue({
       data: { ...brandDrop(false), stage: "selecting", applications: [] },
@@ -989,5 +1040,273 @@ describe("BrandDropDetailPage", () => {
     // overwrite the value the refetch brought in.
     expect(mockPatchCreative).toHaveBeenCalledTimes(1);
     expect(mockPatchCreative).toHaveBeenLastCalledWith({ title: "Renamed" });
+  });
+
+  it("hides shipping address and shipment controls on non-physical drops", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(true),
+        fulfillmentMode: "link",
+        applications: [
+          {
+            id: "app-1",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Berkeley Rowing Club",
+            university: "UC Berkeley",
+            category: "athletics",
+            instagramHandle: "@calrowing",
+            followerCount: 3400,
+            pitch: "Link pitch",
+            decision: "accepted",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    // Default Posts tab: Manage shipments is hidden on non-physical drops.
+    expect(container.textContent).toContain("Posts by organization");
+    expect(container.textContent).not.toContain("Manage shipments");
+    const applicantsTab = container.querySelector('[data-testid="tab-applicants"]') as HTMLButtonElement;
+    act(() => applicantsTab.click());
+    expect(container.textContent).toContain("Berkeley Rowing Club");
+    expect(container.textContent).not.toContain("Ship to:");
+    expect(container.textContent).not.toContain("Address pending");
+  });
+
+  it("does not open Posts early for draft acceptances or sent denials while applying", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(false),
+        stage: "applying",
+        applications: [
+          {
+            id: "app-draft",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Draft Org",
+            university: "Test University",
+            category: "athletics",
+            instagramHandle: "@draftorg",
+            followerCount: 500,
+            pitch: "Draft",
+            decision: "accepted",
+            decisionSentAt: null,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+          },
+          {
+            id: "app-denied",
+            dropId: "drop-1",
+            orgId: "org-2",
+            orgName: "Denied Org",
+            university: "Test University",
+            category: "athletics",
+            instagramHandle: "@deniedorg",
+            followerCount: 500,
+            pitch: "Denied",
+            decision: "denied",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).not.toContain("Posts by organization");
+    expect(container.querySelector('[data-testid="tab-posts"]')).toBeNull();
+  });
+
+  it("counts accepted physical seats that still need tracking", () => {
+    const applicant = {
+      id: "app-1",
+      dropId: "drop-1",
+      orgId: "org-1",
+      orgName: "Berkeley Rowing Club",
+      university: "Test University",
+      category: "athletics",
+      instagramHandle: "@berkeleyrowing",
+      followerCount: 500,
+      pitch: "We row",
+      decision: "accepted",
+      decisionSentAt: now,
+      accountErased: false,
+      attributedPostCount: 0,
+      attributedLikes: 0,
+      attributedComments: 0,
+      attributedEngagement: 0,
+      posts: [],
+      shipments: [],
+    };
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(true),
+        stage: "live",
+        applications: [applicant, { ...applicant, id: "app-2", shipments: [{ id: "s-1", carrier: "ups", trackingNumber: "1Z999" }] }],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).toContain("1 of 2 still need tracking");
+  });
+
+  it("shows all physical seats tracked once each has a tracking number", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(true),
+        stage: "live",
+        applications: [
+          {
+            id: "app-1",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Berkeley Rowing Club",
+            university: "Test University",
+            category: "athletics",
+            instagramHandle: "@berkeleyrowing",
+            followerCount: 500,
+            pitch: "We row",
+            decision: "accepted",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [{ id: "s-1", carrier: "ups", trackingNumber: "1Z999" }],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).toContain("All accepted orgs have tracking");
+  });
+
+  it("follows server updates to drop-wide instructions while the form is untouched", () => {
+    const detail = (instructions: string) => ({
+      ...brandDrop(true),
+      fulfillmentMode: "code",
+      fulfillmentInstructions: instructions,
+      applications: [],
+    });
+    mockUseBrandDropDetail.mockReturnValue({ data: detail("Old text"), isLoading: false, error: null });
+    const { container, rerender } = renderWithProviders(<BrandDropDetailPage />, {
+      route: "/brand/drops/drop-1",
+      path: "/brand/drops/:dropId",
+    });
+    const field = () =>
+      container.querySelector<HTMLTextAreaElement>(
+        '[data-testid="brand-fulfillment-instructions"]',
+      ) as HTMLTextAreaElement;
+    expect(field().value).toBe("Old text");
+
+    mockUseBrandDropDetail.mockReturnValue({ data: detail("New text"), isLoading: false, error: null });
+    rerender(<BrandDropDetailPage />);
+    expect(field().value).toBe("New text");
+    expect(
+      container.querySelector('[data-testid="brand-fulfillment-save"]')?.hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("keeps an unsaved instruction edit when the server value changes", () => {
+    const detail = (instructions: string) => ({
+      ...brandDrop(true),
+      fulfillmentMode: "code",
+      fulfillmentInstructions: instructions,
+      applications: [],
+    });
+    mockUseBrandDropDetail.mockReturnValue({ data: detail("Old text"), isLoading: false, error: null });
+    const { container, rerender } = renderWithProviders(<BrandDropDetailPage />, {
+      route: "/brand/drops/drop-1",
+      path: "/brand/drops/:dropId",
+    });
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '[data-testid="brand-fulfillment-instructions"]',
+    ) as HTMLTextAreaElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(field, "My draft");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(field.value).toBe("My draft");
+
+    mockUseBrandDropDetail.mockReturnValue({ data: detail("Server text"), isLoading: false, error: null });
+    rerender(<BrandDropDetailPage />);
+    expect(field.value).toBe("My draft");
+  });
+
+  it("counts wide instructions as complete for instructions-mode seats", () => {
+    mockUseBrandDropDetail.mockReturnValue({
+      data: {
+        ...brandDrop(true),
+        fulfillmentMode: "instructions",
+        fulfillmentInstructions: "Post a carousel and tag the brand.",
+        applications: [
+          {
+            id: "app-1",
+            dropId: "drop-1",
+            orgId: "org-1",
+            orgName: "Berkeley Rowing Club",
+            university: "Test University",
+            category: "athletics",
+            instagramHandle: "@berkeleyrowing",
+            followerCount: 500,
+            pitch: "We row",
+            decision: "accepted",
+            decisionSentAt: now,
+            accountErased: false,
+            attributedPostCount: 0,
+            attributedLikes: 0,
+            attributedComments: 0,
+            attributedEngagement: 0,
+            posts: [],
+            shipments: [],
+            activationKit: null,
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderPage();
+    expect(container.textContent).toContain("All accepted orgs have their details");
+    expect(container.textContent).not.toContain("still need a note");
+    // The per-seat row must agree with the summary: the note is optional once
+    // the drop-wide text exists, so it cannot still ask for one.
+    expect(container.textContent).not.toContain("Add note");
+    expect(container.textContent).toContain("Note optional");
+    const row = container.querySelector('[data-testid="brand-kit-app-1"]');
+    expect(row?.getAttribute("aria-label")).toContain("Note optional");
+    expect(row?.getAttribute("aria-label")).toContain("Berkeley Rowing Club");
   });
 });

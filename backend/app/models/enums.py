@@ -126,12 +126,50 @@ class SeatProgress(StrEnum):
 
     Computed (``app.services.lifecycle.seat_progress``), never stored. Only
     accepted seats whose decision went out have progress.
+
+    ``READY`` is the non-physical counterpart of the shipped/delivered chain:
+    a seat is ready when its mode's activation content exists — a code for
+    ``code``, a link for ``link``, and any activation text for ``instructions``.
+    Physical seats never report it.
     """
 
     ACCEPTED = "accepted"
+    READY = "ready"
     SHIPPED = "shipped"
     DELIVERED = "delivered"
     POSTED = "posted"
+
+
+class FulfillmentMode(StrEnum):
+    """How a drop reaches an accepted org (``drops.fulfillment_mode``).
+
+    ``physical`` (default) ships product and keeps the existing
+    shipped/delivered lifecycle. ``code``, ``link`` and ``instructions`` skip
+    shipping entirely; an accepted seat activates via a per-seat activation
+    kit plus the drop-wide ``drops.fulfillment_instructions`` instead (see
+    :class:`app.models.activation_kit.DropApplicationActivationKit`).
+    """
+
+    PHYSICAL = "physical"
+    CODE = "code"
+    LINK = "link"
+    INSTRUCTIONS = "instructions"
+
+
+class FulfillmentIntent(StrEnum):
+    """How a brand expects a requested campaign to reach orgs.
+
+    Stored on ``drop_requests`` before a drop exists. ``unsure`` is a real
+    answer, so the request form never blocks on it. It is not a
+    :class:`FulfillmentMode`: a drop has no "unsure" state, and converting a
+    ticket starts that drop at ``physical`` when the brand was unsure.
+    """
+
+    PHYSICAL = "physical"
+    CODE = "code"
+    LINK = "link"
+    INSTRUCTIONS = "instructions"
+    UNSURE = "unsure"
 
 
 class Platform(StrEnum):
@@ -249,6 +287,15 @@ SuggestionMatchReasonEnum = sa.Enum(
 DropApplyIntentStatusEnum = sa.Enum(
     DropApplyIntentStatus,
     name="drop_apply_intent_status",
+    native_enum=True,
+    values_callable=_enum_values,
+)
+FulfillmentModeEnum = sa.Enum(
+    FulfillmentMode, name="fulfillment_mode", native_enum=True, values_callable=_enum_values
+)
+FulfillmentIntentEnum = sa.Enum(
+    FulfillmentIntent,
+    name="fulfillment_intent",
     native_enum=True,
     values_callable=_enum_values,
 )

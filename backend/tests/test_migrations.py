@@ -127,6 +127,7 @@ async def test_alembic_matches_models() -> None:
             f"STDOUT:\n{check.stdout}\nSTDERR:\n{check.stderr}"
         )
         await _assert_drop_request_columns_nullable(parity_url)
+        await _assert_fulfillment_columns(parity_url)
         await _assert_legacy_lifecycle_round_trip(parity_url)
         await _assert_reconnect_status_round_trip(parity_url)
     finally:
@@ -198,6 +199,7 @@ _STRUCTURED_DROP_REQUEST_COLUMNS = (
     "org_count",
     "units_per_org",
     "campaign_hashtag",
+    "fulfillment_intent",
 )
 
 
@@ -251,7 +253,7 @@ async def _assert_drop_request_columns_nullable(parity_url: str) -> None:
         stored = await conn.fetchrow(
             """
             SELECT message, notes, product, title, location, target_date,
-                   org_count, units_per_org, campaign_hashtag
+                   org_count, units_per_org, campaign_hashtag, fulfillment_intent
             FROM drop_requests
             WHERE id = $1
             """,
@@ -262,6 +264,53 @@ async def _assert_drop_request_columns_nullable(parity_url: str) -> None:
         assert stored["notes"] == "old notes"
         for column in _STRUCTURED_DROP_REQUEST_COLUMNS:
             assert stored[column] is None
+    finally:
+        await conn.close()
+
+
+async def _assert_fulfillment_columns(parity_url: str) -> None:
+    """The activation-kit migration's column contract survives ``upgrade head``."""
+
+    admin_url = parity_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+    conn = await asyncpg.connect(admin_url)
+    try:
+        rows = await conn.fetch(
+            """
+            SELECT column_name, is_nullable, column_default
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'drops'
+              AND column_name = ANY($1::text[])
+            """,
+            ["fulfillment_mode", "fulfillment_instructions"],
+        )
+        found = {row["column_name"]: row for row in rows}
+        assert set(found) == {"fulfillment_mode", "fulfillment_instructions"}
+        assert found["fulfillment_mode"]["is_nullable"] == "NO"
+        assert "'physical'" in (found["fulfillment_mode"]["column_default"] or "")
+        assert found["fulfillment_instructions"]["is_nullable"] == "YES"
+
+        kit_rows = await conn.fetch("""
+            SELECT column_name, is_nullable
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'drop_application_activation_kits'
+            """)
+        kit = {row["column_name"]: row["is_nullable"] for row in kit_rows}
+        assert {"application_id", "code", "url", "instructions"} <= set(kit)
+        assert kit["application_id"] == "NO"
+        for payload in ("code", "url", "instructions"):
+            assert kit[payload] == "YES"
+
+        unique = await conn.fetchval("""
+            SELECT 1
+            FROM pg_constraint c
+            JOIN pg_class t ON t.oid = c.conrelid
+            WHERE t.relname = 'drop_application_activation_kits'
+              AND c.contype = 'u'
+              AND pg_get_constraintdef(c.oid) LIKE '%(application_id)%'
+            """)
+        assert unique == 1, "one activation kit per seat needs UNIQUE(application_id)"
     finally:
         await conn.close()
 

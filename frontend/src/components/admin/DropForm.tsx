@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import type { AdminDropDetail } from "../../api/hooks/useAdminHooks";
-import { Checkbox, TextArea, TextField } from "../forms/controls";
+import { Checkbox, Select, TextArea, TextField } from "../forms/controls";
 import { ApplyWindowField } from "../forms/ApplyWindowField";
 import { Toggle } from "../ui/Toggle";
 import { toDatetimeLocalValue } from "./labels";
 import { STACK, TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
+import type { FulfillmentMode } from "../../utils/dropStage";
 
 export function isValidHeroImage(url: string, allowPlaceholder = false): boolean {
   const trimmed = url.trim();
@@ -40,6 +41,8 @@ export type DropFormState = {
   closeAt: string;
   hashtag: string;
   brandCanEditCreative: boolean;
+  fulfillmentMode: FulfillmentMode;
+  fulfillmentInstructions: string;
 };
 
 export function emptyForm(): DropFormState {
@@ -55,6 +58,8 @@ export function emptyForm(): DropFormState {
     closeAt: win.closeAt,
     hashtag: "",
     brandCanEditCreative: false,
+    fulfillmentMode: "physical",
+    fulfillmentInstructions: "",
   };
 }
 
@@ -70,7 +75,64 @@ export function dropToForm(drop: AdminDropDetail): DropFormState {
     closeAt: toDatetimeLocalValue(drop.applyCloseAt),
     hashtag: drop.campaignHashtag ?? "",
     brandCanEditCreative: Boolean(drop.brandCanEditCreative),
+    fulfillmentMode: drop.fulfillmentMode ?? "physical",
+    fulfillmentInstructions: drop.fulfillmentInstructions ?? "",
   };
+}
+
+/** Controls the admin has used since the form last followed the server. */
+export type DropFormTouched = Partial<Record<keyof DropFormState, true>>;
+
+/**
+ * A control counts as used only while its value differs from the value the form
+ * last followed from the server. Changing it and putting the value back stops
+ * it from holding off a newer server value.
+ */
+export function touchedAfterEdit<K extends keyof DropFormState>(
+  touched: DropFormTouched,
+  baseline: DropFormState,
+  key: K,
+  value: DropFormState[K],
+): DropFormTouched {
+  if (value === baseline[key]) {
+    if (!touched[key]) return touched;
+    const next = { ...touched };
+    delete next[key];
+    return next;
+  }
+  return touched[key] ? touched : { ...touched, [key]: true };
+}
+
+/** Adopt the server's value for every field that has no pending edit. */
+export function followServer(
+  current: DropFormState,
+  server: DropFormState,
+  touched: DropFormTouched,
+): DropFormState {
+  const merged = { ...current } as Record<string, unknown>;
+  for (const key of Object.keys(server) as (keyof DropFormState)[]) {
+    if (!touched[key]) merged[key] = server[key];
+  }
+  return merged as DropFormState;
+}
+
+/**
+ * Drop the used mark from any control whose value already equals the server's.
+ * A refetch that moves the server onto what the admin typed ends that edit;
+ * without this the next save would write it over a later change.
+ */
+export function releaseMatching(
+  touched: DropFormTouched,
+  form: DropFormState,
+  server: DropFormState,
+): DropFormTouched {
+  let next = touched;
+  for (const key of Object.keys(server) as (keyof DropFormState)[]) {
+    if (!next[key] || form[key] !== server[key]) continue;
+    if (next === touched) next = { ...touched };
+    delete next[key];
+  }
+  return next;
 }
 
 export function DropFormSection({
@@ -151,6 +213,8 @@ export function parseDropForm(form: DropFormState, options: ParseOptions = {}) {
     totalProductUnits: units,
     campaignHashtag: clearHashtag ? null : form.hashtag.trim() || null,
     brandCanEditCreative: form.brandCanEditCreative,
+    fulfillmentMode: form.fulfillmentMode,
+    fulfillmentInstructions: form.fulfillmentInstructions.trim() || null,
   };
 }
 
@@ -166,6 +230,8 @@ export function DropFormFields({
   copyOnly = false,
   clearUnits = false,
   clearHashtag = false,
+  fulfillmentLocked = false,
+  fulfillmentNote,
   setClearUnits,
   setClearHashtag,
 }: {
@@ -176,6 +242,10 @@ export function DropFormFields({
   copyOnly?: boolean;
   clearUnits?: boolean;
   clearHashtag?: boolean;
+  /** Mode is structural once a seat is accepted or fulfilled. */
+  fulfillmentLocked?: boolean;
+  /** Shown in place of the default hint, e.g. when the brand was unsure. */
+  fulfillmentNote?: string;
   setClearUnits?: (value: boolean) => void;
   setClearHashtag?: (value: boolean) => void;
 }) {
@@ -248,7 +318,7 @@ export function DropFormFields({
       </DropFormSection>
       <DropFormSection config={config} className="relative z-20" title="Logistics" description={config
         ? copyOnly
-          ? "Wrapped up: only the copy and location can change. Unwrap the drop to change seats, units, dates or the hashtag."
+          ? "Wrapped up: only the copy, location and fulfillment instructions can change. Unwrap the drop to change seats, units, dates or the hashtag."
           : "Where it runs, how many seats, and the apply window. To reopen applications, move the close date later."
         : "Where it runs, how many seats, and the apply window."}>
         <div className={config ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-6" : "grid gap-3 sm:grid-cols-2"}>
@@ -301,7 +371,41 @@ export function DropFormFields({
         </div>
       </DropFormSection>
       <DropFormSection config={config} className="relative z-10" title="Settings"
-        description="Hashtag matching and who may edit creative after publish.">
+        description="Hashtag matching, fulfillment, and who may edit creative after publish.">
+        <Select
+          id={config ? "drop-config-fulfillment-mode" : `${prefix}-fulfillment-mode`}
+          data-testid={config ? "drop-config-fulfillment-mode" : `${prefix}-fulfillment-mode`}
+          label="Fulfillment"
+          size="compact"
+          value={form.fulfillmentMode}
+          disabled={logisticsLocked || fulfillmentLocked}
+          hint={
+            fulfillmentLocked
+              ? "How this drop is fulfilled is locked once an organization has an accepted seat, a kit, or a shipment. The instructions below stay editable."
+              : fulfillmentNote ??
+                "Code/link/instructions drops skip shipping; each accepted org gets its own activation detail."
+          }
+          onChange={(e) => setField("fulfillmentMode", e.target.value as FulfillmentMode)}
+        >
+          <option value="physical">Physical — ships product</option>
+          <option value="code">Code — discount code, no shipping</option>
+          <option value="link">Link — referral link, no shipping</option>
+          <option value="instructions">Instructions — no shipping</option>
+        </Select>
+        {config && (
+          <TextArea
+            id="drop-config-fulfillment-instructions"
+            data-testid="drop-config-fulfillment-instructions"
+            label="Fulfillment instructions"
+            hint="Shown to every accepted organization. Still editable after wrap-up."
+            size="compact"
+            rows={4}
+            maxLength={2000}
+            value={form.fulfillmentInstructions}
+            disabled={disabled}
+            onChange={(e) => setField("fulfillmentInstructions", e.target.value)}
+          />
+        )}
         <TextField
           {...fieldProps("hashtag")} label="Campaign hashtag" size="compact"
           value={form.hashtag} disabled={clearHashtag || logisticsLocked}

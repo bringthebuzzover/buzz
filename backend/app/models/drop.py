@@ -20,6 +20,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
+from app.models.enums import FulfillmentMode, FulfillmentModeEnum
 
 
 class Drop(Base):
@@ -53,6 +54,20 @@ class Drop(Base):
     brand_can_edit_creative: Mapped[bool] = mapped_column(
         sa.Boolean, nullable=False, server_default=sa.text("false")
     )
+    # How this drop reaches an accepted org (PRODUCT activation-kit MVP).
+    # ``physical`` (default) ships product; ``code``/``link``/``instructions``
+    # skip shipping and activate via drop-wide instructions plus a per-seat
+    # DropApplicationActivationKit (the code or link, or the optional seat note
+    # in ``instructions`` mode).
+    fulfillment_mode: Mapped[FulfillmentMode] = mapped_column(
+        FulfillmentModeEnum,
+        nullable=False,
+        default=FulfillmentMode.PHYSICAL,
+        server_default=FulfillmentMode.PHYSICAL.value,
+    )
+    # Drop-wide activation guidance ("how to redeem", "what to do"), shared by
+    # every seat and every mode; physical drops use it for shipping notes.
+    fulfillment_instructions: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
 
     published_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
     hidden_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)

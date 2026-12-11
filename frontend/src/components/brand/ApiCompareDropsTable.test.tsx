@@ -12,7 +12,7 @@ const metrics: [string, number, number, number][] = [
 const drops: BrandDropItem[] = metrics.map(([title, totalPosts, totalEngagement, totalReach]) => ({
   id: title, title, totalPosts, totalEngagement, totalReach,
   brandId: "brand-1", brandName: "Test Brand", description: "Test drop",
-  image: "", location: "Test Campus", stage: "live",
+  image: "", location: "Test Campus", stage: "live", fulfillmentMode: "physical",
   applyOpenAt: 0, applyCloseAt: 1, createdAt: 0, capacityTotal: 1,
   campaignHashtag: null, totalProductUnits: null, totalLikes: 0, totalComments: 0,
 }));

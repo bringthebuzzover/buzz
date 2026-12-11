@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
@@ -72,7 +72,12 @@ from app.services.erased_org_participation import TOMBSTONE_ORG_NAME
 from app.services.ig_change_requests import latest_approved_switch
 from app.services.instagram import InstagramClient
 from app.services.instagram_token import clear_unusable_instagram_token
-from app.services.lifecycle import ENDED_DECISIONS, drop_stage, require_drop, seat_is_live
+from app.services.lifecycle import (
+    ENDED_DECISIONS,
+    drop_stage,
+    require_drop,
+    seat_is_live,
+)
 from app.services.org_apply import ig_bind_mismatch_open
 from app.services.org_connect import (
     create_org_connect_token,
@@ -1103,6 +1108,9 @@ async def cancel_drop(
 
 
 _CREATIVE_FIELDS = frozenset({"title", "description", "image", "location"})
+# Fulfillment guidance is content, not structure: still correctable during the
+# post-wrap grace window (B2), even though the mode itself is frozen.
+_AFTER_WRAP_FIELDS = _CREATIVE_FIELDS | {"fulfillment_instructions"}
 
 
 def _normalize_campaign_hashtag(raw: str | None) -> str | None:
@@ -1171,6 +1179,10 @@ async def create_admin_drop(
         published_at=None,
         drop_request_id=ticket.id if ticket else None,
     )
+    # Absent leaves the column default (physical). A seat cannot exist yet, so
+    # the "mode locks once a seat exists" rule does not apply on create.
+    if payload.fulfillment_mode is not None:
+        drop.fulfillment_mode = payload.fulfillment_mode
     db.add(drop)
     await db.flush()
 
@@ -1309,6 +1321,51 @@ async def unhide_drop(db: AsyncSession, drop_id: UUID) -> Drop:
     return drop
 
 
+async def _drop_has_accepted_seat(db: AsyncSession, drop_id: UUID) -> bool:
+    """Any accepted seat or fulfillment record (shipment, kit, delivery) locks mode."""
+
+    from app.models.activation_kit import DropApplicationActivationKit
+    from app.models.shipment import DropApplicationShipment
+
+    if (
+        await db.scalar(
+            select(DropApplication.id)
+            .where(
+                DropApplication.drop_id == drop_id,
+                or_(
+                    DropApplication.decision == ApplicationDecision.ACCEPTED.value,
+                    DropApplication.delivered_at.is_not(None),
+                ),
+            )
+            .limit(1)
+        )
+        is not None
+    ):
+        return True
+    if (
+        await db.scalar(
+            select(DropApplicationShipment.id)
+            .join(DropApplication, DropApplication.id == DropApplicationShipment.application_id)
+            .where(DropApplication.drop_id == drop_id)
+            .limit(1)
+        )
+        is not None
+    ):
+        return True
+    return (
+        await db.scalar(
+            select(DropApplicationActivationKit.id)
+            .join(
+                DropApplication,
+                DropApplication.id == DropApplicationActivationKit.application_id,
+            )
+            .where(DropApplication.drop_id == drop_id)
+            .limit(1)
+        )
+        is not None
+    )
+
+
 async def update_drop_config(
     db: AsyncSession,
     drop_id: UUID,
@@ -1316,25 +1373,30 @@ async def update_drop_config(
 ) -> None:
     """Apply admin logistics / draft creative patch fields."""
 
-    drop = await db.get(Drop, drop_id)
-    if drop is None:
-        raise BuzzAPIException(errors.NOT_FOUND, "Drop not found.", status_code=404)
+    drop = await lock_drop(db, drop_id)
     require_drop(drop)
 
     updates = payload.model_dump(exclude_unset=True)
     if not updates:
         return
 
-    # After wrap-up only the copy can change (the matrix); unwrap to change more.
-    if drop.wrapped_at is not None and updates.keys() - _CREATIVE_FIELDS:
+    # After wrap-up only copy and fulfillment guidance can change (the matrix);
+    # unwrap to change more.
+    if drop.wrapped_at is not None and updates.keys() - _AFTER_WRAP_FIELDS:
         raise BuzzAPIException(
             errors.DROP_WRAPPED,
-            "Only the copy of a wrapped-up drop can change. Unwrap it first.",
+            "Only the copy and fulfillment guidance of a wrapped-up drop can "
+            "change. Unwrap it first.",
             status_code=409,
         )
 
     if "campaign_hashtag" in updates:
         updates["campaign_hashtag"] = _normalize_campaign_hashtag(updates["campaign_hashtag"])
+
+    if "fulfillment_instructions" in updates and isinstance(
+        updates["fulfillment_instructions"], str
+    ):
+        updates["fulfillment_instructions"] = updates["fulfillment_instructions"].strip() or None
 
     if "image" in updates:
         updates["image"] = validate_https_image(updates["image"])
@@ -1342,6 +1404,16 @@ async def update_drop_config(
     for key in ("title", "description", "location"):
         if key in updates and isinstance(updates[key], str):
             updates[key] = updates[key].strip()
+
+    # Fulfillment is structural: flipping it after seats exist would hide real
+    # shipments/kits and regress seat progress, so only allow it before that.
+    if "fulfillment_mode" in updates and updates["fulfillment_mode"] != drop.fulfillment_mode:
+        if await _drop_has_accepted_seat(db, drop.id):
+            raise BuzzAPIException(
+                errors.VALIDATION_ERROR,
+                "Cannot change fulfillment once orgs are accepted on this drop.",
+                status_code=409,
+            )
 
     if "total_product_units" in updates and (drop.total_product_units is None) != (
         updates["total_product_units"] is None

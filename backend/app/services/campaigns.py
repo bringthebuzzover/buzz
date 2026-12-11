@@ -25,7 +25,9 @@ from app.models.enums import ApplicationDecision, DropStage
 from app.models.organization import Organization
 from app.models.shipment import DropApplicationShipment
 from app.models.user import User
+from app.schemas.activation_kits import ActivationKitItem
 from app.schemas.campaigns import CampaignDetailResponse, CampaignListItem
+from app.services.activation_kits import activation_kits_by_application_ids
 from app.services.drop_notices import notify_withdrew
 from app.services.lifecycle import (
     ORG_HIDDEN_DECISIONS,
@@ -65,6 +67,24 @@ def _org_seat_fields(application: DropApplication) -> dict[str, object]:
     }
 
 
+def _org_activation_kit(
+    application: DropApplication, kit: ActivationKitItem | None
+) -> ActivationKitItem | None:
+    """Fulfillment content is for accepted seats only (B1)."""
+
+    if org_visible_decision(application) != ApplicationDecision.ACCEPTED.value:
+        return None
+    return kit
+
+
+def _org_fulfillment_instructions(application: DropApplication, drop: Drop) -> str | None:
+    """Drop-wide activation guidance, revealed with the acceptance (B1)."""
+
+    if org_visible_decision(application) != ApplicationDecision.ACCEPTED.value:
+        return None
+    return drop.fulfillment_instructions
+
+
 async def list_my_campaigns(db: AsyncSession, org_user: User) -> list[CampaignListItem]:
     """All of the caller org's seats except ended ones, joined + sorted (§7.2)."""
 
@@ -101,9 +121,9 @@ async def list_my_campaigns(db: AsyncSession, org_user: User) -> list[CampaignLi
         )
     )
 
-    shipment_map = await shipments_by_application_ids(
-        db, [application.id for application, _, _ in rows]
-    )
+    application_ids = [application.id for application, _, _ in rows]
+    shipment_map = await shipments_by_application_ids(db, application_ids)
+    kit_map = await activation_kits_by_application_ids(db, application_ids)
     progress = await seat_progress(db, [application for application, _, _ in rows])
     return [
         CampaignListItem(
@@ -118,6 +138,9 @@ async def list_my_campaigns(db: AsyncSession, org_user: User) -> list[CampaignLi
             links_open=org_link_open(drop, now),
             image=drop.image,
             progress=progress[application.id],
+            fulfillment_mode=drop.fulfillment_mode,
+            activation_kit=_org_activation_kit(application, kit_map.get(application.id)),
+            fulfillment_instructions=_org_fulfillment_instructions(application, drop),
             **_org_seat_fields(application),
         )
         for application, drop, brand in rows
@@ -208,6 +231,12 @@ async def get_my_campaign(
         stage=(await drop_stages(db, [drop.id]))[drop.id],
         links_open=org_link_open(drop, utcnow()),
         progress=(await seat_progress(db, [application]))[application.id],
+        fulfillment_mode=drop.fulfillment_mode,
+        activation_kit=_org_activation_kit(
+            application,
+            (await activation_kits_by_application_ids(db, [application.id]))[application.id],
+        ),
+        fulfillment_instructions=_org_fulfillment_instructions(application, drop),
         **_org_seat_fields(application),
         apply_open_at=drop.apply_open_at,
         apply_close_at=drop.apply_close_at,

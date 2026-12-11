@@ -30,6 +30,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { pathForUser } from "../../utils/landing";
 import { mergeShipment, omitShipment, type Shipment } from "../../utils/shipments";
 import type { components } from "../generated/schema";
+import type { FulfillmentMode } from "../../utils/dropStage";
 
 export type TokenResponse = components["schemas"]["TokenResponse"];
 export type UserResponse = components["schemas"]["UserResponse"];
@@ -870,6 +871,44 @@ export function useDeleteApplicantShipment(
   });
 }
 
+export type AdminActivationKit = components["schemas"]["ActivationKitItem"];
+
+export function useSetApplicantActivationKit(dropId: string, applicationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      code?: string | null;
+      url?: string | null;
+      instructions?: string | null;
+    }) => {
+      const { data } = await apiFetch<AdminActivationKit>(
+        `/api/admin/applications/${applicationId}/activation-kit`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+      );
+      return data;
+    },
+    onSuccess: (kit) => {
+      queryClient.setQueryData(
+        ["admin", "drop", dropId],
+        (old: AdminDropDetail | undefined) => {
+          if (!old) return old;
+          return {
+            ...old,
+            applicants: old.applicants.map((applicant) =>
+              applicant.id === applicationId ? { ...applicant, activationKit: kit } : applicant,
+            ),
+          };
+        },
+      );
+      void invalidateAdmin(queryClient);
+    },
+  });
+}
+
 export type AdminDropConfigPatch = {
   capacityTotal?: number;
   applyOpenAt?: number;
@@ -881,6 +920,8 @@ export type AdminDropConfigPatch = {
   image?: string;
   location?: string;
   brandCanEditCreative?: boolean;
+  fulfillmentMode?: FulfillmentMode;
+  fulfillmentInstructions?: string | null;
 };
 
 export type AdminDropCreateInput = {
@@ -896,6 +937,8 @@ export type AdminDropCreateInput = {
   campaignHashtag?: string | null;
   dropRequestId?: string;
   brandCanEditCreative?: boolean;
+  /** Omitted on the server keeps physical. Conversion sends the mapped mode. */
+  fulfillmentMode?: FulfillmentMode;
 };
 
 export function useCreateAdminDrop() {

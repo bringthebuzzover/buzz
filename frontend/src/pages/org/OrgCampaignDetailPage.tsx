@@ -6,6 +6,7 @@
 import { useState, type ReactNode } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import ApiPostSelector from "../../components/org/ApiPostSelector";
+import CopyField from "../../components/drop/CopyField";
 import { CampaignStatusBadge } from "../../components/org/CampaignRow";
 import {
   useCampaignAggregate,
@@ -128,9 +129,62 @@ function DeliveredControl({ detail }: { detail: CampaignDetail }) {
 
 const backLink = <BackLink to="/org/campaigns">Back to My campaigns</BackLink>;
 
-/** What the org reads at each step of its own seat (plan §3.3). */
-const SEAT_COPY: Record<SeatProgress, { title: string; description: ReactNode }> = {
-  accepted: { title: "Accepted", description: "Accepted — awaiting shipping." },
+/** What the org sees instead of shipping on a link/instructions drop. */
+function ActivationKitPanel({
+  kit,
+  wideInstructions,
+  mode,
+  posted,
+}: {
+  kit: CampaignDetail["activationKit"];
+  wideInstructions: CampaignDetail["fulfillmentInstructions"];
+  mode: CampaignDetail["fulfillmentMode"];
+  posted: boolean;
+}) {
+  const hasKit = Boolean(
+    kit && (kit.code != null || kit.url != null || kit.instructions != null),
+  );
+  if (!hasKit && !wideInstructions) {
+    // A seat can post before the details are filled in; don't claim it's pending then.
+    if (posted) return null;
+    return <StatePanel>This brand is still preparing your details. Check back soon.</StatePanel>;
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {wideInstructions ? (
+        <p className={cn(TEXT.body, "whitespace-pre-wrap text-muted")}>{wideInstructions}</p>
+      ) : null}
+      {mode === "code" && kit?.code ? (
+        <CopyField label="code" value={kit.code} testId="activation-kit-code" size="compact" />
+      ) : null}
+      {mode === "link" && kit?.url ? (
+        <CopyField label="link" value={kit.url} testId="activation-kit-url" size="compact" />
+      ) : null}
+      {mode === "instructions" && kit?.instructions ? (
+        <p className={cn(SURFACE.inset, TEXT.body, "whitespace-pre-wrap p-4 text-muted")}>
+          {kit.instructions}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** What the org reads once accepted, shaped by how the drop is fulfilled. */
+function acceptedCopy(mode: CampaignDetail["fulfillmentMode"]): { title: string; description: ReactNode } {
+  if (mode == null || mode === "physical") {
+    return { title: "Accepted", description: "Accepted — awaiting shipping." };
+  }
+  if (mode === "code") {
+    return { title: "Your code", description: "Accepted — your code is below." };
+  }
+  if (mode === "link") {
+    return { title: "Your link", description: "Accepted — your link is below." };
+  }
+  return { title: "Your instructions", description: "Accepted — here is what to post." };
+}
+
+/** What the org reads at each step of its own seat (plan §3.3), once accepted. */
+const SEAT_COPY: Record<Exclude<SeatProgress, "accepted" | "ready">, { title: string; description: ReactNode }> = {
   shipped: {
     title: "On the way",
     description: (
@@ -160,6 +214,16 @@ const SEAT_COPY: Record<SeatProgress, { title: string; description: ReactNode }>
     ),
   },
 };
+
+function seatHeading(
+  status: SeatProgress,
+  mode: CampaignDetail["fulfillmentMode"],
+): { title: string; description: ReactNode } {
+  if (status === "accepted" || status === "ready") {
+    return acceptedCopy(mode);
+  }
+  return SEAT_COPY[status];
+}
 
 function ApiCampaignDetail() {
   const { campaignId } = useParams<{ campaignId: string }>();
@@ -211,7 +275,41 @@ function ApiCampaignDetail() {
     detail.stage !== "wrapped" &&
     detail.stage !== "canceled" &&
     (status === "applied" || status === "under_review" || (seated && !onTheWay));
-  const seatCopy = seated ? SEAT_COPY[status as SeatProgress] : null;
+  // Absent (older payloads/tests) means physical: never hide shipping on a guess.
+  const physical = detail.fulfillmentMode == null || detail.fulfillmentMode === "physical";
+  const hasKitContent = Boolean(
+    detail.fulfillmentInstructions ||
+      (detail.activationKit &&
+        (detail.activationKit.code != null ||
+          detail.activationKit.url != null ||
+          detail.activationKit.instructions != null)),
+  );
+  // Keep a filled activation kit visible after wrap-up so the org still has its
+  // code/link during the post-wrap grace window, and skip an empty card when posted without a kit.
+  const showKitCard = !physical && (hasKitContent || (seated && status !== "posted"));
+  // The "your code/link is below" line may only appear once that artifact is
+  // actually there. Wide instructions alone (the normal order of work) are not
+  // enough; for instructions mode the wide text is the artifact.
+  const artifactReady =
+    detail.fulfillmentMode === "instructions"
+      ? Boolean(detail.fulfillmentInstructions?.trim()) ||
+        detail.activationKit?.instructions != null
+      : detail.fulfillmentMode === "code"
+        ? detail.activationKit?.code != null
+        : detail.fulfillmentMode === "link"
+          ? detail.activationKit?.url != null
+          : false;
+  const seatCopy = seated ? seatHeading(status as SeatProgress, detail.fulfillmentMode) : null;
+  // "Your code/link" only once that artifact exists. Before then the card is a
+  // plain acceptance with whatever the brand has shared so far.
+  const seatTitle =
+    status === "accepted" && showKitCard && !artifactReady ? "Accepted" : seatCopy?.title;
+  // Physical drops can carry drop-wide notes too; an accepted seat keeps seeing
+  // them after wrap, when the status leaves the seated set.
+  const physicalInstructions =
+    physical && detail.decision === "accepted" && detail.fulfillmentInstructions
+      ? detail.fulfillmentInstructions
+      : null;
 
   return (
     <PageShell width="wide" className="flex flex-col gap-10">
@@ -260,14 +358,40 @@ function ApiCampaignDetail() {
 
       {seatCopy || status === "wrapped" ? (
         <>
-          {seatCopy || onTheWay ? (
+          {seatCopy || onTheWay || showKitCard || physicalInstructions ? (
             <Card kind="panel" pad="card">
               <CardHeader
-                className={onTheWay ? "mb-5" : "mb-0"}
-                title={seatCopy?.title ?? "Shipments"}
-                description={seatCopy?.description}
+                className={onTheWay || showKitCard ? "mb-5" : "mb-0"}
+                title={
+                  seatTitle ??
+                  (showKitCard
+                    ? acceptedCopy(detail.fulfillmentMode).title
+                    : physicalInstructions
+                      ? "Campaign instructions"
+                      : "Shipments")
+                }
+                // Only the accepted line promises the artifact is below, so it
+                // is the only one hidden until the artifact exists. A posted
+                // seat keeps its own line even when the card is showing.
+                description={
+                  status === "accepted" && showKitCard && !artifactReady
+                    ? undefined
+                    : seatCopy?.description
+                }
               />
-              {onTheWay ? (
+              {physicalInstructions ? (
+                <p className={cn(TEXT.body, "mb-5 whitespace-pre-wrap text-muted")}>
+                  {physicalInstructions}
+                </p>
+              ) : null}
+              {showKitCard ? (
+                <ActivationKitPanel
+                  kit={detail.activationKit}
+                  wideInstructions={detail.fulfillmentInstructions}
+                  mode={detail.fulfillmentMode}
+                  posted={status === "posted"}
+                />
+              ) : onTheWay ? (
                 <>
                   <OrgTracking shipments={shipments} />
                   {seated ? (

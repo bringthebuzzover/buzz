@@ -62,6 +62,240 @@ describe("OrgCampaignDetailPage withdrawal", () => {
   });
 });
 
+describe("OrgCampaignDetailPage activation kit (link/instructions drops)", () => {
+  function renderLinkDrop(overrides: Record<string, unknown> = {}) {
+    mockCampaign.mockReturnValue({
+      data: {
+        id: "application-1",
+        dropId: "drop-1",
+        brandName: "Test Brand",
+        title: "Test Drop",
+        description: "Test campaign",
+        appliedAt: 1,
+        decision: "accepted",
+        stage: "live",
+        progress: "accepted",
+        shipments: [],
+        linksOpen: true,
+        fulfillmentMode: "link",
+        activationKit: null,
+        ...overrides,
+      },
+      isLoading: false,
+      error: null,
+    });
+    return renderWithProviders(<OrgCampaignDetailPage />, {
+      route: "/org/campaigns/application-1",
+      path: "/org/campaigns/:campaignId",
+    }).container;
+  }
+
+  it("shows a plain acceptance and a preparing panel when there is no kit yet", () => {
+    const view = renderLinkDrop();
+    expect(view.textContent).toContain("Accepted");
+    expect(view.textContent).not.toContain("Your link");
+    expect(view.textContent).not.toContain("Accepted — your link is below.");
+    expect(view.textContent).not.toContain("awaiting shipping");
+    expect(view.textContent).toContain("This brand is still preparing your details.");
+  });
+
+  it("does not promise a code or link that has not been filled in yet", () => {
+    const code = renderLinkDrop({
+      fulfillmentMode: "code",
+      fulfillmentInstructions: "Tag @brand in the caption.",
+      activationKit: null,
+    });
+    expect(code.textContent).toContain("Tag @brand in the caption.");
+    expect(code.textContent).not.toContain("Your code");
+    expect(code.textContent).not.toContain("your code is below");
+
+    const link = renderLinkDrop({
+      fulfillmentMode: "link",
+      fulfillmentInstructions: "Share the link in your bio.",
+      activationKit: null,
+    });
+    expect(link.textContent).toContain("Share the link in your bio.");
+    expect(link.textContent).not.toContain("Your link");
+    expect(link.textContent).not.toContain("your link is below");
+  });
+
+  it("keeps the posted line when the card shows before the link exists", () => {
+    // Drop-wide text puts the card on screen, but the seat is posted, so its
+    // own copy is not the "your link is below" line and must not be hidden.
+    const view = renderLinkDrop({
+      progress: "posted",
+      fulfillmentInstructions: "Tag @brand in the caption.",
+      activationKit: null,
+    });
+    expect(view.textContent).toContain("Your posts are linked.");
+    expect(view.textContent).not.toContain("your link is below");
+  });
+
+  it("renders the link with a working copy button", async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    const view = renderLinkDrop({
+      progress: "ready",
+      activationKit: {
+        id: "kit-1",
+        code: "TESTCODE",
+        url: "https://example.com/x",
+        instructions: "Post with #test by Friday.",
+      },
+    });
+    expect(view.textContent).toContain("https://example.com/x");
+    // Only the field the mode uses is shown.
+    expect(view.textContent).not.toContain("TESTCODE");
+
+    const copyLink = view.querySelector(
+      '[data-testid="activation-kit-url"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      copyLink.click();
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith("https://example.com/x");
+    expect(copyLink.textContent).toBe("Copied");
+  });
+
+  it("renders a code drop's code and wide instructions", () => {
+    const view = renderLinkDrop({
+      fulfillmentMode: "code",
+      progress: "ready",
+      fulfillmentInstructions: "Tag @brand in the caption.",
+      activationKit: { id: "kit-1", code: "BUZZ10", url: null, instructions: null },
+    });
+    expect(view.textContent).toContain("Your code");
+    expect(view.textContent).toContain("BUZZ10");
+    expect(view.textContent).toContain("Tag @brand in the caption.");
+  });
+
+  it("renders instructions-mode wide text and the per-seat note", () => {
+    const view = renderLinkDrop({
+      fulfillmentMode: "instructions",
+      progress: "ready",
+      fulfillmentInstructions: "Post a story and tag the brand.",
+      activationKit: {
+        id: "kit-1",
+        code: null,
+        url: null,
+        instructions: "Mention the welcome fair.",
+      },
+    });
+    expect(view.textContent).toContain("Your instructions");
+    expect(view.textContent).toContain("Post a story and tag the brand.");
+    expect(view.textContent).toContain("Mention the welcome fair.");
+  });
+
+  it("shows a physical drop's wide instructions alongside shipping", () => {
+    const view = renderLinkDrop({
+      fulfillmentMode: "physical",
+      fulfillmentInstructions: "Open the package on camera and tag the brand.",
+    });
+    expect(view.textContent).toContain("Accepted — awaiting shipping.");
+    expect(view.textContent).toContain("Open the package on camera and tag the brand.");
+  });
+
+  it("keeps a physical drop's wide instructions after wrap", () => {
+    const view = renderLinkDrop({
+      fulfillmentMode: "physical",
+      stage: "wrapped",
+      progress: "delivered",
+      fulfillmentInstructions: "Open the package on camera and tag the brand.",
+    });
+    expect(view.textContent).toContain("Open the package on camera and tag the brand.");
+  });
+
+  it("keeps the physical awaiting-shipping copy unchanged", () => {
+    mockCampaign.mockReturnValue({
+      data: {
+        id: "application-1",
+        dropId: "drop-1",
+        brandName: "Test Brand",
+        title: "Test Drop",
+        description: "Test campaign",
+        appliedAt: 1,
+        decision: "accepted",
+        stage: "live",
+        progress: "accepted",
+        shipments: [],
+        linksOpen: true,
+        fulfillmentMode: "physical",
+        activationKit: null,
+      },
+      isLoading: false,
+      error: null,
+    });
+    const view = renderWithProviders(<OrgCampaignDetailPage />, {
+      route: "/org/campaigns/application-1",
+      path: "/org/campaigns/:campaignId",
+    });
+    expect(view.container.textContent).toContain("Accepted — awaiting shipping.");
+    expect(view.container.textContent).not.toContain("activation kit");
+  });
+
+  it("keeps the activation kit visible when a non-physical drop is wrapped", () => {
+    mockCampaign.mockReturnValue({
+      data: {
+        id: "application-1",
+        dropId: "drop-1",
+        brandName: "Test Brand",
+        title: "Test Drop",
+        description: "Test campaign",
+        appliedAt: 1,
+        decision: "accepted",
+        stage: "wrapped",
+        progress: "ready",
+        shipments: [],
+        linksOpen: true,
+        fulfillmentMode: "link",
+        activationKit: {
+          id: "kit-1",
+          code: "WRAPCODE",
+          url: "https://example.com/wrap",
+          instructions: "Keep posting",
+        },
+      },
+      isLoading: false,
+      error: null,
+    });
+    const view = renderWithProviders(<OrgCampaignDetailPage />, {
+      route: "/org/campaigns/application-1",
+      path: "/org/campaigns/:campaignId",
+    });
+    expect(view.container.textContent).toContain("Your link");
+    expect(view.container.textContent).toContain("https://example.com/wrap");
+    expect(view.container.textContent).not.toContain("WRAPCODE");
+    expect(view.container.textContent).not.toContain("Keep posting");
+  });
+
+  it("defaults absent fulfillmentMode to physical awaiting-shipping copy", () => {
+    mockCampaign.mockReturnValue({
+      data: {
+        id: "application-1",
+        dropId: "drop-1",
+        brandName: "Test Brand",
+        title: "Test Drop",
+        description: "Test campaign",
+        appliedAt: 1,
+        decision: "accepted",
+        stage: "live",
+        progress: "accepted",
+        shipments: [],
+        linksOpen: true,
+      },
+      isLoading: false,
+      error: null,
+    });
+    const view = renderWithProviders(<OrgCampaignDetailPage />, {
+      route: "/org/campaigns/application-1",
+      path: "/org/campaigns/:campaignId",
+    });
+    expect(view.container.textContent).toContain("Accepted — awaiting shipping.");
+    expect(view.container.textContent).not.toContain("activation kit");
+  });
+});
+
 /** The real query hooks share one warmed cache across all withdrawal surfaces. */
 describe("Org withdrawal cache refresh", () => {
   const campaign = {
@@ -72,6 +306,7 @@ describe("Org withdrawal cache refresh", () => {
     decision: "applied", decisionAt: null, deliveredAt: null,
     stage: "applying", progress: null, shipments: [], linksOpen: false,
     allocatedUnits: null, totalProductUnits: null, pitch: null, capacityTotal: 10,
+    fulfillmentMode: "physical", activationKit: null,
   } satisfies CampaignDetail;
   const drop = {
     ...campaign, id: campaign.dropId, location: "Test City",

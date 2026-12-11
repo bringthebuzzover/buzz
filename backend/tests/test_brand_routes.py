@@ -72,7 +72,11 @@ class TestGetBrandProfile:
 
 
 def _ticket_body(**overrides: object) -> dict:
-    body: dict = {"message": "Want a spring campus drop", "product": "Cold brew cans"}
+    body: dict = {
+        "message": "Want a spring campus drop",
+        "product": "Cold brew cans",
+        "fulfillmentIntent": "physical",
+    }
     body.update(overrides)
     return body
 
@@ -209,6 +213,51 @@ class TestCreateDropRequest:
         assert data["orgCount"] is None
         assert data["unitsPerOrg"] is None
         assert data["campaignHashtag"] is None
+        assert data["fulfillmentIntent"] is None
+
+    @pytest.mark.parametrize("intent", ["physical", "code", "link", "instructions", "unsure"])
+    async def test_creates_each_fulfillment_intent(
+        self, app_client: AsyncClient, db_session, intent: str
+    ):
+        _, _, headers = await _brand_ctx(db_session)
+        res = await app_client.post(
+            "/api/brands/me/drop-requests",
+            json=_ticket_body(fulfillmentIntent=intent),
+            headers=headers,
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["data"]["fulfillmentIntent"] == intent
+        listed = await app_client.get("/api/brands/me/drop-requests", headers=headers)
+        assert listed.status_code == 200, listed.text
+        assert listed.json()["data"][0]["fulfillmentIntent"] == intent
+
+    async def test_rejects_missing_fulfillment_intent(self, app_client: AsyncClient, db_session):
+        _, _, headers = await _brand_ctx(db_session)
+        body = _ticket_body()
+        del body["fulfillmentIntent"]
+        res = await app_client.post(
+            "/api/brands/me/drop-requests",
+            json=body,
+            headers=headers,
+        )
+        assert res.status_code == 422, res.text
+        payload = res.json()
+        assert payload["error"]["code"] == "VALIDATION_ERROR"
+        errors = payload["error"]["details"]["errors"]
+        assert any(item["loc"][-1] == "fulfillmentIntent" for item in errors)
+
+    async def test_rejects_unknown_fulfillment_intent(self, app_client: AsyncClient, db_session):
+        _, _, headers = await _brand_ctx(db_session)
+        res = await app_client.post(
+            "/api/brands/me/drop-requests",
+            json=_ticket_body(fulfillmentIntent="carrier"),
+            headers=headers,
+        )
+        assert res.status_code == 422, res.text
+        payload = res.json()
+        assert payload["error"]["code"] == "VALIDATION_ERROR"
+        errors = payload["error"]["details"]["errors"]
+        assert any(item["loc"][-1] == "fulfillmentIntent" for item in errors)
 
     @pytest.mark.parametrize(
         "overrides",

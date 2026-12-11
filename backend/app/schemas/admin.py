@@ -20,7 +20,9 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
-from app.models.enums import DropStage, SeatProgress
+from app.models.enums import DropStage, FulfillmentIntent, FulfillmentMode, SeatProgress
+from app.schemas.activation_kits import INSTRUCTIONS_MAX as _INSTRUCTIONS_MAX
+from app.schemas.activation_kits import ActivationKitItem
 from app.schemas.auth import UserResponse
 from app.schemas.common import CamelModel, to_epoch_ms, to_epoch_ms_required
 from app.schemas.orgs import OrgTiktokProfileResponse
@@ -56,12 +58,20 @@ class AdminDropConfigPatch(CamelModel):
     total_product_units: int | None = Field(default=None, ge=1)
     campaign_hashtag: str | None = None
     brand_can_edit_creative: bool | None = None
+    fulfillment_mode: FulfillmentMode | None = None
+    fulfillment_instructions: str | None = Field(default=None, max_length=_INSTRUCTIONS_MAX)
     title: str | None = None
     description: str | None = None
     image: str | None = None
     location: str | None = None
 
-    @field_validator("capacity_total", "apply_open_at", "apply_close_at", "brand_can_edit_creative")
+    @field_validator(
+        "capacity_total",
+        "apply_open_at",
+        "apply_close_at",
+        "brand_can_edit_creative",
+        "fulfillment_mode",
+    )
     @classmethod
     def _required_not_null(cls, value: object) -> object:
         if value is None:
@@ -82,6 +92,14 @@ class AdminDropConfigPatch(CamelModel):
             raise ValueError("must not be null")
         return value
 
+    @field_validator("fulfillment_instructions", mode="before")
+    @classmethod
+    def _instructions_blank_to_none(cls, value: object) -> object:
+        # Unlike logistics fields, an explicit null clears the guidance.
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
     @field_validator("image")
     @classmethod
     def _reject_placeholder_image(cls, value: str | None) -> str | None:
@@ -95,7 +113,13 @@ class AdminDropConfigPatch(CamelModel):
 
 
 class AdminDropCreateRequest(CamelModel):
-    """Admin-minted unpublished draft drop."""
+    """Admin-minted unpublished draft drop.
+
+    ``extra="forbid"`` so a typo'd or stray key is a 422 instead of being
+    silently dropped, matching the other admin request bodies.
+    """
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
     title: str
     description: str
@@ -108,6 +132,9 @@ class AdminDropCreateRequest(CamelModel):
     campaign_hashtag: str | None = None
     drop_request_id: uuid.UUID | None = None
     brand_can_edit_creative: bool = False
+    # Omitted → the drop keeps today's physical default. ``unsure`` is not a
+    # mode; the client maps that request intent to ``physical`` before create.
+    fulfillment_mode: FulfillmentMode | None = None
 
     @field_validator("apply_open_at", "apply_close_at")
     @classmethod
@@ -130,6 +157,7 @@ class AdminDropRequestItem(CamelModel):
     brand_name: str
     message: str
     product: str | None
+    fulfillment_intent: FulfillmentIntent | None
     title: str | None
     location: str | None
     target_date: date | None
@@ -635,6 +663,7 @@ class AdminApplicantItem(CamelModel):
     delivered_at: datetime | None = None
     end_reason: str | None = None
     progress: SeatProgress | None = None
+    activation_kit: ActivationKitItem | None = None
 
     @field_serializer("applied_at")
     def _epoch_required(self, value: datetime) -> int:
@@ -688,6 +717,8 @@ class AdminDropDetail(CamelModel):
     allocated_units: int
     campaign_hashtag: str | None
     brand_can_edit_creative: bool
+    fulfillment_mode: FulfillmentMode
+    fulfillment_instructions: str | None = None
     needs_tracking: bool
     apply_open_at: datetime
     apply_close_at: datetime

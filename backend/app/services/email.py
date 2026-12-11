@@ -70,6 +70,7 @@ KIND_LATE_ADD_BRAND = "late-add-brand"
 # Drop lifecycle notices (app.services.drop_notices, plan §3.6).
 KIND_SEAT_ACCEPTED = "seat-accepted"
 KIND_SEAT_SHIPPED = "seat-shipped"
+KIND_SEAT_KIT_READY = "seat-kit-ready"
 KIND_SEAT_WITHDREW = "seat-withdrew"
 KIND_SEAT_WITHDREW_OPS = "seat-withdrew-ops"
 KIND_CHOOSE_ORGS = "choose-orgs"

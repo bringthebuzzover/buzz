@@ -29,9 +29,9 @@ from tests.conftest import (
 )
 
 
-async def _accepted_seat(db_session):
+async def _accepted_seat(db_session, *, fulfillment_mode: str = "physical"):
     brand = await make_brand(db_session)
-    drop = await make_drop(db_session, brand)
+    drop = await make_drop(db_session, brand, fulfillment_mode=fulfillment_mode)
     org_user = await persist(db_session, make_user(role=PortalRole.ORG))
     org = await make_org(db_session, org_user)
     app = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
@@ -403,6 +403,183 @@ class TestBrandShipmentEditing:
         assert result.status_code == 403
 
 
+class TestAdminActivationKit:
+    """Non-physical per-seat kits (PRODUCT activation-kit MVP)."""
+
+    async def test_accepted_seat_upsert_and_fetch(self, app_client: AsyncClient, db_session):
+        drop, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
+        headers = await admin_headers(db_session)
+
+        created = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"url": "https://example.com/x"},
+            headers=headers,
+        )
+        assert created.status_code == 200, created.text
+        kit = created.json()["data"]
+        assert kit["code"] is None
+        assert kit["url"] == "https://example.com/x"
+        assert kit["instructions"] is None
+
+        detail = await app_client.get(f"/api/admin/drops/{drop.id}", headers=headers)
+        applicant = detail.json()["data"]["applicants"][0]
+        assert applicant["activationKit"]["url"] == "https://example.com/x"
+
+        # A second PUT upserts the same row rather than creating a duplicate.
+        updated = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"url": "https://example.com/y"},
+            headers=headers,
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["data"]["id"] == kit["id"]
+        assert updated.json()["data"]["url"] == "https://example.com/y"
+
+    async def test_code_mode_stores_only_the_code(self, app_client: AsyncClient, db_session):
+        _, _, app = await _accepted_seat(db_session, fulfillment_mode="code")
+        headers = await admin_headers(db_session)
+
+        created = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "BUZZ10"},
+            headers=headers,
+        )
+        assert created.status_code == 200, created.text
+        assert created.json()["data"]["code"] == "BUZZ10"
+
+        # A link on a code drop is refused, not silently dropped.
+        mixed = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "BUZZ10", "url": "https://example.com/x"},
+            headers=headers,
+        )
+        assert mixed.status_code == 422, mixed.text
+
+    async def test_instructions_mode_keeps_a_per_seat_note(
+        self, app_client: AsyncClient, db_session
+    ):
+        _, _, app = await _accepted_seat(db_session, fulfillment_mode="instructions")
+        headers = await admin_headers(db_session)
+
+        created = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"instructions": "Say you found us at the fair."},
+            headers=headers,
+        )
+        assert created.status_code == 200, created.text
+        assert created.json()["data"]["instructions"] == "Say you found us at the fair."
+
+        # All-null removes the note.
+        cleared = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"instructions": "   "},
+            headers=headers,
+        )
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["data"] is None
+
+    async def test_non_accepted_seat_rejected(self, app_client: AsyncClient, db_session):
+        # Non-physical drop, so the physical-mode guard cannot be the reason:
+        # the seat was never accepted, so it has no kit to set.
+        brand = await make_brand(db_session)
+        drop = await make_drop(db_session, brand, fulfillment_mode="link")
+        org = await make_org(db_session, await persist(db_session, make_user(role=PortalRole.ORG)))
+        app = await make_application(db_session, drop, org, decision=ApplicationDecision.APPLIED)
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"url": "https://example.com/not-accepted"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 409, res.text
+
+    async def test_canceled_drop_rejected(self, app_client: AsyncClient, db_session):
+        drop, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
+        drop.canceled_at = utcnow()
+        await db_session.flush()
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"url": "https://example.com/x"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 409, res.text
+        assert res.json()["error"]["code"] == "DROP_CANCELED"
+
+    async def test_all_fields_null_rejected(self, app_client: AsyncClient, db_session):
+        _, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 422, res.text
+
+    async def test_physical_drop_rejected(self, app_client: AsyncClient, db_session):
+        """A physical drop ships product; a kit would strand the shipment flow."""
+
+        _, _, app = await _accepted_seat(db_session)
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "TESTCODE"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 409, res.text
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"code": "   "},
+            {"url": "not-a-url"},
+            {"instructions": "x" * 2001},
+            {"code": "x" * 121},
+        ],
+    )
+    async def test_invalid_payload_rejected(self, app_client: AsyncClient, db_session, payload):
+        _, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json=payload,
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 422, res.text
+
+    async def test_blank_values_normalize_to_null(self, app_client: AsyncClient, db_session):
+        """Blank code is dropped, so a real link still makes a usable kit."""
+
+        _, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
+
+        res = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"code": "  ", "url": "https://example.com/x"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["data"]["code"] is None
+
+    async def test_delete_seat_with_kit_cascades(self, app_client: AsyncClient, db_session):
+        """Hard-deleting a seat must remove its kit, not 500 on the FK."""
+
+        drop, _, app = await _accepted_seat(db_session, fulfillment_mode="link")
+        headers = await admin_headers(db_session)
+        put = await app_client.put(
+            f"/api/admin/applications/{app.id}/activation-kit",
+            json={"url": "https://example.com/x"},
+            headers=headers,
+        )
+        assert put.status_code == 200, put.text
+
+        deleted = await app_client.post(
+            f"/api/admin/drops/{drop.id}/applications/{app.id}/delete",
+            json={"confirm": "delete"},
+            headers=headers,
+        )
+        assert deleted.status_code == 200, deleted.text
+
+
 async def _brand_user(db_session, drop):
     brand = await db_session.get(Brand, drop.brand_id)
     return await db_session.get(User, brand.user_id)
@@ -435,3 +612,397 @@ async def test_shipment_email_is_deferred(app_client: AsyncClient, db_session, m
     result = await app_client.post(url, json={"trackingNumber": "1ZDEFERRED"}, headers=headers)
     assert result.status_code == 200, result.text
     sender.assert_awaited_once()
+
+
+class TestFulfillmentModeAndVisibility:
+    async def test_patch_fulfillment_mode_locks_after_any_participated_seat(
+        self, app_client: AsyncClient, db_session
+    ):
+        brand = await make_brand(db_session)
+        drop = await make_drop(db_session, brand, fulfillment_mode="physical")
+        headers = await admin_headers(db_session)
+
+        ok = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentMode": "link"},
+            headers=headers,
+        )
+        assert ok.status_code == 200, ok.text
+
+        org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, org_user)
+        app = await make_application(db_session, drop, org, decision=ApplicationDecision.ACCEPTED)
+
+        locked = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentMode": "physical"},
+            headers=headers,
+        )
+        assert locked.status_code == 409, locked.text
+
+        app.decision = ApplicationDecision.WITHDREW.value
+        await db_session.flush()
+        # A seat that withdrew without any shipment/kit does not lock fulfillment,
+        # whereas one with an existing kit stays locked.
+        unlocked = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentMode": "physical"},
+            headers=headers,
+        )
+        assert unlocked.status_code == 200, unlocked.text
+        kit_drop, _, kit_seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        kit_seat.decision_sent_at = utcnow()
+        await db_session.flush()
+        put_kit = await app_client.put(
+            f"/api/admin/applications/{kit_seat.id}/activation-kit",
+            json={"url": "https://example.com/locked"},
+            headers=headers,
+        )
+        assert put_kit.status_code == 200, put_kit.text
+        kit_seat.decision = ApplicationDecision.WITHDREW.value
+        await db_session.flush()
+        still_locked = await app_client.patch(
+            f"/api/admin/drops/{kit_drop.id}",
+            json={"fulfillmentMode": "physical"},
+            headers=headers,
+        )
+        assert still_locked.status_code == 409, still_locked.text
+
+    async def test_shipments_rejected_on_non_physical_drop(
+        self, app_client: AsyncClient, db_session
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        headers = await admin_headers(db_session)
+        res = await app_client.post(
+            f"/api/admin/applications/{seat.id}/shipments",
+            json={"trackingNumber": "1Z999"},
+            headers=headers,
+        )
+        assert res.status_code == 409, res.text
+
+        delivered = await app_client.put(
+            f"/api/admin/applications/{seat.id}/delivered",
+            json={"delivered": True},
+            headers=headers,
+        )
+        assert delivered.status_code == 409, delivered.text
+
+        brand_user = await _brand_user(db_session, drop)
+        brand_headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+        brand_ship = await app_client.post(
+            f"/api/brands/me/drops/{drop.id}/applications/{seat.id}/shipments",
+            json={"trackingNumber": "1Z999"},
+            headers=brand_headers,
+        )
+        assert brand_ship.status_code == 409, brand_ship.text
+
+        org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+        org_delivered = await app_client.put(
+            f"/api/campaigns/{seat.id}/delivered",
+            json={"delivered": True},
+            headers=org_headers,
+        )
+        assert org_delivered.status_code == 409, org_delivered.text
+
+    async def test_admin_overview_and_attention_exclude_non_physical_no_tracking(
+        self, app_client: AsyncClient, db_session
+    ):
+        drop, _, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        seat.decision_sent_at = utcnow()
+        await db_session.flush()
+        headers = await admin_headers(db_session)
+
+        overview = await app_client.get("/api/admin/overview", headers=headers)
+        assert overview.status_code == 200, overview.text
+        warnings = {w["key"]: w["count"] for w in overview.json()["data"]["warnings"]}
+        assert warnings.get("live_seats_no_tracking", 0) == 0
+
+        attention = await app_client.get("/api/admin/drops?attention=no_tracking", headers=headers)
+        assert attention.status_code == 200, attention.text
+        assert all(item["id"] != str(drop.id) for item in attention.json()["data"])
+
+    async def test_org_and_brand_endpoints_return_fulfillment_and_kit(
+        self, app_client: AsyncClient, db_session
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        seat.decision_sent_at = utcnow()
+        await db_session.flush()
+        headers = await admin_headers(db_session)
+
+        put = await app_client.put(
+            f"/api/admin/applications/{seat.id}/activation-kit",
+            json={"url": "https://example.com/go"},
+            headers=headers,
+        )
+        assert put.status_code == 200, put.text
+
+        org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+        org_list = await app_client.get("/api/campaigns", headers=org_headers)
+        assert org_list.status_code == 200, org_list.text
+        assert org_list.json()["data"][0]["fulfillmentMode"] == "link"
+        assert org_list.json()["data"][0]["activationKit"]["url"] == "https://example.com/go"
+
+        org_detail = await app_client.get(f"/api/campaigns/{seat.id}", headers=org_headers)
+        assert org_detail.status_code == 200, org_detail.text
+        assert org_detail.json()["data"]["fulfillmentMode"] == "link"
+        assert org_detail.json()["data"]["activationKit"]["url"] == "https://example.com/go"
+
+        brand_user = await _brand_user(db_session, drop)
+        brand_headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+        brand_list = await app_client.get("/api/brands/me/drops", headers=brand_headers)
+        assert brand_list.status_code == 200, brand_list.text
+        assert brand_list.json()["data"][0]["fulfillmentMode"] == "link"
+
+        brand_detail = await app_client.get(
+            f"/api/brands/me/drops/{drop.id}", headers=brand_headers
+        )
+        assert brand_detail.status_code == 200, brand_detail.text
+        assert brand_detail.json()["data"]["fulfillmentMode"] == "link"
+        assert (
+            brand_detail.json()["data"]["applications"][0]["activationKit"]["url"]
+            == "https://example.com/go"
+        )
+        assert brand_detail.json()["data"]["applications"][0]["deliveryAddress"] is None
+
+        org_user.status = OrgUserStatus.ERASED.value
+        await db_session.flush()
+        erased_detail = await app_client.get(
+            f"/api/brands/me/drops/{drop.id}", headers=brand_headers
+        )
+        assert erased_detail.status_code == 200, erased_detail.text
+        assert erased_detail.json()["data"]["applications"][0]["activationKit"] is None
+
+    async def test_org_sees_fulfillment_only_after_acceptance(
+        self, app_client: AsyncClient, db_session
+    ):
+        """B1: pending seats get null kit and null wide instructions."""
+
+        brand = await make_brand(db_session)
+        drop = await make_drop(db_session, brand, fulfillment_mode="instructions")
+        drop.fulfillment_instructions = "Post a reel and tag us."
+        org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, org_user)
+        seat = await make_application(db_session, drop, org)
+        await db_session.flush()
+        org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+
+        pending = await app_client.get(f"/api/campaigns/{seat.id}", headers=org_headers)
+        assert pending.status_code == 200, pending.text
+        assert pending.json()["data"]["fulfillmentInstructions"] is None
+        assert pending.json()["data"]["activationKit"] is None
+        pending_list = await app_client.get("/api/campaigns", headers=org_headers)
+        assert pending_list.json()["data"][0]["fulfillmentInstructions"] is None
+
+        seat.decision = ApplicationDecision.ACCEPTED.value
+        seat.decision_sent_at = utcnow()
+        await db_session.flush()
+
+        accepted = await app_client.get(f"/api/campaigns/{seat.id}", headers=org_headers)
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["data"]["fulfillmentInstructions"] == "Post a reel and tag us."
+
+    async def test_brand_writes_wide_instructions_and_seat_kit(
+        self, app_client: AsyncClient, db_session
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="instructions")
+        brand_user = await _brand_user(db_session, drop)
+        brand_headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+
+        wide = await app_client.put(
+            f"/api/brands/me/drops/{drop.id}/fulfillment-instructions",
+            json={"instructions": "Post a story and tag us."},
+            headers=brand_headers,
+        )
+        assert wide.status_code == 200, wide.text
+        assert wide.json()["data"]["fulfillmentInstructions"] == "Post a story and tag us."
+
+        note = await app_client.put(
+            f"/api/brands/me/drops/{drop.id}/applications/{seat.id}/activation-kit",
+            json={"instructions": "Mention the welcome fair."},
+            headers=brand_headers,
+        )
+        assert note.status_code == 200, note.text
+        assert note.json()["data"]["instructions"] == "Mention the welcome fair."
+
+        org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+        org_view = await app_client.get(f"/api/campaigns/{seat.id}", headers=org_headers)
+        assert org_view.json()["data"]["fulfillmentInstructions"] == "Post a story and tag us."
+        assert (
+            org_view.json()["data"]["activationKit"]["instructions"] == "Mention the welcome fair."
+        )
+
+    async def test_admin_fulfillment_instructions_allowed_after_wrap(
+        self, app_client: AsyncClient, db_session
+    ):
+        brand = await make_brand(db_session)
+        drop = await make_drop(db_session, brand, fulfillment_mode="link")
+        drop.wrapped_at = utcnow()
+        await db_session.flush()
+        headers = await admin_headers(db_session)
+
+        fixed = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentInstructions": "Use the updated link."},
+            headers=headers,
+        )
+        assert fixed.status_code == 200, fixed.text
+        assert fixed.json()["data"]["fulfillmentInstructions"] == "Use the updated link."
+
+        cleared = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentInstructions": ""},
+            headers=headers,
+        )
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["data"]["fulfillmentInstructions"] is None
+
+        # Structure stays frozen after wrap.
+        logistics = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"capacityTotal": 5},
+            headers=headers,
+        )
+        assert logistics.status_code == 409, logistics.text
+
+    @pytest.mark.parametrize(
+        ("fulfillment_mode", "payload", "word"),
+        [
+            ("code", {"code": "TAILGATE10"}, "code"),
+            ("link", {"url": "https://example.test/r/berkeley"}, "link"),
+        ],
+    )
+    async def test_kit_ready_email_is_one_shot_with_mode_copy(
+        self, app_client: AsyncClient, db_session, monkeypatch, fulfillment_mode, payload, word
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode=fulfillment_mode)
+        org_user.edu_email = "org1@example.edu"
+        await db_session.flush()
+        brand_user = await _brand_user(db_session, drop)
+        headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+        calls: list[tuple[tuple, dict]] = []
+
+        async def capture(*args, **kwargs):
+            calls.append((args, kwargs))
+            return True
+
+        monkeypatch.setattr(drop_notices, "schedule_email", capture)
+        url = f"/api/brands/me/drops/{drop.id}/applications/{seat.id}/activation-kit"
+
+        first = await app_client.put(url, json=payload, headers=headers)
+        assert first.status_code == 200, first.text
+        assert len(calls) == 1
+        _, kwargs = calls[0]
+        assert kwargs["paragraphs"][-1] == (
+            f"Open the campaign to get your {word} and the steps to post."
+        )
+
+        # Later edits stay silent: the acceptance is the only reminder the org needs.
+        edited = dict(payload)
+        edited["code" if fulfillment_mode == "code" else "url"] = (
+            "TAILGATE20" if fulfillment_mode == "code" else "https://example.test/r/updated"
+        )
+        second = await app_client.put(url, json=edited, headers=headers)
+        assert second.status_code == 200, second.text
+        assert len(calls) == 1
+
+    async def test_instructions_kit_note_sends_no_ready_email(
+        self, app_client: AsyncClient, db_session, monkeypatch
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="instructions")
+        org_user.edu_email = "org1@example.edu"
+        await db_session.flush()
+        brand_user = await _brand_user(db_session, drop)
+        headers = {"Authorization": f"Bearer {mint_access_token(brand_user)}"}
+        calls: list[tuple[tuple, dict]] = []
+
+        async def capture(*args, **kwargs):
+            calls.append((args, kwargs))
+            return True
+
+        monkeypatch.setattr(drop_notices, "schedule_email", capture)
+        res = await app_client.put(
+            f"/api/brands/me/drops/{drop.id}/applications/{seat.id}/activation-kit",
+            json={"instructions": "Mention the welcome fair."},
+            headers=headers,
+        )
+        assert res.status_code == 200, res.text
+        assert calls == []
+
+    async def test_draft_accepted_seat_kit_rejected(self, app_client: AsyncClient, db_session):
+        _, _, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        seat.decision_sent_at = None
+        await db_session.flush()
+        res = await app_client.put(
+            f"/api/admin/applications/{seat.id}/activation-kit",
+            json={"code": "DRAFT"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 409, res.text
+
+    async def test_non_physical_acceptance_email_copy(
+        self, app_client: AsyncClient, db_session, monkeypatch
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        org_user.edu_email = "org-kit@example.edu"
+        seat.allocated_units = 4
+        await db_session.flush()
+
+        sender = AsyncMock(return_value=True)
+        monkeypatch.setattr(drop_notices, "_send", sender)
+        await drop_notices.notify_decisions(db_session, drop, [seat])
+
+        sender.assert_awaited_once()
+        body = sender.call_args.kwargs["paragraphs"]
+        joined = " ".join(body)
+        lowered = joined.lower()
+        assert "your link" in lowered
+        # The artifact lives on the campaign; this mail cannot promise the
+        # kit-ready email because a wrapped drop never sends it.
+        assert "appears there as soon as the brand adds it" in lowered
+        assert "we will email you" not in lowered
+        # A unit budget only means something on a drop that ships.
+        assert "units are set aside" not in lowered
+        assert "shipping address" not in joined
+
+    async def test_non_physical_cancel_email_copy(
+        self, app_client: AsyncClient, db_session, monkeypatch
+    ):
+        drop, org_user, seat = await _accepted_seat(db_session, fulfillment_mode="link")
+        org_user.edu_email = "org-cancel@example.edu"
+        await db_session.flush()
+
+        sender = AsyncMock(return_value=True)
+        monkeypatch.setattr(drop_notices, "_send", sender)
+        await drop_notices.notify_canceled(db_session, drop)
+
+        assert sender.await_count == 2
+        org_call = sender.call_args_list[0]
+        joined = " ".join(org_call.kwargs["paragraphs"])
+        assert "package" not in joined
+
+    async def test_pre_acceptance_withdrawal_does_not_lock_fulfillment(
+        self, app_client: AsyncClient, db_session
+    ):
+        brand = await make_brand(db_session)
+        drop = await make_drop(db_session, brand, fulfillment_mode="physical")
+        org_user = await persist(db_session, make_user(role=PortalRole.ORG))
+        org = await make_org(db_session, org_user)
+        seat = await make_application(
+            db_session,
+            drop,
+            org,
+            decision=ApplicationDecision.APPLIED,
+        )
+        org_headers = {"Authorization": f"Bearer {mint_access_token(org_user)}"}
+        withdrew = await app_client.post(
+            f"/api/campaigns/{seat.id}/withdraw",
+            headers=org_headers,
+        )
+        assert withdrew.status_code == 200, withdrew.text
+
+        res = await app_client.patch(
+            f"/api/admin/drops/{drop.id}",
+            json={"fulfillmentMode": "link"},
+            headers=await admin_headers(db_session),
+        )
+        assert res.status_code == 200, res.text

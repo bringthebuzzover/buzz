@@ -32,7 +32,7 @@ from app.config import settings
 from app.models.application import DropApplication
 from app.models.brand import Brand
 from app.models.drop import Drop
-from app.models.enums import ApplicationDecision, BrandStatus
+from app.models.enums import ApplicationDecision, BrandStatus, FulfillmentMode
 from app.models.organization import Organization
 from app.models.user import User
 from app.services.email import (
@@ -43,6 +43,7 @@ from app.services.email import (
     KIND_DROP_WRAPPED,
     KIND_DROP_WRAPPED_ORG,
     KIND_SEAT_ACCEPTED,
+    KIND_SEAT_KIT_READY,
     KIND_SEAT_SHIPPED,
     KIND_SEAT_WITHDREW,
     KIND_SEAT_WITHDREW_OPS,
@@ -123,6 +124,25 @@ async def notify_decisions(
     for application, to, org_name in await _orgs(db, sent):
         if application.decision == ApplicationDecision.ACCEPTED.value:
             units = application.allocated_units
+            # The kit-ready email is separate, goes out only once the brand
+            # adds the artifact, and is suppressed after wrap, so this copy
+            # must not promise a follow-up email.
+            next_step = {
+                FulfillmentMode.PHYSICAL.value: (
+                    "Open the campaign to check your shipping address and see what to post."
+                ),
+                FulfillmentMode.CODE.value: (
+                    "Open the campaign to see what to post. "
+                    "Your code appears there as soon as the brand adds it."
+                ),
+                FulfillmentMode.LINK.value: (
+                    "Open the campaign to see what to post. "
+                    "Your link appears there as soon as the brand adds it."
+                ),
+                FulfillmentMode.INSTRUCTIONS.value: (
+                    "Open the campaign to see what to post and any instructions the brand added."
+                ),
+            }[drop.fulfillment_mode]
             await schedule_email(
                 background_tasks,
                 _send,
@@ -132,8 +152,13 @@ async def notify_decisions(
                 subject=f"Good news: you're in for {drop.title}",
                 paragraphs=[
                     f"{org_name} was selected for {drop.title} from {brand_name or 'the brand'}.",
-                    (f"{units} units are set aside for you. " if units else "")
-                    + "Open the campaign to check your shipping address and see what to post.",
+                    # A unit budget only means something when product ships.
+                    (
+                        f"{units} units are set aside for you. "
+                        if units and drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value
+                        else ""
+                    )
+                    + next_step,
                 ],
                 url=_campaign_url(application),
                 button="Open campaign",
@@ -180,6 +205,42 @@ async def notify_shipped(
             ],
             url=shipment.get("track_url") or _campaign_url(application),
             button="Track package" if shipment.get("track_url") else "Open campaign",
+        )
+
+
+async def notify_activation_kit_ready(
+    db: AsyncSession,
+    application: DropApplication,
+    *,
+    drop: Drop | None = None,
+    background_tasks: BackgroundTasks | None = None,
+) -> None:
+    """One-shot "your code/link is ready" notice, deduped per seat.
+
+    The acceptance email goes out before any per-seat artifact exists, so this
+    is the only message that tells the org it can act. It carries no code or
+    link itself — just the way back into the campaign.
+    """
+
+    if drop is None:
+        drop = await db.get(Drop, application.drop_id)
+    if drop is None or drop.wrapped_at is not None or drop.canceled_at is not None:
+        return
+    artifact = "code" if drop.fulfillment_mode == FulfillmentMode.CODE.value else "link"
+    for _, to, org_name in await _orgs(db, [application]):
+        await schedule_email(
+            background_tasks,
+            _send,
+            KIND_SEAT_KIT_READY,
+            (application.id,),
+            to,
+            subject=f"Your {drop.title} activation details are ready",
+            paragraphs=[
+                f"{org_name} can activate {drop.title} now.",
+                f"Open the campaign to get your {artifact} and the steps to post.",
+            ],
+            url=_campaign_url(application),
+            button="Open campaign",
         )
 
 
@@ -298,10 +359,14 @@ async def notify_canceled(
             (application.id,),
             to,
             subject=f"{drop.title} was canceled",
-            paragraphs=[
-                f"{drop.title} was canceled, so {org_name} has nothing more to do for it.",
-                "If a package already reached you, reply to this email and we'll sort it out.",
-            ],
+            paragraphs=(
+                [
+                    f"{drop.title} was canceled, so {org_name} has nothing more to do for it.",
+                    "If a package already reached you, reply to this email and we'll sort it out.",
+                ]
+                if drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value
+                else [f"{drop.title} was canceled, so {org_name} has nothing more to do for it."]
+            ),
             url=f"{settings.FRONTEND_URL}/org/browse",
             button="Browse drops",
         )

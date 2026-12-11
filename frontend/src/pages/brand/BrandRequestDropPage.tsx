@@ -1,9 +1,10 @@
 /**
  * `/brand/requests/new` — Request a Drop. POSTs to /api/brands/me/drop-requests.
  *
- * Two fields are required (message, product). The rest are optional details.
- * A short "What happens next" panel replaces any live preview: the brand does
- * not control the drop title or cover from this form.
+ * Three answers are required (message, product, how it will reach orgs).
+ * "Not sure yet" counts. The rest are optional details. A short "What happens
+ * next" panel replaces any live preview: the brand does not control the drop
+ * title or cover from this form.
  */
 import { type FormEvent, useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -23,8 +24,10 @@ import {
   TextArea,
   TextField,
 } from "../../components/forms/controls";
+import { FulfillmentIntentField } from "../../components/forms/FulfillmentIntentField";
 import { STACK, TEXT } from "../../theme/tokens";
 import { cn } from "../../theme/cn";
+import { isFulfillmentIntent } from "../../utils/dropStage";
 
 /** Optional leading #, then 1–100 letters, numbers, or underscores. */
 const HASHTAG_RE = /^#?[A-Za-z0-9_]{1,100}$/;
@@ -100,7 +103,9 @@ function WhatHappensNext({
           ))}
         </ol>
       </Card>
-      <Notice tone="accent">Only the first two fields are required.</Notice>
+      <Notice tone="accent">
+        The campaign card is required. Not sure yet counts as an answer.
+      </Notice>
       <Button
         type="submit"
         form={formId}
@@ -146,12 +151,16 @@ function RequestForm({
     const formData = new FormData(e.currentTarget);
     const message = String(formData.get("message") ?? "").trim();
     const product = String(formData.get("product") ?? "").trim();
+    const intentRaw = String(formData.get("fulfillmentIntent") ?? "");
     const nextErrors: Record<string, string> = {};
     if (!message) {
       nextErrors.message = "Tell us about the campaign.";
     }
     if (!product) {
       nextErrors.product = "Tell us what you're sending.";
+    }
+    if (!isFulfillmentIntent(intentRaw)) {
+      nextErrors.fulfillmentIntent = "Choose how it will reach organizations.";
     }
     const hashtagRaw = String(formData.get("campaignHashtag") ?? "").trim();
     if (hashtagRaw && !HASHTAG_RE.test(hashtagRaw)) {
@@ -181,12 +190,19 @@ function RequestForm({
     }
     if (Object.keys(nextErrors).length > 0) {
       setClientErrors(nextErrors);
-      if (!message || !product) {
-        setFormError("Tell us about the campaign and what you're sending.");
+      if (!message || !product || !isFulfillmentIntent(intentRaw)) {
+        setFormError(
+          "Tell us about the campaign, what you're sending, and how it will reach organizations.",
+        );
       }
       return;
     }
-    const body: BrandDropRequestDraft = { message, product };
+    if (!isFulfillmentIntent(intentRaw)) return;
+    const body: BrandDropRequestDraft = {
+      message,
+      product,
+      fulfillmentIntent: intentRaw,
+    };
     const title = optionalText(String(formData.get("title") ?? ""));
     const location = optionalText(String(formData.get("location") ?? ""));
     const targetDate = optionalText(String(formData.get("targetDate") ?? ""));
@@ -215,7 +231,7 @@ function RequestForm({
         <Card kind="panel" pad="card" className="flex flex-col gap-5">
           <CardHeader
             title="The campaign"
-            description="The two things we need to start."
+            description="The three things we need to start."
             className="mb-0"
           />
           <TextArea
@@ -236,6 +252,7 @@ function RequestForm({
             placeholder="e.g. 200 cold brew cans + koozies"
             error={errorFor("product")}
           />
+          <FulfillmentIntentField error={errorFor("fulfillmentIntent")} />
         </Card>
 
         <Card kind="panel" pad="card" className="flex flex-col gap-5">

@@ -11,7 +11,7 @@
  * a reason); hard delete is only for test data. Tracking and delivery live on
  * accepted, sent seats.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import {
@@ -44,8 +44,11 @@ import { Tabs } from "../../components/ui/Tabs";
 import {
   DropFormFields,
   dropToForm,
+  followServer,
   parseDropForm,
   dropFormError,
+  releaseMatching,
+  touchedAfterEdit,
   type DropFormState,
 } from "../../components/admin/DropForm";
 import { STACK, TEXT } from "../../theme/tokens";
@@ -77,7 +80,8 @@ import {
 import AddOrgToDropModal from "../../components/admin/AddOrgToDropModal";
 import CopyPublicDropUrl from "../../components/drop/CopyPublicDropUrl";
 import { ApplicantShipping } from "../../components/admin/ApplicantShipping";
-import { ENDED_DECISIONS } from "../../utils/dropStage";
+import { ApplicantActivationKit } from "../../components/admin/ApplicantActivationKit";
+import { ENDED_DECISIONS, type FulfillmentMode } from "../../utils/dropStage";
 import { SeatDecisionSelect, SendDecisionsBar } from "../../components/drop/SeatDecisions";
 
 const TABS = [
@@ -120,16 +124,22 @@ function StageRail({ current }: { current: string }) {
 
 const INTENT_HEADERS = ["Organization", "Status", "Pitch", "Created"] as const;
 
-const APPLICANT_HEADERS = [
-  "Organization",
-  "Followers",
-  "Decision",
-  "Units",
-  "Posts",
-  "Applied",
-  "Shipping",
-  "",
-] as const;
+function applicantHeaders(fulfillmentMode: FulfillmentMode): readonly string[] {
+  return [
+    "Organization",
+    "Followers",
+    "Decision",
+    "Units",
+    "Posts",
+    "Applied",
+    fulfillmentMode === "physical"
+      ? "Shipping"
+      : fulfillmentMode === "instructions"
+        ? "Instructions"
+        : "Activation kit",
+    "",
+  ];
+}
 
 /** Withdrew and removed end a seat; it leaves the org's view and frees its units. */
 const DECISION_TONE: Record<string, "good" | "bad" | "warn" | "neutral"> = {
@@ -146,11 +156,35 @@ function DecisionPill({ decision }: { decision: string }) {
 function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   const patch = usePatchAdminDropConfig(data.id);
   const publish = usePublishDrop(data.id);
-  // After wrap-up only the copy (title, story, image, location) can change.
+  // After wrap-up the copy (title, story, image, location) stays editable, and
+  // the API also lets fulfillment instructions change; the save omits them
+  // while untouched so a value someone else set is never echoed back.
   const copyOnly = data.stage === "wrapped";
   const unpublished = data.publishedAt == null;
   const [form, setForm] = useState(() => dropToForm(data));
+  const formRef = useRef(form);
+  formRef.current = form;
+  // The same drop is also edited from the request page and the brand portal.
+  // Track every control the admin uses here and send only those fields, so a
+  // refetch cannot make a stale value win; untouched fields follow the server.
+  const [touched, setTouched] = useState<Partial<Record<keyof DropFormState, true>>>({});
+  const touchedRef = useRef(touched);
+  touchedRef.current = touched;
+  // The values the form last followed from the server. A control counts as used
+  // only while its value differs from this, so changing a value and putting it
+  // back releases it instead of holding off a newer value someone else saved.
+  const baselineRef = useRef(dropToForm(data));
+  useEffect(() => {
+    const server = dropToForm(data);
+    setForm((current) => followServer(current, server, touchedRef.current));
+    // A refetch that lands on the value the admin already typed ends that edit.
+    setTouched((prev) => releaseMatching(prev, formRef.current, server));
+    baselineRef.current = server;
+  }, [data]);
   const setField = <K extends keyof DropFormState>(key: K, value: DropFormState[K]) => {
+    // The shared window control reports both edges on every change, so an
+    // untouched edge arrives equal to what is shown and must not count.
+    setTouched((prev) => touchedAfterEdit(prev, baselineRef.current, key, value));
     setForm((prev) => ({ ...prev, [key]: value }));
   };
   const [clearUnits, setClearUnits] = useState(false);
@@ -158,33 +192,48 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const onSave = async () => {
-    setError(null);
-    setNotice(null);
+  type SaveOutcome = "saved" | "unchanged" | "failed";
+
+  // Send only the controls the admin used here. Wrapped drops accept copy and
+  // fulfillment guidance only, so logistics and the brand-edit flag stay out.
+  const saveConfig = async (): Promise<SaveOutcome> => {
     let parsed;
     try {
       parsed = parseDropForm(form, { config: true, copyOnly, clearUnits, clearHashtag });
     } catch (err) {
       setError(dropFormError(err, "Could not save configuration."));
-      return;
+      return "failed";
     }
-    // Send only what changed. Blank units are left alone; wrapped drops never
-    // send dates, and dates are compared as shown (whole minutes), so an
-    // untouched date with seconds is not rewritten.
-    const { applyOpenAt, applyCloseAt, totalProductUnits, campaignHashtag, ...rest } = parsed;
-    const shown = dropToForm(data);
+    const {
+      applyOpenAt,
+      applyCloseAt,
+      totalProductUnits,
+      campaignHashtag,
+      fulfillmentMode,
+      ...rest
+    } = parsed;
     const candidates: AdminDropConfigPatch = {
-      ...rest,
-      ...(!copyOnly && form.openAt !== shown.openAt && { applyOpenAt }),
-      ...(!copyOnly && form.closeAt !== shown.closeAt && { applyCloseAt }),
-      ...((clearUnits || form.units.trim() !== "") && { totalProductUnits }),
-      ...((clearHashtag || form.hashtag.trim() !== (data.campaignHashtag ?? "")) && {
-        campaignHashtag,
+      ...(touched.title && { title: rest.title }),
+      ...(touched.description && { description: rest.description }),
+      ...(touched.image && { image: rest.image }),
+      ...(touched.location && { location: rest.location }),
+      ...(!copyOnly && touched.capacity && { capacityTotal: rest.capacityTotal }),
+      ...(!copyOnly && touched.brandCanEditCreative && {
+        brandCanEditCreative: rest.brandCanEditCreative,
       }),
+      ...(touched.fulfillmentInstructions && {
+        fulfillmentInstructions: rest.fulfillmentInstructions,
+      }),
+      ...(!copyOnly && touched.openAt && { applyOpenAt }),
+      ...(!copyOnly && touched.closeAt && { applyCloseAt }),
+      ...(!copyOnly && touched.fulfillmentMode && { fulfillmentMode }),
+      ...(!copyOnly && (touched.units || clearUnits) && { totalProductUnits }),
+      ...(!copyOnly && (touched.hashtag || clearHashtag) && { campaignHashtag }),
     };
     const current: AdminDropConfigPatch = {
       ...data,
       brandCanEditCreative: Boolean(data.brandCanEditCreative),
+      fulfillmentInstructions: data.fulfillmentInstructions ?? null,
     };
     const body = Object.fromEntries(
       Object.entries(candidates).filter(
@@ -192,24 +241,46 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
       ),
     );
     if (Object.keys(body).length === 0) {
-      setNotice("No changes to save.");
-      return;
+      // Nothing differs from the server, so the form shows the server again and
+      // no control is still pending.
+      const server = dropToForm(data);
+      setTouched({});
+      setForm((current) => followServer(current, server, {}));
+      baselineRef.current = server;
+      setClearUnits(false);
+      setClearHashtag(false);
+      return "unchanged";
     }
     try {
       await patch.mutateAsync(body);
-      setNotice("Configuration saved.");
+      // The refetch now carries everything that was just saved, so the form
+      // goes back to following the server field by field.
+      setTouched({});
+      baselineRef.current = form;
       setClearUnits(false);
       setClearHashtag(false);
+      return "saved";
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : "Could not save configuration.",
       );
+      return "failed";
     }
+  };
+
+  const onSave = async () => {
+    setError(null);
+    setNotice(null);
+    const outcome = await saveConfig();
+    if (outcome === "saved") setNotice("Configuration saved.");
+    if (outcome === "unchanged") setNotice("No changes to save.");
   };
 
   const onPublish = async () => {
     setError(null);
     setNotice(null);
+    // Publish the configuration the admin is looking at, not the last saved one.
+    if ((await saveConfig()) === "failed") return;
     try {
       await publish.mutateAsync(undefined);
       setNotice("Drop published.");
@@ -220,11 +291,22 @@ function DropConfigEditors({ data }: { data: AdminDropDetail }) {
     }
   };
 
+  // Mirrors the API lock: a mode cannot change once any seat exists as a
+  // record — accepted, delivered, shipped, or carrying an activation kit.
+  const fulfillmentLocked = data.applicants.some(
+    (a) =>
+      a.decision === "accepted" ||
+      a.deliveredAt != null ||
+      (a.shipments?.length ?? 0) > 0 ||
+      a.activationKit != null,
+  );
+
   return (
     <div>
       <DropFormFields
         form={form} setField={setField} prefix="drop-config"
-        disabled={patch.isPending} copyOnly={copyOnly}
+        disabled={patch.isPending || publish.isPending} copyOnly={copyOnly}
+        fulfillmentLocked={fulfillmentLocked}
         clearUnits={clearUnits} setClearUnits={setClearUnits}
         clearHashtag={clearHashtag} setClearHashtag={setClearHashtag}
       />
@@ -508,10 +590,14 @@ function Applicants({
   dropId,
   applicants,
   unitsMode,
+  fulfillmentMode,
+  fulfillmentInstructions,
 }: {
   dropId: string;
   applicants: AdminApplicant[];
   unitsMode: boolean;
+  fulfillmentMode: AdminDropDetail["fulfillmentMode"];
+  fulfillmentInstructions: AdminDropDetail["fulfillmentInstructions"];
 }) {
   const decide = useSetAdminSeatDecision(dropId);
   const send = useSendAdminDecisions(dropId);
@@ -551,7 +637,7 @@ function Applicants({
       />
     </div>
     <AdminTable
-      headers={APPLICANT_HEADERS}
+      headers={applicantHeaders(fulfillmentMode)}
       isEmpty={applicants.length === 0}
       empty="Nobody has applied to this drop."
       inPanel
@@ -645,8 +731,16 @@ function Applicants({
               {applicant.accountErased ||
               (applicant.decision !== "applied" && applicant.decision !== "accepted") ? (
                 <span className="text-xs font-medium text-muted">—</span>
-              ) : (
+              ) : fulfillmentMode === "physical" ? (
                 <ApplicantShipping dropId={dropId} applicant={applicant} live={live} />
+              ) : (
+                <ApplicantActivationKit
+                  dropId={dropId}
+                  applicant={applicant}
+                  live={live}
+                  mode={fulfillmentMode}
+                  wideSet={Boolean(fulfillmentInstructions?.trim())}
+                />
               )}
             </Cell>
             <Cell align="right">
@@ -806,6 +900,12 @@ function AttributionPanel({ drop }: { drop: AdminDropDetail }) {
 
 export default function AdminDropDetailPage() {
   const { dropId } = useParams<{ dropId: string }>();
+  // Moving between two drops reuses this route element, so the config form
+  // would survive. Key the screen on the id to start each drop clean.
+  return <AdminDropDetailScreen key={dropId ?? ""} dropId={dropId} />;
+}
+
+function AdminDropDetailScreen({ dropId }: { dropId: string | undefined }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const drop = useAdminDrop(dropId);
   const data = drop.data;
@@ -925,6 +1025,8 @@ export default function AdminDropDetailPage() {
                   dropId={data.id}
                   applicants={data.applicants}
                   unitsMode={data.totalProductUnits != null}
+                  fulfillmentMode={data.fulfillmentMode ?? "physical"}
+                  fulfillmentInstructions={data.fulfillmentInstructions}
                 />
                 {addOrgOpen && (
                   <AddOrgToDropModal

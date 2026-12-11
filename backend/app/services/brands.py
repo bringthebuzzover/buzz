@@ -21,7 +21,13 @@ from app.exceptions import BuzzAPIException
 from app.models.application import DropApplication
 from app.models.brand import Brand
 from app.models.drop import Drop
-from app.models.enums import ApplicationDecision, BrandStatus, DropStage, OrgUserStatus
+from app.models.enums import (
+    ApplicationDecision,
+    BrandStatus,
+    DropStage,
+    FulfillmentMode,
+    OrgUserStatus,
+)
 from app.models.organization import Organization
 from app.models.post_link import PostCampaignLink
 from app.models.social_post import SocialPost
@@ -33,6 +39,7 @@ from app.schemas.brands import (
     BrandDropListItem,
     BrandDropPostItem,
 )
+from app.services.activation_kits import activation_kits_by_application_ids
 from app.services.drop_image import validate_https_image
 from app.services.erased_org_participation import TOMBSTONE_ORG_NAME
 from app.services.lifecycle import (
@@ -136,6 +143,7 @@ def _brand_drop_fields(
         "stage": stage,
         "total_product_units": drop.total_product_units,
         "campaign_hashtag": drop.campaign_hashtag,
+        "fulfillment_mode": drop.fulfillment_mode,
         "created_at": drop.created_at,
         **agg,
     }
@@ -165,11 +173,13 @@ async def build_brand_drop_detail(
         )
     )
 
+    application_ids = [app.id for app, _, _ in rows]
     shipment_map = await shipments_by_application_ids(
         db,
-        [app.id for app, _, _ in rows],
+        application_ids,
         brand_view=True,
     )
+    kit_map = await activation_kits_by_application_ids(db, application_ids)
     progress = await seat_progress(db, [app for app, _, _ in rows])
     applicants: list[BrandDropDetailApplicant] = []
     for app, org, org_user in rows:
@@ -191,16 +201,19 @@ async def build_brand_drop_detail(
                 decision_sent_at=app.decision_sent_at,
                 delivered_at=app.delivered_at,
                 progress=progress[app.id],
+                activation_kit=None if erased else kit_map.get(app.id),
                 org_name=TOMBSTONE_ORG_NAME if erased else org.org_name,
                 university="" if erased else org.university,
                 instagram_handle="" if erased else (org_user.instagram_username or ""),
                 follower_count=None if erased else org.follower_count,
                 member_count=None if erased else org.member_count,
                 category=None if erased else org.category,
-                # D-3: the brand sees an address only for an accepted seat.
+                # D-3: the brand sees an address only for an accepted seat on a physical drop.
                 delivery_address=(
                     org.delivery_address
-                    if not erased and app.decision == ApplicationDecision.ACCEPTED.value
+                    if not erased
+                    and app.decision == ApplicationDecision.ACCEPTED.value
+                    and drop.fulfillment_mode == FulfillmentMode.PHYSICAL.value
                     else None
                 ),
                 account_erased=erased,
@@ -220,6 +233,7 @@ async def build_brand_drop_detail(
 
     return BrandDropDetailResponse(
         **_brand_drop_fields(drop, brand, agg, await drop_stage(db, drop)),
+        fulfillment_instructions=drop.fulfillment_instructions,
         brand_can_edit_creative=drop.brand_can_edit_creative,
         published_at=drop.published_at,
         applications=applicants,

@@ -17,6 +17,7 @@ export type OrgCampaignStatus =
 /** Seated statuses: the org is in and its product and posts are under way. */
 export const SEATED_STATUSES: readonly OrgCampaignStatus[] = [
   "accepted",
+  "ready",
   "shipped",
   "delivered",
   "posted",
@@ -36,6 +37,7 @@ export const ORG_CAMPAIGN_STATUS_LABELS: Record<OrgCampaignStatus, string> = {
   applied: "Applied",
   under_review: "Under review",
   accepted: "Accepted",
+  ready: "Ready",
   shipped: "Shipped",
   delivered: "Delivered",
   posted: "Posted",

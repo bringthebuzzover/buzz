@@ -22,6 +22,11 @@ from app.models.application import DropApplication
 from app.models.drop import Drop
 from app.response import APIResponse, DataResponse, api_response
 from app.schemas.acks import BrandApplyResponse, OkResponse, SendDecisionsResponse
+from app.schemas.activation_kits import (
+    ActivationKitItem,
+    ActivationKitUpsertRequest,
+    FulfillmentInstructionsPatch,
+)
 from app.schemas.brands import (
     BrandAggregateResponse,
     BrandApplyRequest,
@@ -40,6 +45,7 @@ from app.schemas.brands import (
 from app.schemas.drops import BrandDropRequestCreate, BrandDropRequestResponse
 from app.schemas.shipments import AdminAddShipmentRequest, ShipmentItem
 from app.security.rate_limit import rate_limited
+from app.services.activation_kits import set_fulfillment_instructions, upsert_activation_kit
 from app.services.brand_auth import apply_brand
 from app.services.brand_ig_change_requests import (
     get_request_state as get_brand_ig_change_state,
@@ -262,6 +268,25 @@ async def patch_brand_drop_creative(
 
 
 @router.put(
+    "/me/drops/{drop_id}/fulfillment-instructions",
+    response_model=DataResponse[BrandDropDetailResponse],
+)
+async def put_brand_fulfillment_instructions(
+    drop_id: uuid.UUID,
+    payload: FulfillmentInstructionsPatch,
+    user: CurrentBrand,
+    db: AsyncSession = Depends(get_db),
+) -> APIResponse:
+    """Write the drop-wide activation guidance (editable until canceled)."""
+
+    brand = await _require_brand(db, user)
+    await resolve_brand_drop(db, brand, drop_id)
+    drop = await lock_drop(db, drop_id)
+    await set_fulfillment_instructions(db, drop, payload.instructions, actor="brand")
+    return api_response(data=await build_brand_drop_detail(db, brand, drop))
+
+
+@router.put(
     "/me/drops/{drop_id}/applications/{application_id}/decision",
     response_model=DataResponse[BrandDropDetailResponse],
 )
@@ -286,6 +311,31 @@ async def put_seat_decision(
         actor="brand",
     )
     return api_response(data=await build_brand_drop_detail(db, brand, drop))
+
+
+@router.put(
+    "/me/drops/{drop_id}/applications/{application_id}/activation-kit",
+    response_model=DataResponse[ActivationKitItem],
+)
+async def put_brand_activation_kit(
+    drop_id: uuid.UUID,
+    application_id: uuid.UUID,
+    payload: ActivationKitUpsertRequest,
+    user: CurrentBrand,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> APIResponse:
+    """Set one accepted seat's code/link/note; mode rules live in the service."""
+
+    await _require_brand_seat(db, user, drop_id, application_id)
+    item = await upsert_activation_kit(
+        db,
+        application_id,
+        payload,
+        actor="brand",
+        background_tasks=background_tasks,
+    )
+    return api_response(data=item)
 
 
 @router.post(
@@ -347,7 +397,7 @@ async def get_engagement_series(
     return api_response(data=[EngagementSeriesPoint(**p) for p in series])
 
 
-async def _require_shipment_seat(
+async def _require_brand_seat(
     db: AsyncSession, user: CurrentBrand, drop_id: uuid.UUID, application_id: uuid.UUID
 ) -> Drop:
     brand = await _require_brand(db, user)
@@ -368,7 +418,7 @@ async def list_brand_shipments(
     user: CurrentBrand,
     db: AsyncSession = Depends(get_db),
 ) -> APIResponse:
-    await _require_shipment_seat(db, user, drop_id, application_id)
+    await _require_brand_seat(db, user, drop_id, application_id)
     shipments = await shipments_by_application_ids(db, [application_id], brand_view=True)
     return api_response(data=shipments[application_id])
 
@@ -385,7 +435,7 @@ async def add_brand_shipment(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> APIResponse:
-    await _require_shipment_seat(db, user, drop_id, application_id)
+    await _require_brand_seat(db, user, drop_id, application_id)
     result = await add_shipment(
         db,
         application_id,
@@ -408,7 +458,7 @@ async def update_brand_shipment(
     user: CurrentBrand,
     db: AsyncSession = Depends(get_db),
 ) -> APIResponse:
-    await _require_shipment_seat(db, user, drop_id, application_id)
+    await _require_brand_seat(db, user, drop_id, application_id)
     result = await update_shipment(
         db, application_id, shipment_id, payload.tracking_number, payload.carrier
     )
@@ -426,7 +476,7 @@ async def delete_brand_shipment(
     user: CurrentBrand,
     db: AsyncSession = Depends(get_db),
 ) -> APIResponse:
-    drop = await _require_shipment_seat(db, user, drop_id, application_id)
+    drop = await _require_brand_seat(db, user, drop_id, application_id)
     require_drop(drop)
     result = await delete_shipment(db, application_id, shipment_id)
     return api_response(data=OkResponse.model_validate(result))
