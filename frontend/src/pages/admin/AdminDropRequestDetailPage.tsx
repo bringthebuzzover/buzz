@@ -352,7 +352,7 @@ function PublishedDropSummary({ drop }: { drop: AdminDropDetail }) {
       title="Published"
       description="Creative and logistics live on drop detail. This ticket stays the intake record."
       headingLevel={2}
-      className="overflow-hidden"
+      className="mb-0 overflow-hidden"
     >
       <FieldGrid>
         <Field label="Title">{drop.title}</Field>
@@ -365,7 +365,10 @@ function PublishedDropSummary({ drop }: { drop: AdminDropDetail }) {
         <p className="whitespace-pre-wrap text-sm text-primary">{drop.description}</p>
         <Link
           to={`/admin/drops/${drop.id}?tab=config`}
-          className="mt-3 inline-block text-sm text-accent hover:underline"
+          className={cn(
+            "mt-3 inline-block text-sm text-accent hover:underline",
+            focusRingClass,
+          )}
         >
           Open drop config
         </Link>

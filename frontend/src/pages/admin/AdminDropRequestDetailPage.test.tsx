@@ -110,11 +110,11 @@ describe("AdminDropRequestDetailPage", () => {
     expect(container.querySelector('[data-testid="draft-close-at"]')).toBeTruthy();
   });
 
-  const notSetInStrip = () => {
+  const notSetChips = () => {
     const facts = container.querySelector('[data-testid="request-facts"]');
     return Array.from(facts?.querySelectorAll("span") ?? []).filter(
       (el) => el.textContent === "Not set",
-    ).length;
+    );
   };
 
   it("marks each request fact the brand left blank", () => {
@@ -132,7 +132,12 @@ describe("AdminDropRequestDetailPage", () => {
     });
     renderOpenTicket();
 
-    expect(notSetInStrip()).toBe(3);
+    const chips = notSetChips();
+    expect(chips).toHaveLength(3);
+    // The mark, not just the words: the pending tone is the yellow outline.
+    chips.forEach((chip) =>
+      expect(chip.className).toContain("border-buzz-yellowLine"),
+    );
     expect(container.textContent).toContain("No message from the brand");
     expect(container.querySelector('[data-testid="request-message"]')).toBeNull();
   });
@@ -151,7 +156,7 @@ describe("AdminDropRequestDetailPage", () => {
     });
     renderOpenTicket();
 
-    expect(notSetInStrip()).toBe(0);
+    expect(notSetChips()).toHaveLength(0);
     const facts = container.querySelector('[data-testid="request-facts"]');
     expect(facts?.textContent).toContain("Bay Area");
     expect(facts?.textContent).toContain("6 units");
