@@ -16,6 +16,8 @@ export function PageHeader({
   actions,
   back,
   className,
+  descriptionClassName,
+  align = "end",
 }: {
   kicker?: ReactNode;
   title: ReactNode;
@@ -23,11 +25,29 @@ export function PageHeader({
   actions?: ReactNode;
   back?: ReactNode;
   className?: string;
+  /**
+   * Extra classes for the support line. The 8px step suits a one-line subtitle;
+   * a quoted block with its own left rule needs more air above it to read as a
+   * separate voice rather than a second line of the title.
+   */
+  descriptionClassName?: string;
+  /**
+   * Cross-axis alignment of the action cluster. `end` sits the actions on the
+   * last line of the title block, which is right for a one-line description.
+   * `start` keeps them beside the title when the description runs to several
+   * lines and bottom-aligning would strand them far below the title.
+   */
+  align?: "start" | "end";
 }) {
   return (
     <header className={cn("mb-6 flex flex-col gap-3", className)}>
       {back}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div
+        className={cn(
+          "flex flex-wrap justify-between gap-4",
+          align === "start" ? "items-start" : "items-end",
+        )}
+      >
         <div className="min-w-0">
           {kicker ? (
             <p className="mb-2 text-xs font-medium tracking-[0.04em] text-accent">
@@ -36,7 +56,13 @@ export function PageHeader({
           ) : null}
           <h1 className={TEXT.h1}>{title}</h1>
           {description ? (
-            <p className={cn(TEXT.bodyLong, "mt-2 max-w-2xl text-buzz-inkMuted")}>
+            <p
+              className={cn(
+                TEXT.bodyLong,
+                "mt-2 max-w-2xl text-buzz-inkMuted",
+                descriptionClassName,
+              )}
+            >
               {description}
             </p>
           ) : null}

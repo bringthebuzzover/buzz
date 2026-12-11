@@ -1,11 +1,28 @@
 /**
- * /admin/requests/:id — side-by-side ticket | draft-drop editor (buzz-ops engineering/plans/archive/2026-seeded-launch.md Phase B).
+ * /admin/requests/:id — the brand's request beside the draft drop it becomes
+ * (buzz-ops engineering/plans/archive/2026-seeded-launch.md Phase B).
  *
- * Left: draft editor (Campaign, Logistics, Settings, Drop). Save and Publish
- * sit in the page header. Right: the brand request, read-only.
- * Prefill copies title, location, capacity, total units, and hashtag only.
+ * Layout intent: this is an admin workbench, not a brand-facing receipt. It
+ * reads top to bottom in the order the admin actually works:
+ *
+ *   1. Who asked, what state it is in, and the brief itself — the brand's own
+ *      words, quoted under the title. Nothing is a panel that you cannot act in.
+ *   2. Three decision facts (deadline, allocation, location) as one compact
+ *      strip, so the admin sees what the brand asked for in one glance without
+ *      a row of equal-weight cards.
+ *   3. The form, with a publish-readiness bar in its header. The bar is the
+ *      only place the gate is explained: six segments, what is missing, and the
+ *      button that copies the request. Everything an organization sees lives
+ *      below it and nothing repeats the requirement list.
+ *
+ * There is no side column on purpose. The old rail was shorter than the form,
+ * which left a dead 300px column at every wide width; the reference is now a
+ * band above the work, so the page fills its width at any height.
+ *
+ * Save and Publish stay in the page header. Prefill copies title, location,
+ * hashtag, capacity, and total units only.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   useAdminDrop,
@@ -20,20 +37,20 @@ import {
   ActionButton,
   AdminBackLink,
   ErrorNote,
-  entityLinkClass,
   Field,
   FieldGrid,
-  PageHeading,
   Panel,
-  Pill,
   QueryState,
+  StatusPill,
 } from "../../components/admin/AdminPrimitives";
-import { formatDate, formatDateTime } from "../../components/admin/labels";
-import { Notice, SuccessBanner } from "../../components/forms/controls";
+import { PageHeader } from "../../components/ui/PageHeader";
+import { Chip } from "../../components/ui/Chip";
+import { formatDate } from "../../components/admin/labels";
+import { SuccessBanner } from "../../components/forms/controls";
+import { Card } from "../../components/ui/Card";
 import { TEXT } from "../../theme/tokens";
 import {
   DropFormFields,
-  DropFormSection,
   dropToForm,
   emptyForm,
   isValidHeroImage,
@@ -42,6 +59,7 @@ import {
   type DropFormState,
 } from "../../components/admin/DropForm";
 import { cn } from "../../theme/cn";
+import { focusRingClass } from "../../theme/controls";
 
 /**
  * Copy logistics the brand already named. The org-facing description is left
@@ -73,10 +91,15 @@ function applyRequestPrefill(
   return next;
 }
 
-function display(value: string | number | null | undefined): string {
-  if (value == null) return "—";
-  const text = String(value).trim();
-  return text || "—";
+/** Which fields a prefill carried, so the admin can see the brand's marks. */
+function prefillLabels(ticket: AdminDropRequest): string[] {
+  const out: string[] = [];
+  if (ticket.title?.trim()) out.push("title");
+  if (ticket.location?.trim()) out.push("location");
+  if (ticket.campaignHashtag?.trim()) out.push("hashtag");
+  if (ticket.orgCount != null) out.push("capacity");
+  if (ticket.orgCount != null && ticket.unitsPerOrg != null) out.push("total units");
+  return out;
 }
 
 function formatTargetDate(iso: string | null | undefined): string {
@@ -93,6 +116,19 @@ function formatTargetDate(iso: string | null | undefined): string {
   });
 }
 
+/**
+ * Whole days from today to a `yyyy-mm-dd` target. Null when the date is absent
+ * or not in that shape, so the strip can simply omit the hint.
+ */
+function daysUntil(iso: string | null | undefined): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
+  if (!match) return null;
+  const target = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((target.getTime() - today.getTime()) / 86_400_000);
+}
+
 function requiredReady(form: DropFormState): boolean {
   return (
     form.title.trim().length > 0 &&
@@ -106,125 +142,297 @@ function requiredReady(form: DropFormState): boolean {
   );
 }
 
-function TicketPanel({ ticket }: { ticket: AdminDropRequest }) {
+type ChecklistItem = { key: string; short: string; done: boolean };
+
+/**
+ * The publish gate, itemised. `short` is the name used in the one-line
+ * "missing …" summary; the window is a single entry because it is a single
+ * control. The shared parser still has the final word on save: it also checks
+ * the window order and the optional unit count.
+ */
+function publishChecklist(form: DropFormState): ChecklistItem[] {
+  const openMs = new Date(form.openAt).getTime();
+  const closeMs = new Date(form.closeAt).getTime();
+  const windowReady =
+    Number.isFinite(openMs) && Number.isFinite(closeMs) && openMs < closeMs;
+  const capacity = Number(form.capacity);
+  return [
+    { key: "title", short: "title", done: form.title.trim().length > 0 },
+    {
+      key: "description",
+      short: "description",
+      done: form.description.trim().length > 0,
+    },
+    {
+      key: "image",
+      short: "hero image",
+      done: isValidHeroImage(form.image.trim()),
+    },
+    {
+      key: "location",
+      short: "location",
+      done: form.location.trim().length > 0,
+    },
+    {
+      key: "capacity",
+      short: "capacity",
+      done: Number.isInteger(capacity) && capacity >= 1,
+    },
+    { key: "window", short: "dates", done: windowReady },
+  ];
+}
+
+/**
+ * A request value the brand left blank. "Not set" is the admin panel's existing
+ * wording for an empty field; the chip is what it lacked — a mark, in the pen's
+ * attention tone (yellow outline, no fill), so an empty fact cannot be mistaken
+ * for a fact that simply reads quietly.
+ */
+function NotSet({ children = "Not set" }: { children?: ReactNode }) {
+  return <Chip tone="pending">{children}</Chip>;
+}
+
+/** One decision fact in the strip: the kit's label/value pair, in a cell. */
+function AskFact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Panel
-      title="Brand request"
-      description="Read-only. The message and product stay here — they are not copied into the org-facing description."
+    <Field label={label} className="px-4 py-3">
+      {children}
+    </Field>
+  );
+}
+
+/**
+ * What the brand asked for, as one strip rather than five equal cards. Brand
+ * and status belong to the page header — they are not facts the admin works
+ * with, they are who and where in the queue this request is.
+ */
+function AskStrip({ ticket }: { ticket: AdminDropRequest }) {
+  const days = daysUntil(ticket.targetDate);
+  const orgs = ticket.orgCount;
+  const each = ticket.unitsPerOrg;
+  const total = orgs != null && each != null ? orgs * each : null;
+
+  return (
+    <dl
+      className="mb-6 grid grid-cols-1 divide-y divide-line overflow-hidden rounded-buzzBoard border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+      data-testid="request-facts"
     >
-      <FieldGrid columns={2}>
-        <Field label="Brand">
-          <Link
-            to={`/admin/brands/${ticket.brandId}`}
-            className={entityLinkClass}
-          >
-            {ticket.brandName}
-          </Link>
-        </Field>
-        <Field label="Status">
-          <Pill
-            tone={
-              ticket.status === "converted"
-                ? "good"
-                : ticket.status === "received"
-                  ? "warn"
-                  : "neutral"
-            }
-          >
-            {ticket.status}
-          </Pill>
-        </Field>
-        <Field label="Created">{formatDateTime(ticket.createdAt)}</Field>
-        <Field label="Updated">{formatDateTime(ticket.updatedAt)}</Field>
-      </FieldGrid>
-      <div className="space-y-3 border-t border-line px-4 py-4">
-        <div>
-          <p className={cn(TEXT.micro, "text-muted")}>Title</p>
-          <p className="text-sm font-medium text-primary">{display(ticket.title)}</p>
-        </div>
-        <div>
-          <p className={cn(TEXT.micro, "text-muted")}>Tell us about the campaign</p>
-          <p className="whitespace-pre-wrap text-sm font-medium text-primary">
-            {ticket.message}
-          </p>
-        </div>
-        <div>
-          <p className={cn(TEXT.micro, "text-muted")}>What you're sending</p>
-          <p className="whitespace-pre-wrap text-sm font-medium text-primary">
-            {display(ticket.product)}
-          </p>
-        </div>
-        <div>
-          <p className={cn(TEXT.micro, "text-muted")}>Campuses or area</p>
-          <p className="text-sm font-medium text-primary">{display(ticket.location)}</p>
-        </div>
-        <div>
-          <p className={cn(TEXT.micro, "text-muted")}>When do you want this live?</p>
-          <p className="text-sm font-medium text-primary">
+      <AskFact label="Live by">
+        {ticket.targetDate ? (
+          <>
             {formatTargetDate(ticket.targetDate)}
-          </p>
-        </div>
-        <div>
-          <p className={cn(TEXT.micro, "text-muted")}>Organizations</p>
-          <p className="text-sm font-medium text-primary">{display(ticket.orgCount)}</p>
-        </div>
-        <div>
-          <p className={cn(TEXT.micro, "text-muted")}>Units per organization</p>
-          <p className="text-sm font-medium text-primary">{display(ticket.unitsPerOrg)}</p>
-        </div>
-        <div>
-          <p className={cn(TEXT.micro, "text-muted")}>Campaign hashtag</p>
-          <p className="text-sm font-medium text-primary">
-            {display(ticket.campaignHashtag)}
-          </p>
-        </div>
-        <div>
-          <p className={cn(TEXT.micro, "text-muted")}>Notes</p>
-          <p className="whitespace-pre-wrap text-sm font-medium text-muted">
-            {ticket.notes?.trim() ? ticket.notes : "—"}
-          </p>
-        </div>
-        {ticket.convertedDropId && (
-          <p className="text-xs font-medium text-muted">
-            Linked drop:{" "}
-            <Link
-              to={`/admin/drops/${ticket.convertedDropId}`}
-              className="text-accent hover:underline"
-            >
-              open drop detail
-            </Link>
-          </p>
+            {days != null ? (
+              <span
+                className={cn(
+                  "ml-2 text-xs font-normal",
+                  days < 0 ? "text-accent" : "text-quiet",
+                )}
+              >
+                {days < 0
+                  ? `${-days} ${-days === 1 ? "day" : "days"} overdue`
+                  : days === 0
+                    ? "today"
+                    : days === 1
+                      ? "tomorrow"
+                      : `in ${days} days`}
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <NotSet />
         )}
+      </AskFact>
+      <AskFact label="Allocation">
+        {total != null ? (
+          <>
+            <span className="tabular-nums">{total} units</span>
+            <span className="ml-1.5 text-xs font-normal tabular-nums text-quiet">
+              {orgs} {orgs === 1 ? "org" : "orgs"} × {each} each
+            </span>
+          </>
+        ) : orgs != null ? (
+          <span className="tabular-nums">
+            {orgs} {orgs === 1 ? "org" : "orgs"}
+          </span>
+        ) : (
+          <NotSet />
+        )}
+      </AskFact>
+      <AskFact label="Location">
+        {ticket.location?.trim() ? ticket.location : <NotSet />}
+      </AskFact>
+    </dl>
+  );
+}
+
+/**
+ * The card header doubles as the gate: one row with the title, six segments,
+ * what is missing, and the button that copies the request. One band instead of
+ * a heading stacked on a status bar, so the form starts 60px higher.
+ */
+function DraftHeader({
+  checklist,
+  onPrefill,
+  busy,
+  prefilled,
+}: {
+  checklist: ChecklistItem[];
+  onPrefill: () => void;
+  busy: boolean;
+  prefilled: string[];
+}) {
+  const done = checklist.filter((item) => item.done).length;
+  const missing = checklist.filter((item) => !item.done);
+  const allDone = missing.length === 0;
+
+  return (
+    <div className="px-6 py-4" data-testid="publish-checklist">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+          <h2 className={cn(TEXT.h3, "shrink-0 whitespace-nowrap")}>Draft drop</h2>
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+            <span aria-hidden className="flex shrink-0 gap-1">
+              {checklist.map((item, index) => (
+                <span
+                  key={item.key}
+                  className={cn(
+                    "h-1.5 w-5 rounded-full",
+                    /* A meter, not a map: the first `done` segments fill, so it
+                       reads left to right the way a progress bar should. Which
+                       items are done is the sentence's job, not the bar's. */
+                    index < done ? "bg-accent" : "bg-buzz-paper08",
+                  )}
+                />
+              ))}
+            </span>
+            <p className="text-xs leading-relaxed text-quiet">
+              <span className="tabular-nums text-primary">
+                {done} of {checklist.length}
+              </span>
+              {allDone ? (
+                <span className="text-primary"> · ready to publish</span>
+              ) : (
+                <>
+                  {" · missing "}
+                  {/* Accent, because these are the things standing between the
+                      admin and Publish. Quiet grey made them look like help. */}
+                  <span className="text-accent">
+                    {missing.map((item) => item.short).join(", ")}
+                  </span>
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+        <ActionButton
+          testId="prefill-from-request"
+          disabled={busy}
+          onClick={onPrefill}
+          className="self-start sm:self-auto"
+        >
+          Fill from request
+        </ActionButton>
       </div>
-    </Panel>
+      {prefilled.length > 0 ? (
+        <p
+          className="mt-2 text-xs leading-relaxed text-quiet"
+          data-testid="prefilled-note"
+        >
+          Filled from the request: {prefilled.join(", ")}. Nothing is saved until
+          you save the draft.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
 function PublishedDropSummary({ drop }: { drop: AdminDropDetail }) {
   return (
     <Panel
-      title="Published drop"
+      title="Published"
       description="Creative and logistics live on drop detail. This ticket stays the intake record."
+      headingLevel={2}
+      className="mb-0 overflow-hidden"
     >
-      <FieldGrid columns={2}>
+      <FieldGrid>
         <Field label="Title">{drop.title}</Field>
         <Field label="Location">{drop.location}</Field>
         <Field label="Published">
           {drop.publishedAt != null ? formatDate(drop.publishedAt) : "—"}
         </Field>
       </FieldGrid>
-      <div className="space-y-3 border-t border-line px-4 py-4">
-        <p className="whitespace-pre-wrap text-sm font-medium text-primary">
-          {drop.description}
-        </p>
+      <div className="border-t border-line px-6 py-4">
+        <p className="whitespace-pre-wrap text-sm text-primary">{drop.description}</p>
         <Link
           to={`/admin/drops/${drop.id}?tab=config`}
-          className="inline-block text-sm text-accent hover:underline"
+          className={cn(
+            "mt-3 inline-block text-sm text-accent hover:underline",
+            focusRingClass,
+          )}
         >
           Open drop config
         </Link>
       </div>
     </Panel>
+  );
+}
+
+/** The brand, in the kicker, is a link: the admin leaves for context, not work. */
+function RequestKicker({ ticket }: { ticket: AdminDropRequest }) {
+  return (
+    <>
+      <Link
+        to={`/admin/brands/${ticket.brandId}`}
+        className={cn("hover:underline", focusRingClass)}
+      >
+        {ticket.brandName}
+      </Link>
+      <span className="text-quiet">
+        {" · "}request received {formatDate(ticket.createdAt)}
+      </span>
+    </>
+  );
+}
+
+/**
+ * The brief, quoted under the title. It is the reason the ticket exists, so it
+ * is content rather than a panel: a quote rule, the words, and the logistics
+ * the brand attached. Notes appear only when the brand wrote some.
+ */
+function RequestBrief({ ticket }: { ticket: AdminDropRequest }) {
+  const message = ticket.message?.trim();
+  const product = ticket.product?.trim();
+  const raw = ticket.campaignHashtag?.trim();
+  const hashtag = raw ? (raw.startsWith("#") ? raw : `#${raw}`) : null;
+  const line = [product, hashtag].filter(Boolean).join(" · ");
+  const notes = ticket.notes?.trim();
+
+  return (
+    <span
+      className={cn(
+        "block",
+        message && "border-l-2 border-buzz-yellowLine pl-4",
+      )}
+    >
+      {message ? (
+        <span
+          className="block whitespace-pre-wrap text-buzzBody leading-relaxed text-primary"
+          data-testid="request-message"
+        >
+          {message}
+        </span>
+      ) : (
+        <NotSet>No message from the brand</NotSet>
+      )}
+      {line ? (
+        <span className="mt-2 block text-buzzLabel text-buzz-inkMuted">{line}</span>
+      ) : null}
+      {notes ? (
+        <span className="mt-1 block whitespace-pre-wrap text-buzzLabel text-buzz-inkMuted">
+          Notes: {notes}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -248,23 +456,29 @@ function DraftEditor({
   const [form, setForm] = useState<DropFormState>(emptyForm);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Which fields the request filled, so the bar can say where they came from.
+  const [prefilled, setPrefilled] = useState<string[]>([]);
 
   useEffect(() => {
     if (linkedDrop) {
       setForm(dropToForm(linkedDrop));
+      setPrefilled([]);
     }
   }, [linkedDrop]);
 
-  const published =
-    linkedDrop?.publishedAt != null || minted?.publishedAt != null;
+  const published = linkedDrop?.publishedAt != null || minted?.publishedAt != null;
   const ready = requiredReady(form);
   const busy = create.isPending || patch.isPending || publish.isPending;
+  const checklist = publishChecklist(form);
 
   const setField = <K extends keyof DropFormState>(
     key: K,
     value: DropFormState[K],
   ) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+    // A success banner describes the form as it was saved. The first keystroke
+    // makes that untrue, so the banner leaves with it.
+    setNotice(null);
   };
 
   const onSaveDraft = async () => {
@@ -274,6 +488,9 @@ function DraftEditor({
       const body = parseDropForm(form);
       if (drop) {
         await patch.mutateAsync(body);
+        // The saved draft now holds these values: "nothing is saved" would be
+        // false until the refetch lands.
+        setPrefilled([]);
         setNotice("Draft updated.");
       } else {
         const created = (await create.mutateAsync({
@@ -282,12 +499,11 @@ function DraftEditor({
           ...body,
         })) as AdminDropDetail | undefined;
         if (created?.id) setMinted(created);
+        setPrefilled([]);
         setNotice("Draft saved. You can publish when ready.");
       }
     } catch (err) {
-      setError(
-        dropFormError(err, "Could not save draft."),
-      );
+      setError(dropFormError(err, "Could not save draft."));
     }
   };
 
@@ -308,45 +524,55 @@ function DraftEditor({
       setMinted({ ...drop, publishedAt: Date.now() });
       setNotice("Drop published. Brand was emailed the monitor link.");
     } catch (err) {
-      setError(
-        dropFormError(err, "Could not publish."),
-      );
+      setError(dropFormError(err, "Could not publish."));
     }
   };
 
   const prefill = () => {
     setForm((prev) => applyRequestPrefill(prev, ticket));
+    setPrefilled(prefillLabels(ticket));
     setError(null);
-    setNotice(
-      "Filled from the request. Nothing is saved until you save the draft.",
-    );
+    setNotice(null);
   };
 
-  const saveLabel =
-    create.isPending || patch.isPending ? "Saving…" : "Save draft";
+  const saveLabel = create.isPending || patch.isPending ? "Saving…" : "Save draft";
   const headerActions = published ? null : (
-    <div className="flex flex-wrap gap-2">
-      <ActionButton
-        testId="save-draft"
-        disabled={busy || !ready}
-        onClick={() => void onSaveDraft()}
-      >
-        {saveLabel}
-      </ActionButton>
+    <div className="flex flex-wrap items-center gap-4">
+      {/* The drop's own page holds applications and orgs; this page is intake. */}
       {drop ? (
-        <ActionButton
-          variant="primary"
-          testId="publish-drop"
-          disabled={busy || !ready}
-          onClick={() => void onPublish()}
+        <Link
+          to={`/admin/drops/${drop.id}`}
+          className={cn("text-xs text-quiet hover:text-accent", focusRingClass)}
         >
-          {publish.isPending ? "Publishing…" : "Publish"}
+          Open drop detail
+        </Link>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <ActionButton
+          testId="save-draft"
+          disabled={busy || !ready}
+          onClick={() => void onSaveDraft()}
+        >
+          {saveLabel}
         </ActionButton>
-      ) : (
-        <ActionButton variant="primary" disabled onClick={() => undefined}>
-          Publish
-        </ActionButton>
-      )}
+        {drop ? (
+          <ActionButton
+            variant="primary"
+            testId="publish-drop"
+            disabled={busy || !ready}
+            onClick={() => void onPublish()}
+          >
+            {publish.isPending ? "Publishing…" : "Publish"}
+          </ActionButton>
+        ) : (
+          /* The span carries the hint: a disabled button drops its own tooltip. */
+          <span title="Save a draft first">
+            <ActionButton variant="primary" disabled onClick={() => undefined}>
+              Publish
+            </ActionButton>
+          </span>
+        )}
+      </div>
     </div>
   );
 
@@ -354,54 +580,49 @@ function DraftEditor({
     published && drop ? (
       <PublishedDropSummary drop={drop} />
     ) : (
-      <Panel title="Draft drop">
-        <div className="pt-6">
-          <DropFormFields form={form} setField={setField} prefix="draft" disabled={busy} />
-        </div>
+      <Card kind="panel" pad="none" className="overflow-hidden">
+        <DraftHeader
+          checklist={checklist}
+          onPrefill={prefill}
+          busy={busy}
+          prefilled={prefilled}
+        />
 
-        <DropFormSection
-          title="Drop"
-          description="Unpublished until you publish. Organizations cannot see it yet."
-        >
-          <Pill tone="warn">Draft</Pill>
-          {!ready && (
-            <p className="text-xs font-medium text-muted">
-              Fill title, description, https image, location, capacity, and
-              apply window to enable Save and Publish.
-            </p>
-          )}
-        </DropFormSection>
-      </Panel>
+        {/* px-2 so the sections' own px-4 lands the fields on the same 24px
+            gutter as the card header and the bar above. */}
+        <div className="px-2">
+          <DropFormFields
+            form={form}
+            setField={setField}
+            prefix="draft"
+            disabled={busy}
+          />
+        </div>
+      </Card>
     );
 
   return (
     <div>
-      <PageHeading
-        title={`Request · ${ticket.title?.trim() || ticket.brandName}`}
-        subtitle={`${ticket.brandName} · request received ${formatDate(ticket.createdAt)}. The first Save creates the drop, later saves update it.`}
+      <PageHeader
+        kicker={<RequestKicker ticket={ticket} />}
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            {ticket.title?.trim() || ticket.brandName}
+            <StatusPill status={ticket.status} />
+          </span>
+        }
+        description={<RequestBrief ticket={ticket} />}
+        descriptionClassName="mt-4"
         actions={headerActions}
+        align="start"
       />
+
+      <AskStrip ticket={ticket} />
 
       {linkedPending && (
         <QueryState isPending isError={false} label="the linked draft" />
       )}
       {linkedError && <ErrorNote>Could not load the linked drop.</ErrorNote>}
-
-      {!published && (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <Notice>
-            Start with Prefill from request: it copies title, location, capacity,
-            total units, and the hashtag. Nothing is saved until you save the draft.
-          </Notice>
-          <ActionButton
-            testId="prefill-from-request"
-            disabled={busy}
-            onClick={prefill}
-          >
-            Prefill from request
-          </ActionButton>
-        </div>
-      )}
 
       {notice && (
         <div className="mb-6">
@@ -410,10 +631,7 @@ function DraftEditor({
       )}
       {error && <ErrorNote>{error}</ErrorNote>}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(16rem,0.8fr)]">
-        {editor}
-        <TicketPanel ticket={ticket} />
-      </div>
+      {editor}
     </div>
   );
 }
