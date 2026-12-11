@@ -16,6 +16,7 @@ export function PageHeader({
   actions,
   back,
   className,
+  align = "end",
 }: {
   kicker?: ReactNode;
   title: ReactNode;
@@ -23,11 +24,23 @@ export function PageHeader({
   actions?: ReactNode;
   back?: ReactNode;
   className?: string;
+  /**
+   * Cross-axis alignment of the action cluster. `end` sits the actions on the
+   * last line of the title block, which is right for a one-line description.
+   * `start` keeps them beside the title when the description runs to several
+   * lines and bottom-aligning would strand them far below the title.
+   */
+  align?: "start" | "end";
 }) {
   return (
     <header className={cn("mb-6 flex flex-col gap-3", className)}>
       {back}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div
+        className={cn(
+          "flex flex-wrap justify-between gap-4",
+          align === "start" ? "items-start" : "items-end",
+        )}
+      >
         <div className="min-w-0">
           {kicker ? (
             <p className="mb-2 text-xs font-medium tracking-[0.04em] text-accent">
