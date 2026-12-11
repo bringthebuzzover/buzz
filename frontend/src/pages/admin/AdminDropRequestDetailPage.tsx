@@ -609,6 +609,7 @@ function DraftEditor({
           </span>
         }
         description={<RequestBrief ticket={ticket} />}
+        descriptionClassName="mt-4"
         actions={headerActions}
         align="start"
       />
