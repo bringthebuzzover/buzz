@@ -110,6 +110,70 @@ describe("AdminDropRequestDetailPage", () => {
     expect(container.querySelector('[data-testid="draft-close-at"]')).toBeTruthy();
   });
 
+  const notSetInStrip = () => {
+    const facts = container.querySelector('[data-testid="request-facts"]');
+    return Array.from(facts?.querySelectorAll("span") ?? []).filter(
+      (el) => el.textContent === "Not set",
+    ).length;
+  };
+
+  it("marks each request fact the brand left blank", () => {
+    mockUseAdminDropRequest.mockReturnValue({
+      data: {
+        ...openTicket,
+        message: "",
+        location: null,
+        targetDate: null,
+        orgCount: null,
+        unitsPerOrg: null,
+      },
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+
+    expect(notSetInStrip()).toBe(3);
+    expect(container.textContent).toContain("No message from the brand");
+    expect(container.querySelector('[data-testid="request-message"]')).toBeNull();
+  });
+
+  it("leaves facts the brand set unmarked", () => {
+    mockUseAdminDropRequest.mockReturnValue({
+      data: {
+        ...openTicket,
+        location: "Bay Area",
+        targetDate: "2026-12-25",
+        orgCount: 3,
+        unitsPerOrg: 2,
+      },
+      isPending: false,
+      isError: false,
+    });
+    renderOpenTicket();
+
+    expect(notSetInStrip()).toBe(0);
+    const facts = container.querySelector('[data-testid="request-facts"]');
+    expect(facts?.textContent).toContain("Bay Area");
+    expect(facts?.textContent).toContain("6 units");
+    expect(container.querySelector('[data-testid="request-message"]')).toBeTruthy();
+  });
+
+  it("counts the publish gate from what is missing to ready", () => {
+    renderOpenTicket();
+    const gate = () =>
+      container.querySelector('[data-testid="publish-checklist"]')?.textContent ?? "";
+
+    expect(gate()).toContain("2 of 6");
+    expect(gate()).toContain("missing title, description, hero image, location");
+
+    act(() => {
+      fillRequired(container, "https://cdn.example.test/hero.png");
+    });
+
+    expect(gate()).toContain("6 of 6");
+    expect(gate()).toContain("ready to publish");
+  });
+
   it("disables Publish until a draft exists with required fields", () => {
     container = renderWithProviders(<AdminDropRequestDetailPage />, {
       route: "/admin/requests/req-1",

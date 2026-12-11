@@ -232,21 +232,30 @@ export function Panel({
   title,
   description,
   actions,
+  headingLevel,
+  className,
   children,
 }: {
   title?: string;
   description?: string;
   actions?: ReactNode;
+  headingLevel?: 2 | 3;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <Card kind="panel" pad="none" className="mb-8 overflow-hidden">
+    <Card
+      kind="panel"
+      pad="none"
+      className={cn("mb-8 overflow-hidden", className)}
+    >
       {title && (
         <header className="px-6 pt-6">
           <CardHeader
             title={title}
             description={description}
             actions={actions}
+            headingLevel={headingLevel}
             className="mb-0"
           />
         </header>
@@ -737,14 +746,17 @@ export function FilterMultiSelect({
 export function Field({
   label,
   span = 1,
+  className,
   children,
 }: {
   label: string;
   span?: 1 | 2;
+  /** Cell padding and dividers when `Field` is the direct child of a `dl`. */
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className={cn(span === 2 && "lg:col-span-2")}>
+    <div className={cn(span === 2 && "lg:col-span-2", className)}>
       <dt className="text-xs text-quiet">{label}</dt>
       <dd className="mt-1 break-words text-sm text-primary">
         {children}

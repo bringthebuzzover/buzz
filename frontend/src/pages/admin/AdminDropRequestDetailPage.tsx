@@ -39,6 +39,7 @@ import {
   ErrorNote,
   Field,
   FieldGrid,
+  Panel,
   QueryState,
   StatusPill,
 } from "../../components/admin/AdminPrimitives";
@@ -58,6 +59,7 @@ import {
   type DropFormState,
 } from "../../components/admin/DropForm";
 import { cn } from "../../theme/cn";
+import { focusRingClass } from "../../theme/controls";
 
 /**
  * Copy logistics the brand already named. The org-facing description is left
@@ -140,13 +142,13 @@ function requiredReady(form: DropFormState): boolean {
   );
 }
 
-type ChecklistItem = { key: string; label: string; short: string; done: boolean };
+type ChecklistItem = { key: string; short: string; done: boolean };
 
 /**
- * The publish gate, itemised. Mirrors what Save and the shared parser actually
- * require, so "6 of 6" means the button will fire rather than merely look
- * ready. `short` is the name used in the one-line "missing …" summary; the
- * window is a single entry because it is a single control.
+ * The publish gate, itemised. `short` is the name used in the one-line
+ * "missing …" summary; the window is a single entry because it is a single
+ * control. The shared parser still has the final word on save: it also checks
+ * the window order and the optional unit count.
  */
 function publishChecklist(form: DropFormState): ChecklistItem[] {
   const openMs = new Date(form.openAt).getTime();
@@ -155,32 +157,28 @@ function publishChecklist(form: DropFormState): ChecklistItem[] {
     Number.isFinite(openMs) && Number.isFinite(closeMs) && openMs < closeMs;
   const capacity = Number(form.capacity);
   return [
-    { key: "title", label: "Title", short: "title", done: form.title.trim().length > 0 },
+    { key: "title", short: "title", done: form.title.trim().length > 0 },
     {
       key: "description",
-      label: "Description",
       short: "description",
       done: form.description.trim().length > 0,
     },
     {
       key: "image",
-      label: "Hero image",
       short: "hero image",
       done: isValidHeroImage(form.image.trim()),
     },
     {
       key: "location",
-      label: "Location",
       short: "location",
       done: form.location.trim().length > 0,
     },
     {
       key: "capacity",
-      label: "Capacity",
       short: "capacity",
       done: Number.isInteger(capacity) && capacity >= 1,
     },
-    { key: "window", label: "Apply window", short: "dates", done: windowReady },
+    { key: "window", short: "dates", done: windowReady },
   ];
 }
 
@@ -197,9 +195,9 @@ function NotSet({ children = "Not set" }: { children?: ReactNode }) {
 /** One decision fact in the strip: the kit's label/value pair, in a cell. */
 function AskFact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="px-4 py-3">
-      <Field label={label}>{children}</Field>
-    </div>
+    <Field label={label} className="px-4 py-3">
+      {children}
+    </Field>
   );
 }
 
@@ -350,14 +348,12 @@ function DraftHeader({
 
 function PublishedDropSummary({ drop }: { drop: AdminDropDetail }) {
   return (
-    <Card kind="panel" pad="none" className="overflow-hidden">
-      <header className="px-6 pt-6">
-        <h2 className={TEXT.h3}>Published</h2>
-        <p className={cn(TEXT.meta, "mt-1")}>
-          Creative and logistics live on drop detail. This ticket stays the intake
-          record.
-        </p>
-      </header>
+    <Panel
+      title="Published"
+      description="Creative and logistics live on drop detail. This ticket stays the intake record."
+      headingLevel={2}
+      className="overflow-hidden"
+    >
       <FieldGrid>
         <Field label="Title">{drop.title}</Field>
         <Field label="Location">{drop.location}</Field>
@@ -374,7 +370,7 @@ function PublishedDropSummary({ drop }: { drop: AdminDropDetail }) {
           Open drop config
         </Link>
       </div>
-    </Card>
+    </Panel>
   );
 }
 
@@ -384,7 +380,7 @@ function RequestKicker({ ticket }: { ticket: AdminDropRequest }) {
     <>
       <Link
         to={`/admin/brands/${ticket.brandId}`}
-        className="hover:underline"
+        className={cn("hover:underline", focusRingClass)}
       >
         {ticket.brandName}
       </Link>
@@ -489,6 +485,9 @@ function DraftEditor({
       const body = parseDropForm(form);
       if (drop) {
         await patch.mutateAsync(body);
+        // The saved draft now holds these values: "nothing is saved" would be
+        // false until the refetch lands.
+        setPrefilled([]);
         setNotice("Draft updated.");
       } else {
         const created = (await create.mutateAsync({
@@ -497,6 +496,7 @@ function DraftEditor({
           ...body,
         })) as AdminDropDetail | undefined;
         if (created?.id) setMinted(created);
+        setPrefilled([]);
         setNotice("Draft saved. You can publish when ready.");
       }
     } catch (err) {
@@ -539,7 +539,7 @@ function DraftEditor({
       {drop ? (
         <Link
           to={`/admin/drops/${drop.id}`}
-          className="text-xs text-quiet hover:text-accent"
+          className={cn("text-xs text-quiet hover:text-accent", focusRingClass)}
         >
           Open drop detail
         </Link>

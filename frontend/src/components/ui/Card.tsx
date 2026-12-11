@@ -39,11 +39,14 @@ export function CardHeader({
   description,
   actions,
   className,
+  headingLevel = 3,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   className?: string;
+  /** `2` when the card title is the page title block's only heading below `h1`. */
+  headingLevel?: 2 | 3;
 }) {
   return (
     <div className={cn("mb-4 flex flex-wrap items-start justify-between gap-4", className)}>
@@ -54,7 +57,11 @@ export function CardHeader({
        * lg the title keeps its natural width and the actions wrap beneath it.
        */}
       <div className="lg:min-w-0 lg:flex-1">
-        <h3 className={TEXT.h3}>{title}</h3>
+        {headingLevel === 2 ? (
+          <h2 className={TEXT.h3}>{title}</h2>
+        ) : (
+          <h3 className={TEXT.h3}>{title}</h3>
+        )}
         {description && (
           <p className={cn(TEXT.meta, "mt-1 max-w-prose")}>{description}</p>
         )}
