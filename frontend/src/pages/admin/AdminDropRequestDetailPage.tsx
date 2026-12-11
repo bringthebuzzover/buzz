@@ -37,10 +37,13 @@ import {
   ActionButton,
   AdminBackLink,
   ErrorNote,
+  Field,
+  FieldGrid,
   QueryState,
   StatusPill,
 } from "../../components/admin/AdminPrimitives";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { Chip } from "../../components/ui/Chip";
 import { formatDate } from "../../components/admin/labels";
 import { SuccessBanner } from "../../components/forms/controls";
 import { Card } from "../../components/ui/Card";
@@ -95,12 +98,6 @@ function prefillLabels(ticket: AdminDropRequest): string[] {
   if (ticket.orgCount != null) out.push("capacity");
   if (ticket.orgCount != null && ticket.unitsPerOrg != null) out.push("total units");
   return out;
-}
-
-function display(value: string | number | null | undefined): string {
-  if (value == null) return "—";
-  const text = String(value).trim();
-  return text || "—";
 }
 
 function formatTargetDate(iso: string | null | undefined): string {
@@ -187,12 +184,21 @@ function publishChecklist(form: DropFormState): ChecklistItem[] {
   ];
 }
 
-/** One decision fact in the strip. */
+/**
+ * A request value the brand left blank. "Not set" is the admin panel's existing
+ * wording for an empty field; the chip is what it lacked — a mark, in the pen's
+ * attention tone (yellow outline, no fill), so an empty fact cannot be mistaken
+ * for a fact that simply reads quietly.
+ */
+function NotSet({ children = "Not set" }: { children?: ReactNode }) {
+  return <Chip tone="pending">{children}</Chip>;
+}
+
+/** One decision fact in the strip: the kit's label/value pair, in a cell. */
 function AskFact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="px-4 py-3">
-      <dt className="text-xs text-quiet">{label}</dt>
-      <dd className="mt-0.5 text-sm font-medium text-primary">{children}</dd>
+      <Field label={label}>{children}</Field>
     </div>
   );
 }
@@ -214,23 +220,29 @@ function AskStrip({ ticket }: { ticket: AdminDropRequest }) {
       data-testid="request-facts"
     >
       <AskFact label="Live by">
-        {formatTargetDate(ticket.targetDate)}
-        {days != null ? (
-          <span
-            className={cn(
-              "ml-2 text-xs font-normal",
-              days < 0 ? "text-accent" : "text-quiet",
-            )}
-          >
-            {days < 0
-              ? `${-days} ${-days === 1 ? "day" : "days"} overdue`
-              : days === 0
-                ? "today"
-                : days === 1
-                  ? "tomorrow"
-                  : `in ${days} days`}
-          </span>
-        ) : null}
+        {ticket.targetDate ? (
+          <>
+            {formatTargetDate(ticket.targetDate)}
+            {days != null ? (
+              <span
+                className={cn(
+                  "ml-2 text-xs font-normal",
+                  days < 0 ? "text-accent" : "text-quiet",
+                )}
+              >
+                {days < 0
+                  ? `${-days} ${-days === 1 ? "day" : "days"} overdue`
+                  : days === 0
+                    ? "today"
+                    : days === 1
+                      ? "tomorrow"
+                      : `in ${days} days`}
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <NotSet />
+        )}
       </AskFact>
       <AskFact label="Allocation">
         {total != null ? (
@@ -245,10 +257,12 @@ function AskStrip({ ticket }: { ticket: AdminDropRequest }) {
             {orgs} {orgs === 1 ? "org" : "orgs"}
           </span>
         ) : (
-          "—"
+          <NotSet />
         )}
       </AskFact>
-      <AskFact label="Location">{display(ticket.location)}</AskFact>
+      <AskFact label="Location">
+        {ticket.location?.trim() ? ticket.location : <NotSet />}
+      </AskFact>
     </dl>
   );
 }
@@ -297,9 +311,18 @@ function DraftHeader({
               <span className="tabular-nums text-primary">
                 {done} of {checklist.length}
               </span>
-              {allDone
-                ? " · ready to publish"
-                : ` · missing ${missing.map((item) => item.short).join(", ")}`}
+              {allDone ? (
+                <span className="text-primary"> · ready to publish</span>
+              ) : (
+                <>
+                  {" · missing "}
+                  {/* Accent, because these are the things standing between the
+                      admin and Publish. Quiet grey made them look like help. */}
+                  <span className="text-accent">
+                    {missing.map((item) => item.short).join(", ")}
+                  </span>
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -335,22 +358,13 @@ function PublishedDropSummary({ drop }: { drop: AdminDropDetail }) {
           record.
         </p>
       </header>
-      <dl className="grid grid-cols-1 gap-5 px-6 py-5 sm:grid-cols-3">
-        <div>
-          <dt className="text-xs text-quiet">Title</dt>
-          <dd className="mt-1 text-sm text-primary">{drop.title}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-quiet">Location</dt>
-          <dd className="mt-1 text-sm text-primary">{drop.location}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-quiet">Published</dt>
-          <dd className="mt-1 text-sm text-primary">
-            {drop.publishedAt != null ? formatDate(drop.publishedAt) : "—"}
-          </dd>
-        </div>
-      </dl>
+      <FieldGrid>
+        <Field label="Title">{drop.title}</Field>
+        <Field label="Location">{drop.location}</Field>
+        <Field label="Published">
+          {drop.publishedAt != null ? formatDate(drop.publishedAt) : "—"}
+        </Field>
+      </FieldGrid>
       <div className="border-t border-line px-6 py-4">
         <p className="whitespace-pre-wrap text-sm text-primary">{drop.description}</p>
         <Link
@@ -395,7 +409,12 @@ function RequestBrief({ ticket }: { ticket: AdminDropRequest }) {
   const notes = ticket.notes?.trim();
 
   return (
-    <span className="block border-l-2 border-buzz-yellowLine pl-4">
+    <span
+      className={cn(
+        "block",
+        message && "border-l-2 border-buzz-yellowLine pl-4",
+      )}
+    >
       {message ? (
         <span
           className="block whitespace-pre-wrap text-buzzBody leading-relaxed text-primary"
@@ -404,7 +423,7 @@ function RequestBrief({ ticket }: { ticket: AdminDropRequest }) {
           {message}
         </span>
       ) : (
-        <span className={cn("block", TEXT.meta)}>The brand left no message.</span>
+        <NotSet>No message from the brand</NotSet>
       )}
       {line ? (
         <span className="mt-2 block text-buzzLabel text-buzz-inkMuted">{line}</span>
