@@ -140,7 +140,7 @@ export default function OrgTikTokConnectionSection({
     }
   };
 
-  if (!tiktokEnabled) {
+  if (!tiktokEnabled && !disabled) {
     return (
       <Card
         kind="panel"
