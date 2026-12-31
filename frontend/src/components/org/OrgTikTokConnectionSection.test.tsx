@@ -130,7 +130,8 @@ describe("OrgTikTokConnectionSection", () => {
     expect(container.querySelector('[data-testid="org-tiktok-finish-in-app"]')).toBeTruthy();
   });
 
-  it("shows the manual handle when OAuth is disabled without verified or connect controls", () => {
+  it.each([true, false])("shows the disabled manual handle without verified or connect controls (flag %s)", (enabled) => {
+    mockTikTokFlag.enabled = enabled;
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
         status="disabled"
@@ -151,7 +152,8 @@ describe("OrgTikTokConnectionSection", () => {
     );
   });
 
-  it("shows placeholder and Add handle when OAuth is disabled and no handle is set", () => {
+  it.each([true, false])("shows placeholder and Add handle when disabled with no handle (flag %s)", (enabled) => {
+    mockTikTokFlag.enabled = enabled;
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
         status="disabled"
@@ -167,10 +169,13 @@ describe("OrgTikTokConnectionSection", () => {
     );
   });
 
-  it.each([
-    ["  @next_club  ", "next_club"],
-    ["   ", null],
-  ])("edits and saves manual handle %p when OAuth is disabled", async (draft, expected) => {
+  it.each<[boolean, string, string | null]>([
+    [true, "  @next_club  ", "next_club"],
+    [true, "   ", null],
+    [false, "  @next_club  ", "next_club"],
+    [false, "   ", null],
+  ])("edits and saves disabled manual handle (flag %s, draft %p)", async (enabled, draft, expected) => {
+    mockTikTokFlag.enabled = enabled;
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
         status="disabled"
@@ -202,7 +207,8 @@ describe("OrgTikTokConnectionSection", () => {
     expect(container.querySelector('[data-testid="org-tiktok-manual-form"]')).toBeNull();
   });
 
-  it("cancels manual handle editing without saving", () => {
+  it.each([true, false])("cancels manual handle editing without saving (flag %s)", (enabled) => {
+    mockTikTokFlag.enabled = enabled;
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
         status="disabled"
@@ -230,7 +236,8 @@ describe("OrgTikTokConnectionSection", () => {
     );
   });
 
-  it("surfaces save error and stays in edit mode when manual handle update fails", async () => {
+  it.each([true, false])("surfaces manual save error and stays in edit mode (flag %s)", async (enabled) => {
+    mockTikTokFlag.enabled = enabled;
     mockUpdateProfile.mutateAsync.mockRejectedValue(
       new ApiError("VALIDATION_ERROR", "Handle is invalid.", 422),
     );
@@ -262,7 +269,8 @@ describe("OrgTikTokConnectionSection", () => {
     expect(container.querySelector('[data-testid="org-tiktok-manual-form"]')).toBeTruthy();
   });
 
-  it("hides actions while viewing as", () => {
+  it.each([true, false])("hides actions while viewing as (flag %s)", (enabled) => {
+    mockTikTokFlag.enabled = enabled;
     mockAuthUser.impersonatedBy = "admin-id";
     const { container } = renderWithProviders(
       <OrgTikTokConnectionSection
@@ -280,7 +288,7 @@ describe("OrgTikTokConnectionSection", () => {
     );
   });
 
-  it.each(["unlinked", "disabled", "connected", "reconnect_required"] as const)(
+  it.each(["unlinked", "connected", "reconnect_required"] as const)(
     "keeps the card slot with no handle and no actions when flag is false (%s)",
     (status) => {
       mockTikTokFlag.enabled = false;
@@ -293,6 +301,7 @@ describe("OrgTikTokConnectionSection", () => {
       );
       expect(container.querySelector('[data-testid="org-tiktok-section"]')).toBeTruthy();
       expect(container.textContent).toContain("TikTok identity");
+      expect(container.textContent).toContain("Not available.");
       expect(container.textContent).not.toContain("manual_club");
       expect(container.querySelector('[data-testid="org-tiktok-linked-handle"]')).toBeNull();
       expect(container.querySelector('[data-testid="org-tiktok-manual-handle"]')).toBeNull();

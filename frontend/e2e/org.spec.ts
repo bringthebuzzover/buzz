@@ -168,6 +168,57 @@ test("org campaign detail shows per-org tracking links", async ({ page }) => {
   await expect(links.first()).toHaveAttribute("href", /ups\.com|fedex\.com/);
 });
 
+test("org saves and clears a manual TikTok handle with the public flag off", async ({ page }) => {
+  await page.route("**/api/config", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const json = await response.json();
+    json.data.features = { ...json.data.features, tiktok_identity: false };
+    await route.fulfill({ response, json });
+  });
+  await page.goto("/org/profile");
+  await waitForAuthSettled(page, "org");
+  const edit = page.getByTestId("org-tiktok-edit-handle");
+  await expect(edit).toBeEnabled();
+  const handle = page.getByTestId("org-tiktok-manual-handle");
+  const initialHandle = await handle.innerText();
+  const orgName = page.getByLabel("Organization name", { exact: true });
+  const initialName = await orgName.inputValue();
+  const saveHandle = async (value: string) => {
+    await edit.click();
+    await page.getByTestId("org-tiktok-manual-handle-input").fill(value);
+    await page.getByTestId("org-tiktok-save-handle").click();
+    await expect(handle).toHaveText(value.trim() || "—");
+  };
+  let cleared = false;
+  try {
+    await orgName.fill("Unsaved Test Org");
+    await saveHandle("  @e2e_manual_club  ");
+    await expect(orgName).toHaveValue("Unsaved Test Org");
+    await page.reload();
+    await expect(handle).toHaveText("@e2e_manual_club");
+    await expect(orgName).toHaveValue(initialName);
+    await saveHandle("");
+    await page.reload();
+    await expect(handle).toHaveText("—");
+    cleared = true;
+  } finally {
+    if (!cleared || initialHandle !== "—") {
+      try {
+        await page.reload();
+        if ((await handle.innerText()) !== initialHandle) {
+          await saveHandle(initialHandle === "—" ? "" : initialHandle);
+          await page.reload();
+          await expect(handle).toHaveText(initialHandle);
+        }
+      } catch (error) {
+        if (cleared) throw error;
+        console.error("Failed to restore the initial TikTok handle:", error);
+      }
+    }
+  }
+});
+
 test("org profile requests Instagram change via modal", async ({ page }) => {
   await page.goto("/org/profile");
   await waitForAuthSettled(page, "org");
