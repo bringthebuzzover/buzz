@@ -474,6 +474,7 @@ async def build_user_response(db: AsyncSession, user: User) -> UserResponse:
     # Imported lazily: app.deps.auth imports this module, so a module-level
     # import would be circular.
     from app.deps.auth import impersonated_by, impersonation_readonly
+    from app.services.test_org_session import get_test_org_session
 
     connect_action = await org_connect_action(db, user)
     admin_id = impersonated_by(user)
@@ -489,8 +490,12 @@ async def build_user_response(db: AsyncSession, user: User) -> UserResponse:
         # bounce that admin into the Connect flow, which impersonation cannot
         # complete, and the same session would route differently before and
         # after this response.
-        instagram_reconnect_required=connect_action == "switch" and not admin_id,
-        instagram_connect_required=connect_action == "initial" and not admin_id,
+        instagram_reconnect_required=(
+            connect_action == "switch" and not admin_id and get_test_org_session(user) is None
+        ),
+        instagram_connect_required=(
+            connect_action == "initial" and not admin_id and get_test_org_session(user) is None
+        ),
         impersonated_by=uuid.UUID(admin_id) if admin_id else None,
         impersonation_readonly=impersonation_readonly(user) if admin_id else None,
     )
@@ -505,6 +510,7 @@ async def issue_token_pair(
     user: User,
     *,
     expected_version: int | None = None,
+    test_org: jwt.TestOrgSession | None = None,
 ) -> tuple[str, str]:
     """Bump ``token_version``, then mint ``(access_token, refresh_token)``.
 
@@ -528,9 +534,15 @@ async def issue_token_pair(
     await db.refresh(user, with_for_update=True)
     if expected_version is not None and (user.token_version or 0) != expected_version:
         raise StaleRefreshToken()
+    if test_org is not None:
+        from app.services.test_org_session import validate_test_org_session
+
+        await validate_test_org_session(db, user, test_org)
     bump_token_version(user)
     await db.commit()
     ver = user.token_version or 0
-    access = jwt.create_access_token(user.id, user.portal_role, user.status, token_version=ver)
-    refresh = jwt.create_refresh_token(user.id, token_version=ver)
+    access = jwt.create_access_token(
+        user.id, user.portal_role, user.status, token_version=ver, test_org=test_org
+    )
+    refresh = jwt.create_refresh_token(user.id, token_version=ver, test_org=test_org)
     return access, refresh

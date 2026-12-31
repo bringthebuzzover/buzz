@@ -25,6 +25,7 @@ from app import errors
 from app.config import settings
 from app.deps.db import engine
 from app.exceptions import BuzzAPIException
+from app.flags import misconfigured_flags
 from app.response import APIResponse, api_error_response
 from app.routes.admin import router as admin_router
 from app.routes.auth import router as auth_router
@@ -36,6 +37,7 @@ from app.routes.health import router as health_router
 from app.routes.orgs import router as orgs_router
 from app.services.address import close_address_client
 from app.services.instagram import close_instagram_client
+from app.services.tiktok import close_tiktok_client
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +73,22 @@ ALLOWED_ORIGINS = _allowed_origins()
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Dispose the async engine cleanly on shutdown."""
 
+    # A flag enabled for this environment but missing its credentials is a
+    # deploy bug: the feature would silently do nothing. Warn loudly at boot
+    # rather than failing the health probe (which would take down a healthy
+    # API over a configuration gap).
+    broken = misconfigured_flags()
+    if broken:
+        logger.warning(
+            "feature flags enabled without configuration: %s",
+            ", ".join(flag.value for flag in broken),
+        )
+
     try:
         yield
     finally:
         await close_instagram_client()
+        await close_tiktok_client()
         await close_address_client()
         await engine.dispose()
 

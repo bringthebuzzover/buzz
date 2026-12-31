@@ -6,7 +6,8 @@
  * pending-swap APIs (not PATCH). Follower count is Graph-owned (read-only).
  * Other fields PATCH via `/api/orgs/me`.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { userFacingApiError } from "../../api/userFacingError";
 import {
@@ -23,6 +24,7 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { StatePanel } from "../../components/ui/StatePanel";
 import { fieldClass, fieldLabelClass } from "../../theme/controls";
 import { cn } from "../../theme/cn";
+import { useFeatureFlag } from "../../api/hooks/useFeatureFlags";
 import {
   useOrgProfile,
   useUpdateOrgProfile,
@@ -44,10 +46,28 @@ import {
   requireNonBlank,
   unwrapParsed,
 } from "../../utils/formValidation";
+import OrgTikTokConnectionSection from "../../components/org/OrgTikTokConnectionSection";
+import TikTokConnectModal, {
+  tiktokStageFromStatus,
+  type TikTokModalStage,
+} from "../../components/org/TikTokConnectModal";
+import {
+  readTikTokReceipt,
+  type TikTokReceipt,
+} from "../../utils/tiktokReceipt";
+import {
+  isTikTokLinkedStatus,
+} from "../../types/orgTikTok";
 
 export default function OrgPortalProfilePage() {
   const { data, isLoading, error: loadError } = useOrgProfile();
-  const update = useUpdateOrgProfile();
+  const { enabled: tiktokEnabled } = useFeatureFlag("tiktok_identity");
+  const handleOnlyProfile = useRef<typeof data>();
+  const update = useUpdateOrgProfile((profile, payload) => {
+    if (Object.keys(payload).length === 1 && "tiktokHandle" in payload) {
+      handleOnlyProfile.current = profile;
+    }
+  });
   const queryClient = useQueryClient();
   const hasExistingAddress = Boolean(
     data?.shippingLine1 || data?.deliveryAddress?.trim(),
@@ -55,7 +75,6 @@ export default function OrgPortalProfilePage() {
 
   const [orgName, setOrgName] = useState("");
   const [university, setUniversity] = useState("");
-  const [tiktokHandle, setTiktokHandle] = useState("");
   const [memberCount, setMemberCount] = useState("");
   const [category, setCategory] = useState<OrgCategory | "">("");
   const [contactName, setContactName] = useState("");
@@ -63,12 +82,23 @@ export default function OrgPortalProfilePage() {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+  // TikTok connect lives in a modal. It reopens after the OAuth redirect when
+  // the callback sends us back with a result, so the user sees the outcome
+  // where they started rather than a separate screen.
+  const [tiktokModal, setTiktokModal] = useState<TikTokModalStage | null>(null);
+  // The modal clears the marker itself; the page only reads it.
+  const [searchParams] = useSearchParams();
+  const tiktokError = searchParams.get("tiktokError");
+  // The receipt binds the confirm question (and any discard) to the exact
+  // account this navigation created. Read once, then cleared.
+  const [tiktokReceipt, setTiktokReceipt] = useState<TikTokReceipt | null>(null);
+  // Guards the single-use receipt against a second effect run.
+  const receiptReadRef = useRef(false);
 
   useEffect(() => {
-    if (!data) return;
+    if (!data || data === handleOnlyProfile.current) return;
     setOrgName(data.orgName);
     setUniversity(data.university);
-    setTiktokHandle(data.tiktokHandle ?? "");
     setMemberCount(data.memberCount != null ? String(data.memberCount) : "");
     setCategory((data.category as OrgCategory | null) ?? "");
     setContactName(data.contactName ?? "");
@@ -81,6 +111,23 @@ export default function OrgPortalProfilePage() {
       placeId: "",
     });
   }, [data]);
+
+  useEffect(() => {
+    if (!tiktokEnabled || !data || tiktokModal !== null) return;
+    // Resume the connect modal after the OAuth redirect: a success marker shows
+    // the result card, an error marker shows the failure inside the same modal.
+    const stage = tiktokStageFromStatus(searchParams.get("tiktok"), Boolean(tiktokError));
+    if (stage) {
+      // Read the receipt at most once. A second effect run (React StrictMode in
+      // development) would otherwise read the already-cleared key, get null, and
+      // overwrite the real receipt — silently dropping the confirm question.
+      if (stage === "success" && !receiptReadRef.current) {
+        receiptReadRef.current = true;
+        setTiktokReceipt(readTikTokReceipt());
+      }
+      setTiktokModal(stage);
+    }
+  }, [tiktokEnabled, data, searchParams, tiktokError, tiktokModal]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,11 +171,6 @@ export default function OrgPortalProfilePage() {
     const payload: OrgProfileUpdate = {};
     if (parsedName !== data.orgName) payload.orgName = parsedName;
     if (parsedUni !== data.university) payload.university = parsedUni;
-
-    const nextTiktok = tiktokHandle.trim() || null;
-    if (nextTiktok !== (data.tiktokHandle ?? null)) {
-      payload.tiktokHandle = nextTiktok;
-    }
 
     if (parsedMembers !== (data.memberCount ?? null)) {
       payload.memberCount = parsedMembers;
@@ -199,6 +241,15 @@ export default function OrgPortalProfilePage() {
     );
   }
 
+  const saveManualTiktokHandle = async (nextHandle: string | null) => {
+    if (!data) return;
+    if (!isTikTokLinkedStatus(data.tiktokConnectionStatus)) {
+      if (nextHandle !== (data.tiktokHandle ?? null)) {
+        await update.mutateAsync({ tiktokHandle: nextHandle });
+      }
+    }
+  };
+
   const igHandle = data.instagramHandle
     ? `@${data.instagramHandle.replace(/^@/, "")}`
     : "—";
@@ -209,20 +260,36 @@ export default function OrgPortalProfilePage() {
       {header}
 
       <div className="flex flex-col gap-6">
-        <div className="grid items-start gap-6 md:grid-cols-2">
-          <IgChangeRequestPanel
-            currentHandle={igHandle.replace(/^@/, "")}
-            connectEmail={data.eduEmail}
-          />
-          <EduEmailRotatePanel
-            liveEmail={data.eduEmail}
-            pendingEmail={data.pendingEduEmail}
-            onChanged={() => queryClient.invalidateQueries({ queryKey: ["org-profile"] })}
-          />
+        <div className="grid items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="md:col-span-2 lg:col-span-1">
+            <EduEmailRotatePanel
+              liveEmail={data.eduEmail}
+              pendingEmail={data.pendingEduEmail}
+              onChanged={() => queryClient.invalidateQueries({ queryKey: ["org-profile"] })}
+            />
+          </div>
+          <div className="min-w-0">
+            <IgChangeRequestPanel
+              currentHandle={igHandle.replace(/^@/, "")}
+              connectEmail={data.eduEmail}
+            />
+          </div>
+          <div className="min-w-0">
+            <OrgTikTokConnectionSection
+              status={data.tiktokConnectionStatus}
+              effectiveHandle={data.tiktokHandle}
+              onConnect={() => setTiktokModal("handle")}
+              onSaveManualHandle={saveManualTiktokHandle}
+            />
+          </div>
         </div>
         <IgPreviousAccountBanner />
 
-        <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-6">
+        <form
+          id="org-profile-form"
+          onSubmit={(e) => void onSubmit(e)}
+          className="flex flex-col gap-6"
+        >
           {error ? <ErrorBanner>{error}</ErrorBanner> : null}
 
           <Card kind="panel" pad="card">
@@ -246,19 +313,6 @@ export default function OrgPortalProfilePage() {
                 placeholder="Your University"
                 required
                 error={fieldErrors.university}
-              />
-
-              <TextField
-                id="org-profile-tiktok"
-                label={
-                  <>
-                    TikTok handle{" "}
-                    <span className="font-normal text-quiet">(optional)</span>
-                  </>
-                }
-                value={tiktokHandle}
-                onChange={(e) => setTiktokHandle(e.target.value)}
-                placeholder="@yourorg"
               />
 
               <div>
@@ -298,17 +352,15 @@ export default function OrgPortalProfilePage() {
                 ))}
               </Select>
 
-              <div className="md:col-span-2">
-                <TextField
-                  id="org-profile-contact-name"
-                  label="Contact name"
-                  value={contactName}
-                  onChange={(e) => setContactName(e.target.value)}
-                  placeholder="First Last"
-                  required
-                  error={fieldErrors.contactName}
-                />
-              </div>
+              <TextField
+                id="org-profile-contact-name"
+                label="Contact name"
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                placeholder="First Last"
+                required
+                error={fieldErrors.contactName}
+              />
             </div>
           </Card>
 
@@ -338,6 +390,22 @@ export default function OrgPortalProfilePage() {
           ) : null}
         </form>
       </div>
+
+      {tiktokEnabled && tiktokModal ? (
+        <TikTokConnectModal
+          initialStage={tiktokModal}
+          hasConnection={isTikTokLinkedStatus(data.tiktokConnectionStatus)}
+          tiktokProfile={data.tiktokProfile}
+          effectiveHandle={data.tiktokHandle}
+          initialError={tiktokError}
+          connectMode={tiktokReceipt?.mode ?? null}
+          confirmOpenId={tiktokReceipt?.openId ?? null}
+          onClose={() => {
+            setTiktokModal(null);
+            setTiktokReceipt(null);
+          }}
+        />
+      ) : null}
     </PageShell>
   );
 }

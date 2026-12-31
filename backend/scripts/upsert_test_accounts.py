@@ -51,6 +51,7 @@ from sqlalchemy import select  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 from app.config import settings  # noqa: E402
+from app.constants import TEST_ORG_ID, TEST_ORG_USER_ID  # noqa: E402
 from app.deps.db import async_session_factory, engine  # noqa: E402
 from app.models import Brand, Organization, User  # noqa: E402
 from app.models.enums import (  # noqa: E402
@@ -66,8 +67,8 @@ from app.timeutils import utcnow  # noqa: E402
 ADMIN_ID = uuid.UUID(int=9001)
 BRAND_USER_ID = uuid.UUID(int=9002)
 BRAND_ID = uuid.UUID(int=9003)
-ORG_USER_ID = uuid.UUID(int=9004)
-ORG_ID = uuid.UUID(int=9005)
+ORG_USER_ID = TEST_ORG_USER_ID
+ORG_ID = TEST_ORG_ID
 
 ADMIN_EMAIL = "admin@bringthebuzzover.com"
 BRAND_EMAIL = "test-brand@bringthebuzzover.com"

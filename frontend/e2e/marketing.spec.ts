@@ -362,3 +362,51 @@ test("unmatched public URL shows a 404 with marketing chrome", async ({
   await expect(page.getByRole("navigation").first()).toBeVisible();
   await expect(page.locator("main")).not.toBeEmpty();
 });
+
+test("mobile layout hides secondary chrome and opens the join chooser from the home dock", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+
+  await expect(page.getByRole("link", { name: /see how organizations join/i })).toBeHidden();
+  await expect(page.getByRole("link", { name: /see how brands run a campaign/i })).toBeHidden();
+
+  // The home footer renders without its CTA block (`showCta={false}`), so the
+  // large address is not in the DOM here at all. Asserting it on `/` would pass
+  // for the wrong reason; the real mobile hide is checked on `/for-orgs` below,
+  // where the CTA block does mount.
+  const footer = page.getByRole("contentinfo");
+  await expect(footer.getByRole("link", { name: "Email", exact: true })).toBeVisible();
+
+  const joinDock = page.getByRole("button", { name: "Join us", exact: true });
+  await expect(joinDock).toBeVisible();
+  await joinDock.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Organization", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Brand", { exact: true })).toBeVisible();
+
+  await page.goto("/for-orgs");
+  await expect(page.locator('div.fixed a[href="/org/apply"]')).toHaveText(
+    "Join as a student organization",
+  );
+  // `/for-orgs` mounts the footer CTA block, so the bare address IS in the DOM
+  // here. That makes this the assertion that actually proves `max-md:hidden`.
+  await expect(
+    page.getByRole("contentinfo").getByRole("link", { name: "hello@bringthebuzzover.com" }),
+  ).toBeHidden();
+
+  await page.goto("/for-brands");
+  await expect(page.locator('div.fixed a[href="/brand/apply"]')).toHaveText("Apply as a brand");
+
+  await page.goto("/terms");
+  await expect(page.getByRole("navigation", { name: "On this page" })).toBeHidden();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByRole("navigation", { name: "On this page" })).toBeVisible();
+  await page.goto("/for-brands");
+  await expect(
+    page.getByRole("contentinfo").getByRole("link", { name: "hello@bringthebuzzover.com" }),
+  ).toBeVisible();
+});

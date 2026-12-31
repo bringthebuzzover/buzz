@@ -515,7 +515,9 @@ function HalfBlock({ kicker, title, support, action, quiet, divided }: Half & { 
           <Link
             to={quiet.to}
             className={cn(
-              "text-sm",
+              // Phones get the single primary action; the secondary "see how"
+              // path would put two competing links in the same thumb reach.
+              "max-md:hidden text-sm",
               MOTION.interactiveLink,
               focusRingClass,
             )}

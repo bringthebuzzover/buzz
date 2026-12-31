@@ -52,7 +52,9 @@ export default function LegalLayout({
       <div className="mt-16 flex flex-col gap-12 lg:mt-24 lg:flex-row lg:items-start lg:gap-16">
         <nav
           aria-label="On this page"
-          className="lg:sticky lg:top-28 lg:w-[260px] lg:shrink-0"
+          // A phone reader scrolls the document; a jump list of six anchors is
+          // just a detour before the first paragraph.
+          className="max-md:hidden lg:sticky lg:top-28 lg:w-[260px] lg:shrink-0"
         >
           <p className="mb-4 text-sm font-medium text-primary">On this page</p>
           <ul className="space-y-3">

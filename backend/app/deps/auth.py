@@ -31,6 +31,11 @@ from app.models.user import User
 from app.security import jwt
 from app.services.instagram import InstagramClient, get_instagram_client
 from app.services.instagram_token import maybe_refresh_on_login
+from app.services.test_org_session import (
+    get_test_org_session,
+    set_test_org_session,
+    validate_test_org_session,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +116,12 @@ async def _load_user_from_bearer(
         )
         raise _unauthorized("This session has been revoked. Please sign in again.")
 
+    if payload.test_org is not None:
+        if payload.imp:
+            raise _unauthorized("Invalid test organization session.")
+        await validate_test_org_session(db, user, payload.test_org)
+    set_test_org_session(user, payload.test_org)
+
     # Impersonation lives entirely in the token — no schema, no server session.
     # The attributes are transient (never flushed) and let /me + the read-only
     # gate below see who is really behind the request. Bind to the admin's
@@ -164,9 +175,10 @@ async def get_current_user(
     """
 
     user = await _load_user_from_bearer(authorization, db, request.method)
-    # Impersonation must not rotate or reject on the target's IG token — View as
-    # is for diagnosis, including orgs whose token already expired.
-    if impersonated_by(user) is None:
+    # Impersonation and test-org sessions must not rotate or reject on the
+    # target's IG token — View as is for diagnosis, and test-org sessions do
+    # not depend on Instagram credentials.
+    if impersonated_by(user) is None and get_test_org_session(user) is None:
         await maybe_refresh_on_login(user, background_tasks, ig)
     return user
 
@@ -227,6 +239,16 @@ def require_status(
     return _dep
 
 
+def has_org_portal_credentials(user: User) -> bool:
+    """Whether an active org user satisfies the portal credential gate."""
+
+    return (
+        bool(user.instagram_user_id and user.instagram_access_token)
+        or impersonated_by(user) is not None
+        or get_test_org_session(user) is not None
+    )
+
+
 def require_active_role(role: PortalRole) -> Callable[[User], Awaitable[User]]:
     """Combined gate: the user must have ``role`` AND be ``active``."""
 
@@ -243,11 +265,7 @@ def require_active_role(role: PortalRole) -> Callable[[User], Awaitable[User]]:
                 message="Your account is not active.",
                 status_code=403,
             )
-        if (
-            role == PortalRole.ORG
-            and impersonated_by(user) is None
-            and not (user.instagram_user_id and user.instagram_access_token)
-        ):
+        if role == PortalRole.ORG and not has_org_portal_credentials(user):
             raise BuzzAPIException(
                 code=errors.FORBIDDEN,
                 message="Reconnect Instagram to access the organization portal.",
@@ -273,6 +291,7 @@ __all__ = [
     "set_impersonation",
     "impersonated_by",
     "impersonation_readonly",
+    "has_org_portal_credentials",
     "CurrentUser",
     "CurrentOrg",
     "CurrentBrand",

@@ -908,31 +908,33 @@ export default function AdminDropDetailPage() {
           {activeTab === "applicants" && (
             <>
               <SignupIntents intents={data.intents ?? []} />
-              <Panel title="Applicants">
-              {canLateAdd(data) && (
-                <div className="flex justify-end px-6 pb-2">
-                  <ActionButton
-                    testId="add-org-open"
-                    onClick={() => setAddOrgOpen(true)}
-                  >
-                    Add organization
-                  </ActionButton>
-                </div>
-              )}
-              <Applicants
-                dropId={data.id}
-                applicants={data.applicants}
-                unitsMode={data.totalProductUnits != null}
-              />
-              {addOrgOpen && (
-                <AddOrgToDropModal
+              <Panel
+                title="Applicants"
+                actions={
+                  canLateAdd(data) ? (
+                    <ActionButton
+                      testId="add-org-open"
+                      onClick={() => setAddOrgOpen(true)}
+                    >
+                      Add organization
+                    </ActionButton>
+                  ) : undefined
+                }
+              >
+                <Applicants
                   dropId={data.id}
-                  dropTitle={data.title}
-                  totalProductUnits={data.totalProductUnits}
                   applicants={data.applicants}
-                  onClose={() => setAddOrgOpen(false)}
+                  unitsMode={data.totalProductUnits != null}
                 />
-              )}
+                {addOrgOpen && (
+                  <AddOrgToDropModal
+                    dropId={data.id}
+                    dropTitle={data.title}
+                    totalProductUnits={data.totalProductUnits}
+                    applicants={data.applicants}
+                    onClose={() => setAddOrgOpen(false)}
+                  />
+                )}
               </Panel>
             </>
           )}

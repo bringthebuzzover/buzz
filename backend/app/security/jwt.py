@@ -30,6 +30,7 @@ from app.timeutils import utcnow
 ACCESS_TOKEN_TYPE = "access"
 REFRESH_TOKEN_TYPE = "refresh"
 OAUTH_STATE_TOKEN_TYPE = "oauth_state"
+TIKTOK_OAUTH_STATE_TOKEN_TYPE = "tiktok_oauth_state"
 VIEW_AS_TOKEN_TYPE = "view_as"
 
 # Instagram OAuth ``state.next``: public drop page only (PRODUCT §6.3.4).
@@ -50,6 +51,14 @@ class TokenInvalidError(TokenError):
     """Bad signature, malformed, or wrong ``type`` (caller maps to ``UNAUTHORIZED``)."""
 
 
+class TestOrgSession(BaseModel):
+    """Signed provenance and absolute deadline, preserved through refresh rotation."""
+
+    admin_id: uuid.UUID
+    admin_token_version: int
+    expires_at: int
+
+
 class TokenPayload(BaseModel):
     """Decoded claim set. ``role``/``status`` are present only on access tokens."""
 
@@ -66,8 +75,10 @@ class TokenPayload(BaseModel):
     imp_ver: int | None = None  # admin token_version at impersonation mint
     imp_readonly: bool | None = None  # impersonation session may not mutate
     bind: str | None = None  # user id for Connect Instagram OAuth bind
+    bind_org: str | None = None  # org id for TikTok profile OAuth bind
     next: str | None = None  # allowlisted post-OAuth SPA path (public drop)
     prefill: str | None = None
+    test_org: TestOrgSession | None = None
 
 
 def _encode(claims: dict[str, Any]) -> str:
@@ -83,6 +94,7 @@ def create_access_token(
     impersonated_by: uuid.UUID | str | None = None,
     impersonator_token_version: int = 0,
     readonly: bool = False,
+    test_org: TestOrgSession | None = None,
 ) -> str:
     """Mint a short-lived access token carrying role + status (§5.3).
 
@@ -117,6 +129,9 @@ def create_access_token(
         claims["imp"] = str(impersonated_by)
         claims["imp_ver"] = impersonator_token_version
         claims["imp_readonly"] = readonly
+    if test_org is not None:
+        claims["test_org"] = test_org.model_dump(mode="json")
+        claims["exp"] = min(int(claims["exp"].timestamp()), test_org.expires_at)
     return _encode(claims)
 
 
@@ -158,7 +173,12 @@ def create_view_as_intent_token(
     return _encode(claims)
 
 
-def create_refresh_token(user_id: uuid.UUID | str, token_version: int = 0) -> str:
+def create_refresh_token(
+    user_id: uuid.UUID | str,
+    token_version: int = 0,
+    *,
+    test_org: TestOrgSession | None = None,
+) -> str:
     """Mint a long-lived refresh token (no role/status; reload on use).
 
     Carries the user's ``token_version`` so a server-side bump (logout / admin
@@ -174,6 +194,9 @@ def create_refresh_token(user_id: uuid.UUID | str, token_version: int = 0) -> st
         "jti": uuid.uuid4().hex,
         "ver": token_version,
     }
+    if test_org is not None:
+        claims["test_org"] = test_org.model_dump(mode="json")
+        claims["exp"] = min(int(claims["exp"].timestamp()), test_org.expires_at)
     return _encode(claims)
 
 
@@ -221,6 +244,27 @@ def create_oauth_state_token(
         claims["next"] = allowed_next
     if prefill and re.fullmatch(r"[A-Za-z0-9_-]{1,256}", prefill):
         claims["prefill"] = prefill
+    return _encode(claims)
+
+
+def create_tiktok_oauth_state_token(
+    *,
+    bind_user_id: uuid.UUID | str,
+    bind_org_id: uuid.UUID | str,
+) -> str:
+    """Signed CSRF ``state`` for the optional TikTok profile OAuth bind."""
+
+    issued = utcnow()
+    claims: dict[str, Any] = {
+        "sub": "tiktok_oauth",
+        "type": TIKTOK_OAUTH_STATE_TOKEN_TYPE,
+        "nonce": uuid.uuid4().hex,
+        "iat": issued,
+        "exp": issued + timedelta(minutes=settings.OAUTH_STATE_TTL_MINUTES),
+        "jti": uuid.uuid4().hex,
+        "bind": str(bind_user_id),
+        "bind_org": str(bind_org_id),
+    }
     return _encode(claims)
 
 

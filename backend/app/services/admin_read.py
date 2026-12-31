@@ -35,6 +35,7 @@ from app.models.enums import (
     BrandStatus,
     DropStage,
     OrgUserStatus,
+    Platform,
     PortalRole,
     SocialMediaProductType,
 )
@@ -42,6 +43,7 @@ from app.models.job_run import JobRun
 from app.models.notify_me import NotifyMe
 from app.models.org_ig_change_request import OrgIgChangeRequest
 from app.models.org_shipping_change_request import OrgShippingChangeRequest
+from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.models.post_link import PostCampaignLink
 from app.models.post_suggestion import PostCampaignSuggestion
@@ -272,6 +274,9 @@ async def _signal_counts(db: AsyncSession, now: datetime) -> dict[str, int]:
         "posts_missing_insights": await _scalar_int(
             db,
             select(func.count(SocialPost.id)).where(
+                # TikTok exposes no insights endpoint (reach/total_interactions
+                # are always NULL, and view_count may be omitted).
+                SocialPost.platform == Platform.INSTAGRAM.value,
                 SocialPost.metrics_updated_at.is_not(None),
                 SocialPost.reach.is_(None),
                 SocialPost.views.is_(None),
@@ -303,9 +308,30 @@ async def _signal_counts(db: AsyncSession, now: datetime) -> dict[str, int]:
         # --- Inferred pipeline health ---
         "metric_sync_stale": await _scalar_int(
             db,
-            select(func.count(SocialPost.id)).where(
+            select(func.count(SocialPost.id))
+            .join(Organization, Organization.id == SocialPost.org_id)
+            .join(User, User.id == Organization.user_id)
+            .outerjoin(
+                OrgTiktokConnection,
+                OrgTiktokConnection.org_id == SocialPost.org_id,
+            )
+            .where(
                 SocialPost.posted_at >= metric_cutoff,
                 SocialPost.media_product_type != SocialMediaProductType.STORY.value,
+                SocialPost.metrics_frozen_at.is_(None),
+                or_(
+                    SocialPost.source_account.is_(None),
+                    and_(
+                        SocialPost.platform == Platform.INSTAGRAM.value,
+                        User.instagram_user_id.is_not(None),
+                        SocialPost.source_account == User.instagram_user_id,
+                    ),
+                    and_(
+                        SocialPost.platform == Platform.TIKTOK.value,
+                        OrgTiktokConnection.open_id.is_not(None),
+                        SocialPost.source_account == OrgTiktokConnection.open_id,
+                    ),
+                ),
                 or_(
                     SocialPost.metrics_updated_at.is_(None),
                     SocialPost.metrics_updated_at < stale_before,
@@ -771,6 +797,22 @@ async def get_org_detail(db: AsyncSession, user_id: UUID) -> dict[str, Any]:
 
     erased = user.status == OrgUserStatus.ERASED.value
     connect_action = await org_connect_action(db, user)
+    tiktok_connection = None
+    if org is not None and not erased:
+        from app.services.tiktok_link import (
+            get_connection_for_org,
+            project_tiktok_profile,
+        )
+
+        tiktok_connection = await get_connection_for_org(db, org.id)
+        # The typed handle is the manual fallback. Keep showing the stored
+        # value so an admin can see what reappears after disconnect; the
+        # linked username is on ``tiktok_profile.handle``.
+        tiktok_effective = org.tiktok_handle
+        tiktok_profile_wire = project_tiktok_profile(tiktok_connection)
+    else:
+        tiktok_effective = None
+        tiktok_profile_wire = None
     return {
         "user_id": user.id,
         "org_id": org.id if org is not None else None,
@@ -797,7 +839,8 @@ async def get_org_detail(db: AsyncSession, user_id: UUID) -> dict[str, Any]:
             None if erased else (org.ig_bind_mismatch_acked_at if org is not None else None)
         ),
         "instagram_username": None if erased else user.instagram_username,
-        "tiktok_handle": None if erased else (org.tiktok_handle if org is not None else None),
+        "tiktok_handle": None if erased else tiktok_effective,
+        "tiktok_profile": None if erased else tiktok_profile_wire,
         "follower_count": None if erased else (org.follower_count if org is not None else None),
         "member_count": None if erased else (org.member_count if org is not None else None),
         "city": None if erased else (org.city if org is not None else None),

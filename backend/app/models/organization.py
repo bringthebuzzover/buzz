@@ -42,6 +42,8 @@ class Organization(Base):
     org_name: Mapped[str] = mapped_column(sa.String(255), nullable=False)
     university: Mapped[str] = mapped_column(sa.String(255), nullable=False)
     tiktok_handle: Mapped[str | None] = mapped_column(sa.String(255), nullable=True)
+    # SHA-256 hex digest of the pending TikTok OAuth state ``jti`` (one bind at a time).
+    tiktok_oauth_pending_digest: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
 
     follower_count: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
     member_count: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)

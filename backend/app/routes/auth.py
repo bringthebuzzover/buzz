@@ -9,17 +9,30 @@ from __future__ import annotations
 
 import logging
 import uuid
+from urllib.parse import urlsplit
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import errors
 from app.config import settings
-from app.deps.auth import CurrentBrand, get_current_user
+from app.constants import TEST_ORG_USER_ID
+from app.deps.auth import CurrentAdmin, CurrentBrand, get_current_user, impersonated_by
 from app.deps.db import get_db
 from app.exceptions import BuzzAPIException
+from app.flags import Flag, is_enabled
+from app.models.admin_audit_event import AdminAuditEvent
 from app.models.enums import OrgUserStatus, PortalRole
 from app.models.user import User
 from app.response import APIResponse, DataResponse, api_error_response, api_response
@@ -30,12 +43,16 @@ from app.schemas.acks import (
     OkResponse,
     ResendVerificationResponse,
     RotateEduEmailResponse,
+    TiktokBindStartResponse,
     VerifyEmailResponse,
 )
 from app.schemas.auth import (
     DevLoginRequest,
     InstagramCallbackRequest,
     RefreshResponse,
+    TestOrgLoginRequest,
+    TiktokCallbackRequest,
+    TiktokCallbackResponse,
     TokenResponse,
     UserResponse,
 )
@@ -85,17 +102,27 @@ from app.services.onboarding import (
 )
 from app.services.org_connect import org_may_connect_instagram
 from app.services.password_reset import request_password_reset, reset_password
+from app.services.test_org_session import (
+    TEST_ORG_SESSION_SECONDS,
+    get_test_org_session,
+    require_test_org_fixture,
+    set_test_org_session,
+    validate_test_org_session,
+)
+from app.services.tiktok import TikTokClient, get_tiktok_client
+from app.services.tiktok_connection import tiktok_bind_start, tiktok_callback
+from app.timeutils import utcnow
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def _set_refresh_cookie(response: Response, token: str) -> None:
+def _set_refresh_cookie(response: Response, token: str, *, max_age: int | None = None) -> None:
     response.set_cookie(
         key=settings.REFRESH_COOKIE_NAME,
         value=token,
-        max_age=settings.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60,
+        max_age=max_age if max_age is not None else settings.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60,
         httponly=True,
         secure=settings.REFRESH_COOKIE_SECURE,
         samesite=settings.REFRESH_COOKIE_SAMESITE,
@@ -128,6 +155,28 @@ def _set_state_cookie(response: Response, state: str) -> None:
 def _clear_state_cookie(response: Response) -> None:
     response.delete_cookie(
         key=settings.OAUTH_STATE_COOKIE_NAME,
+        httponly=True,
+        secure=settings.REFRESH_COOKIE_SECURE,
+        samesite=settings.REFRESH_COOKIE_SAMESITE,
+        path=settings.REFRESH_COOKIE_PATH,
+    )
+
+
+def _set_tiktok_state_cookie(response: Response, state: str) -> None:
+    response.set_cookie(
+        key=settings.TIKTOK_OAUTH_STATE_COOKIE_NAME,
+        value=state,
+        max_age=settings.OAUTH_STATE_TTL_MINUTES * 60,
+        httponly=True,
+        secure=settings.REFRESH_COOKIE_SECURE,
+        samesite=settings.REFRESH_COOKIE_SAMESITE,
+        path=settings.REFRESH_COOKIE_PATH,
+    )
+
+
+def _clear_tiktok_state_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=settings.TIKTOK_OAUTH_STATE_COOKIE_NAME,
         httponly=True,
         secure=settings.REFRESH_COOKIE_SECURE,
         samesite=settings.REFRESH_COOKIE_SAMESITE,
@@ -169,6 +218,12 @@ async def instagram_bind_start(
     stays the only path to ``active``.
     """
 
+    if get_test_org_session(user) is not None:
+        raise BuzzAPIException(
+            errors.FORBIDDEN,
+            "Sign in normally before connecting Instagram.",
+            status_code=403,
+        )
     if user.portal_role != PortalRole.ORG.value or not await org_may_connect_instagram(db, user):
         raise BuzzAPIException(
             errors.INVALID_ONBOARDING_STATE,
@@ -180,6 +235,89 @@ async def instagram_bind_start(
     return api_response(
         data=InstagramBindStartResponse(authorize_url=ig.build_authorize_url(state))
     )
+
+
+@router.post("/tiktok/bind-start", response_model=DataResponse[TiktokBindStartResponse])
+async def tiktok_bind_start_route(
+    response: Response,
+    user: User = Depends(get_current_user),
+    tt: TikTokClient = Depends(get_tiktok_client),
+    db: AsyncSession = Depends(get_db),
+) -> APIResponse:
+    """Mint TikTok OAuth state for the signed-in active org (profile link only)."""
+
+    if not is_enabled(Flag.TIKTOK_IDENTITY):
+        raise HTTPException(status_code=404, detail="Not found.")
+    state = await tiktok_bind_start(db, user)
+    _set_tiktok_state_cookie(response, state)
+    authorize_url = tt.build_authorize_url(state)
+    return api_response(data=TiktokBindStartResponse(authorize_url=authorize_url))
+
+
+@router.post(
+    "/tiktok/callback",
+    response_model=DataResponse[TiktokCallbackResponse],
+    dependencies=[Depends(rate_limited("tiktok_callback", limit=20, window=60))],
+)
+async def tiktok_callback_route(
+    payload: TiktokCallbackRequest,
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    tt: TikTokClient = Depends(get_tiktok_client),
+) -> APIResponse | JSONResponse:
+    """Complete TikTok profile bind for the authenticated org (no session mint)."""
+
+    if not is_enabled(Flag.TIKTOK_IDENTITY):
+        raise HTTPException(status_code=404, detail="Not found.")
+    cookie_state = request.cookies.get(settings.TIKTOK_OAUTH_STATE_COOKIE_NAME)
+    state_ok = bool(cookie_state) and cookie_state == payload.state
+    bind_user_id: uuid.UUID | None = None
+    bind_org_id: uuid.UUID | None = None
+    state_jti: str | None = None
+    if state_ok:
+        try:
+            state_payload = jwt.decode_token(
+                payload.state, expected_type=jwt.TIKTOK_OAUTH_STATE_TOKEN_TYPE
+            )
+            state_jti = state_payload.jti
+            if state_payload.bind:
+                bind_user_id = uuid.UUID(state_payload.bind)
+            if state_payload.bind_org:
+                bind_org_id = uuid.UUID(state_payload.bind_org)
+        except (jwt.TokenError, ValueError):
+            state_ok = False
+            bind_user_id = None
+            bind_org_id = None
+            state_jti = None
+    if not state_ok or bind_user_id is None or bind_org_id is None or not state_jti:
+        raise BuzzAPIException(
+            code=errors.OAUTH_STATE_INVALID,
+            message="Invalid or expired OAuth state.",
+            status_code=401,
+        )
+
+    try:
+        mode, open_id = await tiktok_callback(
+            db,
+            user,
+            tt,
+            code=payload.code,
+            bind_user_id=bind_user_id,
+            bind_org_id=bind_org_id,
+            state_jti=state_jti,
+        )
+    except BuzzAPIException as exc:
+        body = api_error_response(code=exc.code, message=exc.message, details=exc.details)
+        failure = JSONResponse(status_code=exc.status_code, content=body.model_dump())
+        # Drop the one-time state cookie even on failure; the digest already
+        # blocks replay, and leaving it set only confuses the next attempt.
+        _clear_tiktok_state_cookie(failure)
+        return failure
+
+    _clear_tiktok_state_cookie(response)
+    return api_response(data=TiktokCallbackResponse(mode=mode, open_id=open_id))
 
 
 @router.post(
@@ -245,6 +383,7 @@ async def instagram_callback(
         )
     access, refresh = await issue_token_pair(db, user)
     _set_refresh_cookie(response, refresh)
+    _clear_tiktok_state_cookie(response)
     return api_response(
         data=TokenResponse(
             access_token=access,
@@ -391,15 +530,35 @@ async def refresh(
         )
 
     # expected_version is load-bearing: omitting it reopens dual-200 rotation.
+    if payload.test_org is not None:
+        try:
+            await validate_test_org_session(db, user, payload.test_org)
+        except BuzzAPIException:
+            return _unauthorized("Test organization session has ended.", clear_cookie=True)
+    set_test_org_session(user, payload.test_org)
     previous_version = payload.ver or 0
     try:
-        access, new_refresh = await issue_token_pair(db, user, expected_version=previous_version)
+        access, new_refresh = await issue_token_pair(
+            db, user, expected_version=previous_version, test_org=payload.test_org
+        )
     except StaleRefreshToken:
         return _unauthorized(
             "This session has been revoked. Please sign in again.",
             clear_cookie=False,
         )
-    _set_refresh_cookie(response, new_refresh)
+    except BuzzAPIException as exc:
+        if exc.status_code == 401:
+            return _unauthorized(exc.message, clear_cookie=True)
+        raise
+    _set_refresh_cookie(
+        response,
+        new_refresh,
+        max_age=(
+            max(0, payload.test_org.expires_at - int(utcnow().timestamp()))
+            if payload.test_org is not None
+            else None
+        ),
+    )
     if user.portal_role == PortalRole.ADMIN.value:
         rebind_view_as_cookie(
             request,
@@ -486,6 +645,7 @@ async def logout(
         await commit_revocation(db)
     if bumped or had_refresh_cookie:
         _clear_refresh_cookie(response)
+        _clear_tiktok_state_cookie(response)
     # Same browser jar as the admin session. Clear only when this request
     # actually carried a session cookie, matching the refresh-cookie rule so a
     # cookieless cross-site POST cannot blank someone else's View as.
@@ -559,6 +719,7 @@ async def dev_login(
 
     access, refresh = await issue_token_pair(db, user)
     _set_refresh_cookie(response, refresh)
+    _clear_tiktok_state_cookie(response)
     return api_response(
         data=TokenResponse(access_token=access, user=await build_user_response(db, user))
     )
@@ -587,6 +748,7 @@ async def verify_email_endpoint(
         user = result["user"]
         access, refresh = await issue_token_pair(db, user)
         _set_refresh_cookie(response, refresh)
+        _clear_tiktok_state_cookie(response)
         ur = await build_user_response(db, user)
         return api_response(
             data=VerifyEmailResponse(
@@ -649,6 +811,7 @@ async def redeem_org_connect_endpoint(
     user = await redeem_org_connect_token(db, payload.token)
     access, refresh = await issue_token_pair(db, user)
     _set_refresh_cookie(response, refresh)
+    _clear_tiktok_state_cookie(response)
     return api_response(
         data=TokenResponse(access_token=access, user=await build_user_response(db, user))
     )
@@ -718,6 +881,7 @@ async def brand_set_password(
     user, user_resp = await set_brand_password(db, payload.token, payload.password)
     access, refresh = await issue_token_pair(db, user)
     _set_refresh_cookie(response, refresh)
+    _clear_tiktok_state_cookie(response)
     return api_response(data=TokenResponse(access_token=access, user=user_resp))
 
 
@@ -742,6 +906,7 @@ async def brand_login(
     user, user_resp = await login_brand(db, payload.email, payload.password)
     access, refresh = await issue_token_pair(db, user)
     _set_refresh_cookie(response, refresh)
+    _clear_tiktok_state_cookie(response)
     return api_response(data=TokenResponse(access_token=access, user=user_resp))
 
 
@@ -805,6 +970,7 @@ async def brand_change_password(
     )
     access, refresh = await issue_token_pair(db, user)
     _set_refresh_cookie(response, refresh)
+    _clear_tiktok_state_cookie(response)
     email_queued = await schedule_email(
         background_tasks,
         send_brand_password_changed_email,
@@ -832,6 +998,66 @@ async def brand_change_password(
 
 
 @router.post(
+    "/admin/test-org-login",
+    response_model=DataResponse[TokenResponse],
+    dependencies=[Depends(rate_limited("test_org_login", limit=5, window=60))],
+)
+async def start_test_org_session(
+    _payload: TestOrgLoginRequest,
+    request: Request,
+    response: Response,
+    admin: CurrentAdmin,
+    db: AsyncSession = Depends(get_db),
+) -> APIResponse:
+    """Replace the admin session with a fixed, audited, 15-minute org session."""
+
+    if not is_enabled(Flag.STAGING_TEST_ORG_LOGIN):
+        raise BuzzAPIException(errors.NOT_FOUND, "Not found.", status_code=404)
+    frontend = urlsplit(settings.FRONTEND_URL)
+    expected_origin = f"{frontend.scheme}://{frontend.netloc}"
+    if (
+        request.headers.get("origin") != expected_origin
+        or request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        != "application/json"
+        or request.query_params
+        or impersonated_by(admin) is not None
+    ):
+        raise BuzzAPIException(errors.FORBIDDEN, "Invalid test login request.", status_code=403)
+    user = await db.get(User, TEST_ORG_USER_ID, populate_existing=True)
+    if user is None:
+        raise BuzzAPIException(
+            errors.NOT_FOUND, "Test organization is unavailable.", status_code=404
+        )
+    org = await require_test_org_fixture(db, user, for_login=True)
+    scope = jwt.TestOrgSession(
+        admin_id=admin.id,
+        admin_token_version=admin.token_version or 0,
+        expires_at=int(utcnow().timestamp()) + TEST_ORG_SESSION_SECONDS,
+    )
+    db.add(
+        AdminAuditEvent(
+            actor_user_id=admin.id,
+            action="test_org_login",
+            org_id=org.id,
+            detail={"user_id": str(user.id), "expires_at": scope.expires_at},
+        )
+    )
+    # issue_token_pair commits both the audit and revocation before issuing tokens.
+    access, refresh = await issue_token_pair(db, user, test_org=scope)
+    set_test_org_session(user, scope)
+    _set_refresh_cookie(
+        response, refresh, max_age=max(0, scope.expires_at - int(utcnow().timestamp()))
+    )
+    clear_view_as_cookie(response)
+    _clear_state_cookie(response)
+    _clear_tiktok_state_cookie(response)
+    response.headers["Cache-Control"] = "no-store"
+    return api_response(
+        data=TokenResponse(access_token=access, user=await build_user_response(db, user))
+    )
+
+
+@router.post(
     "/admin/login",
     response_model=DataResponse[TokenResponse],
     dependencies=[Depends(rate_limited("admin_login", limit=10, window=60))],
@@ -851,4 +1077,5 @@ async def admin_login(
     user, user_resp = await login_admin(db, payload.email, payload.password)
     access, refresh = await issue_token_pair(db, user)
     _set_refresh_cookie(response, refresh)
+    _clear_tiktok_state_cookie(response)
     return api_response(data=TokenResponse(access_token=access, user=user_resp))

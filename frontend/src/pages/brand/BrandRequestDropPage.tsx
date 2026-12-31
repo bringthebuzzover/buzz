@@ -5,7 +5,7 @@
  * A short "What happens next" panel replaces any live preview: the brand does
  * not control the drop title or cover from this form.
  */
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   useCreateBrandDropRequest,
@@ -72,7 +72,13 @@ function OptionalMark() {
   return <span className="font-normal text-quiet"> (optional)</span>;
 }
 
-function WhatHappensNext() {
+function WhatHappensNext({
+  formId,
+  submitting,
+}: {
+  formId: string;
+  submitting: boolean;
+}) {
   return (
     <aside className={cn(STACK.default, "lg:w-[400px] lg:shrink-0")}>
       <Card kind="panel" pad="card">
@@ -95,6 +101,15 @@ function WhatHappensNext() {
         </ol>
       </Card>
       <Notice tone="accent">Only the first two fields are required.</Notice>
+      <Button
+        type="submit"
+        form={formId}
+        fullWidth
+        disabled={submitting}
+        data-testid="submit-drop-request"
+      >
+        {submitting ? "Sending..." : "Send request"}
+      </Button>
     </aside>
   );
 }
@@ -116,6 +131,7 @@ function RequestForm({
   submitting: boolean;
   serverFieldErrors: Record<string, string>;
 }) {
+  const formId = useId();
   const [formError, setFormError] = useState<string | null>(null);
   const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
   const minDate = utcIsoDate(0);
@@ -194,7 +210,7 @@ function RequestForm({
 
   return (
     <div className="flex flex-col gap-8 lg:flex-row lg:items-start">
-      <form className={cn("min-w-0 flex-1", STACK.group)} onSubmit={handleSubmit}>
+      <form id={formId} className={cn("min-w-0 flex-1", STACK.group)} onSubmit={handleSubmit}>
         {formError ? <ErrorBanner>{formError}</ErrorBanner> : null}
         <Card kind="panel" pad="card" className="flex flex-col gap-5">
           <CardHeader
@@ -296,13 +312,8 @@ function RequestForm({
           />
         </Card>
 
-        <div className="flex justify-end">
-          <Button type="submit" disabled={submitting} data-testid="submit-drop-request">
-            {submitting ? "Sending..." : "Send request"}
-          </Button>
-        </div>
       </form>
-      <WhatHappensNext />
+      <WhatHappensNext formId={formId} submitting={submitting} />
     </div>
   );
 }

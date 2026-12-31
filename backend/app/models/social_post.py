@@ -46,6 +46,12 @@ class SocialPost(Base):
     platform: Mapped[str] = mapped_column(PlatformEnum, nullable=False)
     external_id: Mapped[str] = mapped_column(sa.String(255), nullable=False)
 
+    # Which connected account produced this post: TikTok's ``open_id``, or the
+    # Instagram Graph user id. Comparing it with the org's current connection is
+    # what tells us the post came from an account that is no longer linked, so
+    # its metrics are frozen history rather than live numbers.
+    source_account: Mapped[str | None] = mapped_column(sa.String(255), nullable=True)
+
     # Graph CDN links are signed and routinely longer than 1024 characters.
     url: Mapped[str] = mapped_column(sa.Text, nullable=False)
     media_url: Mapped[str | None] = mapped_column(sa.Text, nullable=True)

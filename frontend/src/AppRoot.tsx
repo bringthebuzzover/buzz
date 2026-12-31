@@ -26,6 +26,7 @@ import BrandSettingsPage from "./pages/brand/BrandSettingsPage";
 import LoginPage from "./pages/auth/LoginPage";
 import LogoutPage from "./pages/auth/LogoutPage";
 import InstagramCallbackPage from "./pages/auth/InstagramCallbackPage";
+import TikTokCallbackPage from "./pages/auth/TikTokCallbackPage";
 import ReconnectInstagramPage from "./pages/auth/ReconnectInstagramPage";
 import BrandSetupPage from "./pages/auth/BrandSetupPage";
 import BrandLoginPage from "./pages/auth/BrandLoginPage";
@@ -109,6 +110,10 @@ export default function AppRoot(): ReactElement {
         <Route
           path="auth/instagram/callback"
           element={<InstagramCallbackPage />}
+        />
+        <Route
+          path="auth/tiktok/callback"
+          element={<TikTokCallbackPage />}
         />
         <Route path="brand/login" element={<BrandLoginPage />} />
         <Route

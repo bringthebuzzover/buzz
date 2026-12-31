@@ -37,6 +37,32 @@ def test_refresh_token_round_trip() -> None:
     assert payload.type == "refresh"
 
 
+def test_test_org_tokens_share_absolute_deadline_across_mints(monkeypatch) -> None:
+    issued = utcnow() - timedelta(minutes=10)
+    scope = buzz_jwt.TestOrgSession(
+        admin_id=uuid.uuid4(),
+        admin_token_version=2,
+        expires_at=int(issued.timestamp()) + 900,
+    )
+    user_id = uuid.uuid4()
+    for elapsed in (0, 240, 599):
+        monkeypatch.setattr(buzz_jwt, "utcnow", lambda: issued + timedelta(seconds=elapsed))
+        tokens = (
+            (buzz_jwt.create_access_token(user_id, "org", "active", test_org=scope), "access"),
+            (buzz_jwt.create_refresh_token(user_id, test_org=scope), "refresh"),
+        )
+        for token, kind in tokens:
+            payload = buzz_jwt.decode_token(token, expected_type=kind)
+            assert payload.test_org == scope
+            assert payload.exp == scope.expires_at
+            assert payload.imp is None
+    monkeypatch.setattr(buzz_jwt, "utcnow", lambda: issued - timedelta(minutes=16))
+    expired_scope = scope.model_copy(update={"expires_at": int(issued.timestamp()) - 1})
+    token = buzz_jwt.create_refresh_token(user_id, test_org=expired_scope)
+    with pytest.raises(buzz_jwt.TokenExpiredError):
+        buzz_jwt.decode_token(token, expected_type="refresh")
+
+
 def test_oauth_state_round_trip() -> None:
     token = buzz_jwt.create_oauth_state_token()
     payload = buzz_jwt.decode_token(token, expected_type=buzz_jwt.OAUTH_STATE_TOKEN_TYPE)

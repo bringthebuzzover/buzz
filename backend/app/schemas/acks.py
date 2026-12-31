@@ -19,6 +19,14 @@ class InstagramBindStartResponse(CamelModel):
     authorize_url: str
 
 
+class TiktokBindStartResponse(CamelModel):
+    authorize_url: str
+
+
+class TiktokDisconnectResponse(CamelModel):
+    revoked: bool
+
+
 class OkResponse(CamelModel):
     """Generic success ack (logout, notify, unlink, dismiss, password flows)."""
 
@@ -32,6 +40,8 @@ class HealthStatusResponse(CamelModel):
 
 class PublicConfigResponse(CamelModel):
     brand_self_registration_enabled: bool
+    """Feature flags resolved by the API. A key absent from this map is off."""
+    features: dict[str, bool] = Field(default_factory=dict)
 
 
 class InstagramDeauthorizeResponse(CamelModel):

@@ -10,21 +10,27 @@ import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
   Activity,
+  ArrowRight,
   Building2,
   Component,
   FileCheck2,
   Inbox,
   LayoutDashboard,
+  LogOut,
   Package,
+  User,
   Users,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
-import { useAdminOverview } from "../../api/hooks/useAdminHooks";
+import { useAdminOverview, useTestOrgLogin } from "../../api/hooks/useAdminHooks";
+import { Button, ErrorBanner } from "../forms/controls";
 import { cn } from "../../theme/cn";
 import { focusRingClass } from "../../theme/controls";
 import { Logo } from "../ui/BrandMark";
-import { adminNavItemClass } from "../ui/navItem";
+import { Chip } from "../ui/Chip";
+import { adminNavItemClass, quietLinkClass } from "../ui/navItem";
 
 /** Sidebar link only. The /admin/ui-kit route stays registered for every build. */
 export function showAdminUiKitNav(
@@ -150,20 +156,53 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
 
 function SignedInAs() {
   const { logout } = useAuth();
+  const overview = useAdminOverview();
+  const testLogin = useTestOrgLogin();
   return (
-    <div className="flex flex-col gap-2 border-t border-line px-3 pt-4">
-      <p className="truncate text-xs text-quiet">Signed in as admin</p>
-      <button
-        type="button"
-        data-testid="admin-sign-out"
-        onClick={() => void logout()}
-        className={cn(
-          "self-start text-sm text-primary hover:text-accent",
-          focusRingClass,
-        )}
-      >
-        Sign out
-      </button>
+    <div className="flex flex-col gap-3 border-t border-line px-3 pt-4">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-buzz-paper04 text-muted">
+          <User size={14} aria-hidden />
+        </span>
+        <span className="truncate text-sm text-primary">Signed in as admin</span>
+      </div>
+      {overview.data?.testOrgLoginEnabled && (
+        <div className="flex flex-col gap-2">
+          <Chip tone="warn" className="self-start">
+            <Zap size={12} aria-hidden className="shrink-0" />
+            <span>Staging · 15m org session</span>
+          </Chip>
+          <Button
+            type="button"
+            variant="secondary"
+            fullWidth
+            disabled={testLogin.isPending}
+            onClick={() => testLogin.mutate()}
+            className="justify-between"
+          >
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <Building2 size={14} aria-hidden className="shrink-0" />
+              <span className="truncate">
+                {testLogin.isPending ? "Signing in…" : "Sign in as test org"}
+              </span>
+            </span>
+            <ArrowRight size={14} aria-hidden className="shrink-0" />
+          </Button>
+          <p className="text-xs text-quiet">Replaces your admin session.</p>
+          {testLogin.isError && <ErrorBanner>Could not sign in as test org. Try again.</ErrorBanner>}
+        </div>
+      )}
+      <div className="border-t border-line pt-3">
+        <button
+          type="button"
+          data-testid="admin-sign-out"
+          onClick={() => void logout()}
+          className={cn(quietLinkClass, "w-full")}
+        >
+          <LogOut size={15} aria-hidden />
+          <span>Sign out</span>
+        </button>
+      </div>
     </div>
   );
 }

@@ -1,9 +1,9 @@
 ---
 name: buzz-staging-operations
-description: >-
-  BUZZ staging/lab deployment verification and operations boundaries for
-  Railway, Cloudflare, access gates, allowlists, and test access. Read-only
-  unless the specific write is explicitly approved.
+description: BUZZ staging/lab deployment verification and operations boundaries
+  for Railway, Cloudflare, access gates, allowlists, and test access. Covers
+  standing up an isolated Railway preview environment for an unshipped feature.
+  Read-only unless the specific write is explicitly approved.
 ---
 
 # BUZZ staging operations
@@ -34,6 +34,47 @@ Environment-specific gate behavior is settings-driven, never a staging-only
 application-code fork. Do not enable staging access settings in production.
 The API's `ENVIRONMENT=staging` value is a hardened configuration mode; it
 alone does not prove which infrastructure or database a service targets.
+
+## Temporary feature previews
+
+When Lawrence wants to try a feature that is not shipping yet, stand up a
+Railway environment fork off the feature branch instead of merging to staging.
+His request to try the feature authorizes that preview and nothing else;
+staging merges, gate/allowlist changes, and production promotion still need
+separate approval.
+
+1. Fork the staging environment onto the feature branch so it inherits the
+   service topology and variables; do not touch the staging deployment itself.
+2. Attach an isolated copy-on-write clone of the staging database and apply the
+   feature-branch migrations to the clone only — migrations against staging
+   would change the shared target.
+3. Seed the test accounts from the fixtures in `BUZZ-TEST-ACCOUNTS.md`; do not
+   invent credentials.
+4. Point the frontend's API base URL at the preview API host before building —
+   a bundle built against staging or a stale host cannot reach the preview API.
+5. Wait for builds with an until-loop monitor (`until <check>; do sleep 2; done`)
+   rather than fixed sleeps or repeated status messages; report once, when the
+   preview answers.
+6. Verify the preview API health endpoint, that the frontend root returns 200,
+   that the served bundle references the preview API host, and that the
+   frontend origin is allowed by the API CORS origin/`connect-src` settings.
+7. Set the environment to expire automatically in about two days, state the
+   expiry, and delete it early on request.
+8. Report in one message: app URL, API health URL, branch and PR state
+   (unmerged, staging untouched), database isolation and seeding, expiry, and
+   the sign-in path.
+
+- Cloudflare does not give automatic per-branch previews for the app. Pages
+  preview-per-branch covers only the static lab site; the app's per-branch
+  environments are a Railway feature. In front of the app Cloudflare is only
+  the access gate and DNS, and gating a preview means a change in the private
+  operations repo. Say this plainly when asked whether Cloudflare can do it.
+- A preview has no Cloudflare gate, so its URL is public; say so and keep it
+  test data only.
+- Vault autofill is keyed to the staging host and will not match the preview
+  host. Do not ask Lawrence for a password or type one by hand; sign in with the
+  test identity's Vault credential or let him sign in, and stop the attempt if
+  the fill card prompts.
 
 ## Verify an approved staging deployment
 
@@ -73,10 +114,8 @@ Prefer direct tools and narrow reads; never print credentials or whole variable
 sets. Do not use a generic infrastructure agent to make unreviewed changes.
 A set/overwrite operation does not prove a variable was deleted; verify removal.
 
-For staging access, consult the private `buzz-ops` repo (`engineering/testing.md`,
-`engineering/runbooks/staging.md`) for identities, routes, and
-fixtures, and follow the fleet rules (`OPENBOT-FLEET-RULES.md` in the OpenBot
-workspace root) for credential and verification
+For staging access, consult `BUZZ-TEST-ACCOUNTS.md` for identities, routes, and
+fixtures, and follow `OPENBOT-FLEET-RULES.md` for credential and verification
 code handling. Always check Vault before sign-in and do not assume it is empty.
 Never request passwords in chat, harvest another inbox, or publish verification
 codes. Do not send mail. If access is unavailable, report the blocker.

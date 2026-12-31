@@ -15,6 +15,7 @@ jest.mock("./api/hooks/useAdminHooks", () => ({
   useAdminIgChangeRequests: () => ({ data: [] }),
   useAdminBrandIgChangeRequests: () => ({ data: [] }),
   useAdminShippingChangeRequests: () => ({ data: [] }),
+  useTestOrgLogin: () => ({ mutate: jest.fn(), isPending: false, isError: false }),
 }));
 
 jest.mock("./pages/admin/AdminIgChangeRequestDetailPage", () => () => <h1>Instagram request</h1>);

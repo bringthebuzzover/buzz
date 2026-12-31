@@ -39,21 +39,34 @@ export function CardHeader({
   description,
   actions,
   className,
+  headingLevel = 3,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   className?: string;
+  /** `2` when the card title is the page title block's only heading below `h1`. */
+  headingLevel?: 2 | 3;
 }) {
   return (
     <div className={cn("mb-4 flex flex-wrap items-start justify-between gap-4", className)}>
-      <div>
-        <h3 className={TEXT.h3}>{title}</h3>
+      {/*
+       * `lg:` not `sm:`. The narrowest caller is the brand dashboard's right
+       * column — 1fr of a 1.6fr/1fr split, ~219px of content at 768 — where a
+       * zero-basis flex-1 title collapses to a few characters per line. Below
+       * lg the title keeps its natural width and the actions wrap beneath it.
+       */}
+      <div className="lg:min-w-0 lg:flex-1">
+        {headingLevel === 2 ? (
+          <h2 className={TEXT.h3}>{title}</h2>
+        ) : (
+          <h3 className={TEXT.h3}>{title}</h3>
+        )}
         {description && (
           <p className={cn(TEXT.meta, "mt-1 max-w-prose")}>{description}</p>
         )}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2 lg:shrink-0">{actions}</div>}
     </div>
   );
 }

@@ -21,6 +21,7 @@ from app.config import settings
 from app.deps.auth import CurrentAdmin
 from app.deps.db import get_db
 from app.exceptions import BuzzAPIException
+from app.flags import Flag, is_enabled
 from app.models.brand import Brand
 from app.models.drop_request import DropRequest
 from app.response import APIResponse, DataResponse, api_error_response, api_response
@@ -186,7 +187,12 @@ async def get_overview_endpoint(
     db: AsyncSession = Depends(get_db),
 ) -> APIResponse:
     """Action-required queue counts plus any non-zero warning signals."""
-    return api_response(data=AdminOverviewResponse(**await get_overview(db)))
+    return api_response(
+        data=AdminOverviewResponse(
+            **await get_overview(db),
+            test_org_login_enabled=is_enabled(Flag.STAGING_TEST_ORG_LOGIN),
+        )
+    )
 
 
 @router.get("/health", response_model=DataResponse[AdminHealthResponse])

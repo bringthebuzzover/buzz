@@ -1,6 +1,6 @@
 """Mint a known org apply prefill token (E2E helper).
 
-    poetry run python scripts/mint_e2e_org_apply_prefill.py <raw> <edu> <handle>
+poetry run python scripts/mint_e2e_org_apply_prefill.py <raw> <edu> <handle>
 """
 
 from __future__ import annotations
@@ -53,7 +53,5 @@ async def main(raw: str, edu_email: str, handle: str) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) < 4:
-        raise SystemExit(
-            "usage: mint_e2e_org_apply_prefill.py <raw_token> <edu_email> <handle>"
-        )
+        raise SystemExit("usage: mint_e2e_org_apply_prefill.py <raw_token> <edu_email> <handle>")
     asyncio.run(main(sys.argv[1], sys.argv[2], sys.argv[3]))

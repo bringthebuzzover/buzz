@@ -180,6 +180,10 @@ class BrandDropPostItem(CamelModel):
     media_product_type: str
     posted_at: datetime
     metrics_frozen_at: datetime | None = None
+    # True when the post came from an account the org no longer has linked, so
+    # its counts are final and will not refresh. Display-only. Same rule as
+    # ``PostResponse.metrics_stale``.
+    metrics_stale: bool = False
     likes: int
     comments: int
     platform: str

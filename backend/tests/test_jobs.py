@@ -1508,7 +1508,7 @@ async def test_job_runner_persists_job_run(db_session, monkeypatch) -> None:
     async def _noop(_db):
         return {"cleaned": 0}
 
-    monkeypatch.setitem(run_job._JOBS, "token_cleanup", (_noop, False))
+    monkeypatch.setitem(run_job._JOBS, "token_cleanup", run_job._Job(_noop))
 
     class _Ctx:
         async def __aenter__(self):
@@ -1550,7 +1550,7 @@ async def test_job_runner_rolls_back_then_persists_failure(db_session, monkeypat
     async def _boom(_db):
         raise RuntimeError("boom")
 
-    monkeypatch.setitem(run_job._JOBS, "token_cleanup", (_boom, False))
+    monkeypatch.setitem(run_job._JOBS, "token_cleanup", run_job._Job(_boom))
 
     class _Ctx:
         async def __aenter__(self):
@@ -1579,8 +1579,9 @@ async def test_job_runner_rolls_back_then_persists_failure(db_session, monkeypat
 
     failure_row: dict[str, JobRun | None] = {"row": None}
 
-    async def _persist_failure(name: str, started):
+    async def _persist_failure(name: str, started, run_id):
         order.append("persist")
+        assert run_id is not None
         row = JobRun(
             job=name,
             started_at=started,
@@ -1601,3 +1602,95 @@ async def test_job_runner_rolls_back_then_persists_failure(db_session, monkeypat
     assert failure_row["row"] is not None
     assert failure_row["row"].ok is False
     assert failure_row["row"].summary == {"error": "job failed"}
+
+
+async def test_failure_run_updates_marker_and_inserts_when_missing(db_session, monkeypatch) -> None:
+    """A committed crash marker is updated; a rolled-back one is inserted once."""
+    import importlib.util
+    from pathlib import Path
+
+    from app.models.job_run import JobRun
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "run_job.py"
+    spec = importlib.util.spec_from_file_location("run_job_failure_marker", path)
+    assert spec is not None and spec.loader is not None
+    run_job = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_job)
+
+    class _Ctx:
+        async def __aenter__(self):
+            return db_session
+
+        async def __aexit__(self, *args):
+            return None
+
+    monkeypatch.setattr(run_job, "async_session_factory", lambda: _Ctx())
+
+    async def _flush_only():
+        await db_session.flush()
+
+    monkeypatch.setattr(db_session, "commit", _flush_only)
+
+    started = utcnow()
+    marker = JobRun(job="token_cleanup", started_at=started, ok=False)
+    db_session.add(marker)
+    await db_session.flush()
+
+    await run_job._persist_failure_run("token_cleanup", started, marker.id)
+    rows = list(await db_session.scalars(select(JobRun).where(JobRun.id == marker.id)))
+    assert len(rows) == 1
+    assert rows[0].ok is False
+    assert rows[0].finished_at is not None
+    assert rows[0].summary == {"error": "job failed"}
+
+    missing = uuid.uuid4()
+    await run_job._persist_failure_run("token_cleanup", started, missing)
+    inserted = await db_session.get(JobRun, missing)
+    assert inserted is not None
+    assert inserted.ok is False
+    assert inserted.summary == {"error": "job failed"}
+    still = list(await db_session.scalars(select(JobRun).where(JobRun.job == "token_cleanup")))
+    assert len(still) == 2
+
+
+async def test_metric_sync_skips_stale_source_account_posts(db_session) -> None:
+    """IG posts from a replaced account keep their figures without failing refresh."""
+
+    user, org = await _eligible_sync_org(db_session, suffix="src")
+    user.instagram_user_id = "ig-current"
+    old_ts = utcnow() - timedelta(days=2)
+    stale_post = _raw_post(
+        org.id,
+        caption="old account post",
+        posted_at=utcnow() - timedelta(days=3),
+        likes=55,
+        comments=7,
+        ext="old-media-1",
+    )
+    stale_post.source_account = "ig-previous"
+    stale_post.metrics_updated_at = old_ts
+    live_post = _raw_post(
+        org.id,
+        caption="current account post",
+        posted_at=utcnow() - timedelta(days=1),
+        likes=10,
+        comments=1,
+        ext="live-media-1",
+    )
+    live_post.source_account = "ig-current"
+    db_session.add_all([stale_post, live_post])
+    await db_session.flush()
+
+    seen_media_ids: list[str] = []
+
+    class _TrackingIG(FakeInstagramClient):
+        async def fetch_media(self, long_token: str, media_id: str) -> MediaFields:
+            seen_media_ids.append(media_id)
+            return await super().fetch_media(long_token, media_id)
+
+    result = await sync_metrics(db_session, _TrackingIG())
+    assert result["failures"] == 0
+    assert seen_media_ids == ["live-media-1"]
+    await db_session.refresh(stale_post)
+    assert stale_post.likes == 55
+    assert stale_post.metrics_updated_at == old_ts

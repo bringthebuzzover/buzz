@@ -33,6 +33,7 @@ import BrandRequestDropPage from "./pages/brand/BrandRequestDropPage";
 import BrandSettingsPage from "./pages/brand/BrandSettingsPage";
 import LoginPage from "./pages/auth/LoginPage";
 import InstagramCallbackPage from "./pages/auth/InstagramCallbackPage";
+import TikTokCallbackPage from "./pages/auth/TikTokCallbackPage";
 import ReconnectInstagramPage from "./pages/auth/ReconnectInstagramPage";
 import BrandLoginPage from "./pages/auth/BrandLoginPage";
 import BrandSetupPage from "./pages/auth/BrandSetupPage";
@@ -73,6 +74,7 @@ const PAGES: ReadonlyArray<[string, ComponentType]> = [
   ["LoginPage", LoginPage],
   ["ReconnectInstagramPage", ReconnectInstagramPage],
   ["InstagramCallbackPage", InstagramCallbackPage],
+  ["TikTokCallbackPage", TikTokCallbackPage],
   ["BrandLoginPage", BrandLoginPage],
   ["BrandSetupPage", BrandSetupPage],
   ["BrandApplyPage", BrandApplyPage],

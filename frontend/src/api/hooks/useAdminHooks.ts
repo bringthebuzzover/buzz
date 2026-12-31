@@ -20,7 +20,12 @@ import {
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch, ApiError } from "../client";
-import { authUserFromWire, setImpersonationToken, setViewAsLatch } from "../auth";
+import {
+  authUserFromWire,
+  clearImpersonationSession,
+  setImpersonationToken,
+  setViewAsLatch,
+} from "../auth";
 import { useAuth } from "../../contexts/AuthContext";
 import { pathForUser } from "../../utils/landing";
 import { mergeShipment, omitShipment, type Shipment } from "../../utils/shipments";
@@ -75,6 +80,36 @@ export function useAdminLogin(): AdminMutation<{
       // Token is installed atomically in acceptSession (with gen bump) so
       // AuthProvider bootstrap cannot race between setAccessToken and auth state.
       return data;
+    },
+  });
+}
+
+export function useTestOrgLogin() {
+  const { acceptSession } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data } = await apiFetch<TokenResponse>("/api/auth/admin/test-org-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (!data.access_token) {
+        throw new ApiError(
+          "INTERNAL_ERROR",
+          "Login response missing access token.",
+          500,
+        );
+      }
+      return data;
+    },
+    onSuccess: (data: TokenResponse) => {
+      clearImpersonationSession();
+      queryClient.clear();
+      const user = authUserFromWire(data.user);
+      acceptSession(user, data.access_token);
+      navigate(pathForUser(user), { replace: true });
     },
   });
 }

@@ -16,7 +16,9 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+
+from app.schemas.common import CamelModel
 
 
 class InstagramCallbackRequest(BaseModel):
@@ -24,6 +26,26 @@ class InstagramCallbackRequest(BaseModel):
 
     code: str
     state: str
+
+
+class TiktokCallbackRequest(BaseModel):
+    """Body for ``POST /api/auth/tiktok/callback``."""
+
+    code: str
+    state: str
+
+
+class TiktokCallbackResponse(CamelModel):
+    """What the callback stored, so the UI can ask the org to confirm.
+
+    ``mode`` is ``"new"`` for a first link and ``"reconnect"`` for an existing
+    one; only a new link is worth confirming. ``open_id`` binds a later
+    discard to the exact account this call created.
+    """
+
+    ok: bool = True
+    mode: Literal["new", "reconnect"]
+    open_id: str
 
 
 class DevLoginRequest(BaseModel):
@@ -35,6 +57,12 @@ class DevLoginRequest(BaseModel):
 
     user_id: uuid.UUID | None = None
     instagram_user_id: str | None = None
+
+
+class TestOrgLoginRequest(BaseModel):
+    """No identity selection is accepted by the test-org login endpoint."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class UserResponse(BaseModel):

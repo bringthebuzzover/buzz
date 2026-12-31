@@ -1,4 +1,4 @@
-"""Freeze an erased org's campaign metrics and strip Instagram identifiers.
+"""Freeze an erased org's campaign metrics and strip provider identifiers.
 
 Brand totals are live sums over linked posts. Erase keeps the accepted seat,
 the link, and the last likes, comments, reach, views, saved, and shares.
@@ -8,7 +8,7 @@ loaded rows in the session (same fields) so a later flush cannot write the
 old permalinks or insight columns back.
 
 Kept on the post: likes, comments, reach, views, saved, shares, ``posted_at``,
-``media_type``, ``media_product_type``, ``platform``. Cleared: media id,
+``media_type``, ``media_product_type``, ``platform``. Cleared: media id, source account,
 permalink, media URLs, thumbnail, caption, raw insights, reposts, total
 interactions, profile visits, profile activity, follows, reel watch time, and
 skip rate. ``follower_count`` and ``university`` are cleared. Campus totals
@@ -29,6 +29,7 @@ from app.models.notify_me import NotifyMe
 from app.models.org_apply_prefill import OrgApplyPrefill
 from app.models.org_connect_token import OrgConnectToken
 from app.models.org_ig_change_request import OrgIgChangeRequest
+from app.models.org_tiktok_connection import OrgTiktokConnection
 from app.models.organization import Organization
 from app.models.password_reset_token import PasswordResetToken
 from app.models.post_suggestion import PostCampaignSuggestion
@@ -73,6 +74,7 @@ def apply_frozen_post_fields(post: SocialPost, frozen_at: datetime) -> None:
     if post.metrics_frozen_at is None:
         post.metrics_frozen_at = frozen_at
     post.external_id = frozen_external_id(post.id)
+    post.source_account = None
     post.url = ""
     post.caption = ""
     post.media_url = None
@@ -91,6 +93,16 @@ def freeze_statements() -> list[str]:
     apps = f"SELECT a.id FROM drop_applications a WHERE a.org_id IN ({orgs})"
     posts = f"SELECT p.id FROM social_posts p WHERE p.org_id IN ({orgs})"
     return [
+        # The historical freeze migration runs before source_account is added.
+        # Existing frozen rows receive NULL when that later migration adds it.
+        (
+            "DO $$ BEGIN IF EXISTS ("
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'social_posts' "
+            "AND column_name = 'source_account') THEN "
+            f"UPDATE social_posts SET source_account = NULL WHERE org_id IN ({orgs}); "
+            "END IF; END $$"
+        ),
         (
             "UPDATE social_posts AS p SET "
             "metrics_frozen_at = COALESCE(p.metrics_frozen_at, now()), "
@@ -232,6 +244,24 @@ async def freeze_org_campaign_metrics(
     await db.flush()
 
 
+async def _revoke_tiktok_before_delete(db: AsyncSession, org_id: UUID) -> None:
+    """Best-effort provider revoke so erase does not leave a live grant.
+
+    BUZZ deletes the ciphertext in the same step, so this must run first; a
+    re-erase cannot heal a grant whose tokens are already gone.
+    """
+
+    from app.services.tiktok import get_tiktok_client, tiktok_configured
+    from app.services.tiktok_connection import revoke_tiktok_connection
+
+    if not tiktok_configured():
+        return
+    row = await db.get(OrgTiktokConnection, org_id)
+    if row is None:
+        return
+    await revoke_tiktok_connection(row, get_tiktok_client())
+
+
 async def purge_erased_identity_rows(
     db: AsyncSession,
     *,
@@ -268,6 +298,10 @@ async def purge_erased_identity_rows(
         change_filters.append(OrgIgChangeRequest.org_id == org.id)
     await db.execute(delete(OrgConnectToken).where(or_(*connect_filters)))
     await db.execute(delete(OrgIgChangeRequest).where(or_(*change_filters)))
+    if org is not None:
+        org.tiktok_oauth_pending_digest = None
+        await _revoke_tiktok_before_delete(db, org.id)
+        await db.execute(delete(OrgTiktokConnection).where(OrgTiktokConnection.org_id == org.id))
 
     # Claimed-by-this-user, plus unclaimed drafts whose email or handle is
     # this account's. ``IN`` does not match NULL, and an empty key list is
